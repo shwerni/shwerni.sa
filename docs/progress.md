@@ -7401,3 +7401,21 @@ ORDER BY c.cid, p.count;
 - `PATCH owner/packages { disabled }`. GET carries `packagesDisabled`, `floors`, `maxDiscountPercent`, `packageSessionPrice`, and per package `floor` / `belowFloor`.
 - PUT below the floor → 400 with the floor message.
 - A package booking while the switch is on → 400 "الباقات غير متاحة لدى هذا المستشار حالياً".
+
+## Pricing step 6: Daftra products from the pricing settings, env fallback (2026-11-27)
+
+- **New `lib/daftra/products.ts` `daftraProductFor(minutes)`**, reading the cached `getPricingSettings()`. It tries, in order:
+  1. the catalog entry's `daftraProductId`;
+  2. `daftraDefaultProductId`;
+  3. **transition fallback:** `DAFTRA_PRODUCT_ID_<minutes>`;
+  4. then `DAFTRA_PRODUCT_ID_60`.
+  - So an invoice never fails because one length has no product. It returns null only when no product exists anywhere.
+- **`lib/daftra/config.ts`:** `products` and the three `DAFTRA_PRODUCT_ID_*` left the config and its required list. It stays synchronous (subdomain, key, wallet method, start date, client email).
+- **`lib/daftra/invoice.ts`:** `buildOrderInvoice(order, config, product)` takes the product that `sendOrderInvoice` resolved by the first meeting's length. With no product anywhere, the invoice fails cleanly as before ("no daftra product…"), and nothing is sent.
+- **Decision:** the plan's "config incomplete when no default product exists anywhere" is checked at invoice time instead. The config is synchronous and the settings are async, and the outcome is the same: nothing is sent and the failure is logged.
+- **Today's data:** there are no pricing settings rows, so every invoice uses the same env product as before (30 / 45 / 60).
+- `scripts/daftra-fix-products.ts` still reads the env vars itself; step 9 handles it.
+- **Verified:**
+  - tsc; eslint on the changed files (clean); `npm run build`; the manifest check (the 3 listed entries);
+  - `npm test` 118 of 118. New `tests/daftra/products.test.ts` (8): the settings product wins; the default covers a length without its own product; with no settings rows the env product of the length, then the 60 one (90 minutes → the 60 product); no product anywhere → null; invoices for 30, 45 (package) and 60 built with today's data get the env products, the same amounts and items; a missing product fails cleanly;
+  - **mutation:** the settings lookup skipped → 2 failures.

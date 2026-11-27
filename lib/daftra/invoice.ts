@@ -14,6 +14,7 @@ import { getDaftraConfig } from "@/lib/daftra/config";
 import { daftraRequest } from "@/lib/daftra/client";
 import { deliverInvoicePdf } from "@/lib/daftra/invoice-pdf";
 import { getOrCreateDaftraClient } from "@/lib/daftra/customer";
+import { daftraProductFor } from "@/lib/daftra/products";
 import {
   daftraMethodCode,
   internationalPhone,
@@ -96,6 +97,8 @@ type BuiltInvoice =
 export function buildOrderInvoice(
   order: DaftraInvoiceOrder,
   config: Config,
+  // the daftra product its caller resolved by the first meeting's length (daftraProductFor)
+  product: number | null,
 ): BuiltInvoice {
   const payment = order.payment!;
   const amount = round2(withTax(payment.total));
@@ -103,12 +106,13 @@ export function buildOrderInvoice(
   const fail = (error: string, method = "") =>
     ({ ok: false, amount, tax, method, error }) as const;
 
-  // the product, by the first meeting's duration
+  // the product, by the first meeting's duration (resolved by the caller from the pricing settings)
   const first = order.meeting[0];
   if (!first) return fail("the order has no meeting");
-  const duration = Number(first.duration) as 30 | 45 | 60;
-  const productId = config.products[duration];
-  if (!productId) return fail(`no daftra product for a ${first.duration} minute session`);
+  const duration = Number(first.duration);
+  const productId = product;
+  if (!productId)
+    return fail(`no daftra product (no pricing setting and no DAFTRA_PRODUCT_ID_60) for ${first.duration} minutes`);
 
   if (!payment.method) return fail("the order has no payment method");
 
@@ -303,7 +307,9 @@ export async function sendOrderInvoice(
   if (!options.force && beforeDaftraStart(order.created_at, config))
     return { state: false, status: "not_eligible", message: BEFORE_START_MESSAGE };
 
-  const built = buildOrderInvoice(order, config);
+  // the product by the first meeting's length: the pricing settings, then the transition env vars
+  const product = await daftraProductFor(Number(order.meeting[0]?.duration));
+  const built = buildOrderInvoice(order, config, product?.id ?? null);
 
   const claim = await claimDaftraDocument({
     dedupeKey: `invoice:${oid}`,
