@@ -7419,3 +7419,47 @@ ORDER BY c.cid, p.count;
   - tsc; eslint on the changed files (clean); `npm run build`; the manifest check (the 3 listed entries);
   - `npm test` 118 of 118. New `tests/daftra/products.test.ts` (8): the settings product wins; the default covers a length without its own product; with no settings rows the env product of the length, then the 60 one (90 minutes → the 60 product); no product anywhere → null; invoices for 30, 45 (package) and 60 built with today's data get the env products, the same amounts and items; a missing product fails cleanly;
   - **mutation:** the settings lookup skipped → 2 failures.
+
+## Pricing step 7: app pricing endpoint, cache tag audit (2026-11-27)
+
+**`GET /api/mobile/pricing`** (`app/api/mobile/pricing/route.ts`, `requireMobileUser`, the app-secret check)
+- **Settings:** `catalog [{ minutes, min, max?, label }]`, `defaultDurations`, `maxPackageDiscountPercent`, `packageMinutes` (45).
+- **`consultant: { cid, durations, costs, packagesDisabled } | null`:**
+  - `?cid` gives that consultant (404 "الاستشاري غير موجود"; a bad cid → 400);
+  - without a cid, an owner gets his own; anyone else gets null;
+  - `durations` is the effective set; `costs` is `readCosts` (columns win, every priced length, 45 included).
+
+**Cache tag audit:** every `"use cache"` read in the repo, checked for prices, durations and packages.
+
+| cached read | tag | shows |
+|---|---|---|
+| `getPricingSettings` (`data/admin/settings/pricing.ts`) | `pricing-settings` | catalog, minimums, default lengths, package discount, Daftra products |
+| home consultant cards (`components/clients/home/consultant/consultants.tsx`) | `consultants` | `cost30` |
+| consultant page `getCachedConsultant` (`app/(pages)/(site)/consultants/[cid]/page.tsx`) | **`consultant:{cid}` (added; it had no tag)** | the profile; no prices or packages |
+| center pages (`app/(pages)/(center)/centers/[slug]/center.ts`) | `center:{ceid}`, `center-consultants:{ceid}` | the center and its consultants; no prices |
+| `getCampaignFor` (`data/event.ts`) | `event-campaigns` | campaign badges (not a consultant price change) |
+
+- **Not cached** (per request, so no purge needed):
+  - the booking section (`reserve.tsx`: prices, durations, packages);
+  - the center booking section;
+  - `/packages`, discover, reels;
+  - the app routes;
+  - every quote and Pay.
+- **Purges per kind of change:**
+
+| change | purge |
+|---|---|
+| pricing settings | `pricing-settings` |
+| a consultant's prices or durations override | `consultant:{cid}`, `consultants`, and `center-consultants:{ceid}` for a center consultant |
+| the packages switch | the same three |
+| a package | nothing is cached; the main site still refreshes `/dashboard/consultant` itself |
+
+- The main site's own saves already send exactly these (steps 5 and the package rules). The dashboard sends them through `POST /api/revalidate`, one tag per request. The full list is in `docs/pricing-settings-contract.md`.
+
+**Verified**
+- tsc; eslint on the changed files (clean); `npm run build`; the manifest check (the 3 listed entries).
+- `npm test` 123 of 123. New `tests/pricing/app-pricing.test.ts` (5):
+  - the settings fields with labels and max;
+  - `?cid`: lengths, prices (columns win, JSON extras) and the switch;
+  - no cid: an owner gets his own, anyone else null;
+  - 404 / 400; 401 without the app secret.

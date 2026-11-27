@@ -1,7 +1,7 @@
 // React & Next
 import { Metadata } from "next";
 import { Suspense } from "react";
-import { cacheLife } from "next/cache";
+import { cacheLife, cacheTag } from "next/cache";
 import { notFound } from "next/navigation";
 
 // components
@@ -35,6 +35,7 @@ import { findCategory } from "@/utils";
 
 // constants
 import { mainRoute } from "@/constants/links";
+import { consultantPricingTag } from "@/constants/pricing";
 import { defaultMetaApi } from "@/constants";
 
 // props
@@ -49,6 +50,8 @@ type Props = {
 const getCachedConsultant = async (cid: number) => {
   "use cache";
   cacheLife("hours");
+  // purged with the consultant's other caches (his saves, the dashboard's /api/revalidate)
+  cacheTag(consultantPricingTag(cid));
   return getConsultantInfo(cid);
 };
 
