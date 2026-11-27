@@ -7463,3 +7463,16 @@ ORDER BY c.cid, p.count;
   - `?cid`: lengths, prices (columns win, JSON extras) and the switch;
   - no cid: an owner gets his own, anyone else null;
   - 404 / 400; 401 without the app secret.
+
+## Pricing step 8: pricing contract final (2026-11-27)
+
+- `docs/pricing-settings-contract.md` was rewritten against the shipped code (steps 1–7 and the package rules). It's the dashboard session's source of truth.
+- **It covers:**
+  - every pricing setting key: shape, validation (catalog keeps 30 and 45, the over-60 guard, unknown fields dropped, per-key fallback), defaults and the Daftra fields;
+  - the consultant columns `costs`, `durations`, `packagesDisabled`, the legacy `cost30/45/60` reading rule (`readCosts`), and the dual-write;
+  - the minimum-price rule (changed or new prices only, unchanged low prices kept) and the package floor rule;
+  - what the dashboard writes and validates for each kind of change;
+  - the exact `POST /api/revalidate` request and the tags per change, with where each tag is attached;
+  - the Daftra lookup order;
+  - every app endpoint with its fields and errors.
+- Docs only: no code changed.

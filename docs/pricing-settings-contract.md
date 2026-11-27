@@ -1,173 +1,219 @@
-# Pricing settings contract (session durations, minimum prices, Daftra products)
+# Pricing contract: session lengths, prices, packages, Daftra products
 
-- **Owner:** the main site (this repo) is the source of truth. The dashboard and the mobile app follow this file.
-- **Status:** design, updated 2026-11-23. Each section says whether it is **live** or **planned** (main-site step number). Treat planned parts as fixed contracts, but don't depend on them until the step ships.
-- **Plan:** `docs/pricing-settings-plan.md`. Progress is in `docs/progress.md`.
+- **Owner:** the main site (this repo) owns the schema and these rules. The admin dashboard and the mobile app follow this file. **For the dashboard session, this is the source of truth.**
+- **Status:** final, matching the shipped code (pricing steps 1–7 and the package rules, 2026-11-27). Everything here is live once `Consultant.packagesDisabled` is pushed (`db push`, Ziad).
+- **Code references:**
+  - rules: `utils/pricing.ts`;
+  - constants: `constants/pricing.ts`, `constants/packages.ts`;
+  - getter: `data/admin/settings/pricing.ts`;
+  - saves: `handlers/conusltant/owner/profile.ts`, `data/packages.ts`;
+  - Daftra: `lib/daftra/products.ts`;
+  - purge: `app/api/revalidate/route.ts`.
 
-## 1. Settings rows
+## 1. Pricing settings (table `settings`, category `pricing`)
 
-Table `settings` (`Setting`: `category`, `subKey`, `value` Json, unique on the pair). Category: **`pricing`**. The main site never writes these rows; the dashboard does. A missing row means the default.
+`Setting { category, subKey, value Json }`, unique on `(category, subKey)`. **The main site never writes these rows; the dashboard does.** A missing row (or a `null` value) means the default.
 
-| subKey | value (Json) | default when missing or invalid | status |
-|---|---|---|---|
-| `durationCatalog` | array of catalog entries (below) | `[{"minutes":30,"min":120},{"minutes":45,"min":155},{"minutes":60,"min":175}]` | live (step 1) |
-| `defaultDurations` | array of ints | `[30, 60]` | live (step 1) |
-| `maxPackageDiscountPercent` | int | `40` | live (step 1), stored only; applied in a later step |
-| `daftraDefaultProductId` | int | none (see section 6) | planned (parsed from step 2, used from step 6) |
+| subKey | value (Json) | default (missing or invalid) |
+|---|---|---|
+| `durationCatalog` | array of catalog entries | `[{"minutes":30,"min":120},{"minutes":45,"min":155},{"minutes":60,"min":175}]` |
+| `defaultDurations` | array of ints | `[30, 60]` |
+| `maxPackageDiscountPercent` | int | `40` |
+| `daftraDefaultProductId` | int | none (`null`) |
 
 ### Catalog entry
 ```json
-{ "minutes": 30, "min": 120, "max": 500, "daftraProductId": 1 }
+{ "minutes": 30, "min": 120, "max": 500, "daftraProductId": 1101 }
 ```
-| field | type | rule |
+| field | rule |
+|---|---|
+| `minutes` | int, 5–240, unique in the catalog. **Entries over 60 are dropped** (the guard, until real-overlap booking ships) |
+| `min` | number > 0, finite: the lowest price (SAR, before VAT) for a new or changed price |
+| `max` | optional number > `min`: the highest price |
+| `daftraProductId` | optional int > 0: the Daftra product invoiced for this length |
+
+### Validation (`parsePricingSettings`; the dashboard must apply the same rules before saving)
+- **Each key is parsed on its own.** An invalid key falls back to its default alone, logged as `[pricing-settings] <key>: <reason>`. The others still apply.
+- **Unknown fields** of a catalog entry are dropped, never an error.
+- **`durationCatalog`:**
+  - at least one entry; `minutes` unique;
+  - it **must contain 30** (instant) **and 45** (package sessions);
+  - it's sorted by minutes after parsing;
+  - an entry over 60 minutes is dropped alone, with its reason.
+- **`defaultDurations`:**
+  - a non-empty set of unique positive ints, **all in the catalog in use**;
+  - otherwise the default `[30, 60]` is used, limited to the catalog (and if nothing is left, every catalog length).
+- **`maxPackageDiscountPercent`:** int, 0–100.
+- **`daftraDefaultProductId`:** int > 0.
+
+### Read by the main site
+- `getPricingSettings()`: `"use cache"`, `cacheTag("pricing-settings")`, `cacheLife("days")`.
+- A database error is never cached: the defaults are answered and the next call queries again.
+
+## 2. Consultant columns
+
+| column | meaning |
+|---|---|
+| `cost30`, `cost45`, `cost60` (Float, not null) | legacy prices for 30 / 45 / 60 minutes. **Still the source for those lengths** (they win over `costs`) |
+| `costs` (Json, default `{}`) | prices by length: `{ "30": 150, "60": 250, "90": 400 }`. Keys are minutes as strings; values are SAR before VAT |
+| `durations` (Int[], default `[]`) | the consultant's **override** of single-session lengths. **Empty = the platform's `defaultDurations`** |
+| `packagesDisabled` (Boolean, default `false`) | his "disable all packages" switch (section 4.4) |
+
+### Reading prices: `readCosts(row)`
+- `costs` values are used when the key is a positive int and the value a positive number. Anything else is ignored.
+- **Then** `cost30`, `cost45`, `cost60` override the keys `"30"`, `"45"`, `"60"`.
+
+### Writing prices: the dual-write (every writer, main site and dashboard)
+- Write `costs` = the stored map with the new prices merged in, **and** each of `cost30/45/60` whose key is in the saved prices.
+- A length not in the save keeps its column and its JSON key.
+- **A new consultant:** the columns are not null, so a length he doesn't sell gets **its catalog minimum** (for example `cost45` = 155). `costs` holds only the prices he set.
+- **Never write `durations` from a consultant-facing path.** Only the dashboard's admin screens set the override.
+
+### Effective lengths: `effectiveDurations(settings, durations)`
+- His override, kept to the catalog's lengths, deduplicated and sorted.
+- If nothing is left (no override, or no override length in the catalog): `defaultDurations`.
+
+## 3. Constants
+
+| name | value | meaning |
 |---|---|---|
-| `minutes` | int | 5–240, unique within the catalog |
-| `min` | number | > 0; the lowest price (SAR, before tax) a consultant may set |
-| `max` | number, optional | > `min`; the highest price. No maximum exists today |
-| `daftraProductId` | int, optional | > 0; the Daftra product for this duration. Planned: step 2 parses it, step 6 uses it |
+| `INSTANT_DURATION` | 30 | instant sessions (a fixed product) |
+| `PACKAGE_SESSION_MINUTES` | 45 | every package session (first and every next one) |
+| `PLEADING_DURATION`, `RECONCILIATION_DURATION` | "60" | fixed products at their own prices |
+| `PACKAGE_SESSION_COUNTS` | 3, 4, 5, 6, 8, 10 | the allowed package sizes |
+| max active packages | 3 | activating a 4th switches off the one updated longest ago |
 
-### Validation (main site, `parsePricingSettings` in `utils/pricing.ts`)
-- **Each key on its own:** each key is parsed separately. A missing or invalid key falls back to its default alone, and the reason is logged as `[pricing-settings] …`. The other keys are still used.
-- **No durations over 60 minutes yet** (from step 2): the slot and conflict checks are only correct up to 60 minutes, so a catalog entry with `minutes` over 60 is dropped (that entry alone, with the reason logged) and the rest of the catalog is kept. The limit is lifted when the real-overlap booking work ships; this file will say so.
-- **Unknown fields are ignored** (from step 2): a catalog entry, or any pricing setting that is an object, keeps its known fields and drops the rest. Adding a field never resets a setting to its default; only an invalid known field does.
-- **Catalog:** at least one entry, `minutes` unique, and it must contain **30** (instant sessions) and **45** (package sessions). Entries are sorted by `minutes`.
-- **`defaultDurations`:** a non-empty set of unique ints, all present in the catalog in use. If any value isn't in the catalog, the default `[30, 60]` is used, limited to the catalog (and if nothing is left, every catalog duration).
-- **`maxPackageDiscountPercent`:** an int from 0 to 100.
-- **`daftraDefaultProductId`** (planned): a positive int. No code default exists (product IDs belong to the Daftra account).
+## 4. Rules
 
-### Writing rows from the dashboard
-- Write the full `value` for a key (no partial merge).
-- Validate with the same rules before saving, so a typo doesn't silently fall back on the site.
-- Then purge `pricing-settings` (section 5).
+### 4.1 Which lengths a consultant sells
+- **Single sessions:** only his effective lengths. The booking forms offer only those.
+- **Default selection:** 30 when he sells it, else his first length.
+- **At booking:** another length is refused (step `duration`, "مدة الجلسة غير متاحة لهذا المستشار").
+- **Fixed products, never checked:**
+  - instant (30, priced even when 30 isn't in his override);
+  - packages (45, at the package's price);
+  - pleading and reconciliation (60, own prices);
+  - programs (their own length and price).
+- **Existing orders** are never affected: each keeps its `Meeting.duration` and `Payment.total`.
 
-## 2. Consultant fields
+### 4.2 Minimum price (every save of a consultant's prices)
+`checkPrices(settings, fields, submitted, current)`:
+- **`fields`:**
+  - the profile (website or app): his effective lengths;
+  - the packages page: his effective lengths, plus 45 while he has at least one active package (`basePriceFields`).
+- **Every field needs a price** ("السعر مطلوب").
+- **A new or changed price** (≠ the stored one) must be ≥ the catalog `min` ("يجب أن تكون التكلفة {min} على الأقل") and ≤ `max` when set ("يجب ألا تزيد التكلفة عن {max}").
+- **An unchanged stored price below the minimum is kept and doesn't block the save.** The form shows "سعرك الحالي أقل من الحد الأدنى (١٢٠ ر.س)، برجاء تحديثه".
+- **Lengths outside `fields`** are ignored (not written).
+- **Server message:** "<length label>: <message>", for example "٣٠ دقيقة: يجب أن تكون التكلفة 120 على الأقل".
+- **Labels** use Arabic-Indic digits from a fixed map:
+  - `durationLabel(30)` = "٣٠ دقيقة";
+  - `minimumLabel(120)` = "الحد الأدنى ١٢٠ ر.س".
 
-| field | status | meaning |
+### 4.3 Package floor (the maximum package discount)
+- **Floor** = `ceil(price45 × sessions × (100 − maxPackageDiscountPercent) / 100)`, computed in exact decimals and rounded **up** to a whole riyal (package prices are ints).
+  - `price45` = his current 45 price (`readCosts(row)["45"]`).
+  - Example: 155 × 3 at 40% = **279**; 168 × 6 = 604.8 → 605.
+- **Checked when a package is saved:** a **new** package, a **changed price**, or an **activation** must be ≥ the floor, else it's refused with "أقل سعر مسموح لهذه الباقة {floor} ر.س" (Arabic-Indic digits).
+- **Always allowed:** deactivating, or saving an existing package unchanged.
+- **Never checked at checkout:** a package already below the floor keeps selling. The packages page warns "سعر هذه الباقة أقل من الحد المسموح ({floor} ر.س)، برجاء تحديثه" until he edits it.
+- **A later change** to his 45 price or to the percent invalidates nothing. It applies on the next package edit.
+- **Package price:** an int ≥ 1, ≤ 2,147,483,647, for an allowed session count.
+
+### 4.4 The packages switch (`packagesDisabled`)
+- **On:**
+  - his packages are hidden from clients: his page, `/packages`, `GET /api/mobile/consultants/consultant/packages`;
+  - a **new** package booking is refused (step `packages_disabled`, "الباقات غير متاحة لدى هذا المستشار حالياً");
+  - **packages already sold keep working:** their clients still pick next sessions (45 minutes).
+- **Off:** the same packages come back unchanged. The switch never touches `packages` rows.
+- He still sees and edits his packages on his own page while it's on.
+
+## 5. What the dashboard must write and validate
+
+Write with the same rules as the main site, then send the purges in section 6.
+
+| change | write | validate |
 |---|---|---|
-| `cost30`, `cost45`, `cost60` (Float, not null) | live, legacy | prices for 30 / 45 / 60 minutes |
-| `costs` (Json, default `{}`) | planned (step 2 schema) | prices by duration: `{ "30": 150, "60": 250, "90": 400 }`; keys are minutes as strings, values SAR before tax |
-| `durations` (Int[], default `[]`) | planned (step 2 schema) | the per-consultant override of single-session durations. **Empty = the platform default** (`defaultDurations`), the same "no value means the platform's" pattern as `commission` |
+| a pricing setting | the full `value` of that key (no partial merge) | section 1 (the catalog keeps 30 and 45, no entry over 60, `defaultDurations` inside the catalog, percent 0–100, product ids > 0) |
+| a consultant's prices | the dual-write (section 2): `costs` merged + `cost30/45/60` for the saved keys | section 4.2 for his fields: new or changed prices ≥ min (≤ max); unchanged low prices kept |
+| a consultant's lengths (`durations`) | the int array; `[]` = the platform default | only catalog lengths (others are ignored by the main site); a non-empty override replaces the default entirely. **Give a consultant a price for every length in his new set** (an override length with no price can't be priced) |
+| the packages switch | `packagesDisabled` | boolean |
+| a package | `packages` row `{ consultantId, count, cost, isActive }` (unique `(consultantId, count)`) | section 3 sizes, int cost, the floor rule (section 4.3), max 3 active |
+| a new consultant | the prices plus the not-null columns (section 2) | section 4.2 against his effective lengths |
 
-### Reading prices (transition rule, `readCosts`)
-- **Columns win:** for 30, 45 and 60, the `cost30/45/60` columns win over `costs` (the dashboard still writes only the columns).
-- **JSON for the rest:** `costs` is the source only for durations without a column (e.g. 90).
-- **Ignored JSON:** a non-integer key, or a non-numeric or non-positive value.
+## 6. Purge requests
 
-### Writing prices
-- **Main site (dual-write, from step 5):** writes `costs`, and also `cost30/45/60` for each of those keys present in the map. A duration missing from the map leaves its column unchanged.
-- **New consultant without a 45 price:** gets `cost45` = the 45-minute catalog minimum, because the column is not null. That price isn't bookable as a single session (45 isn't in their set).
-- **Dashboard, until its own migration:** keeps writing `cost30/45/60` (the columns win, so this stays correct).
-- **Dashboard, when it moves to `costs`:** must write both `costs` and the columns, exactly like the main site.
-- **Later:** the columns are dropped in a separate step once the dashboard and the app read `costs`.
-
-### Effective durations (`effectiveDurations`)
-`durations` restricted to the catalog's durations, without duplicates, sorted. If that leaves nothing (no override, or an override with nothing in the catalog), it is `defaultDurations`.
-
-## 3. Rules every client follows
-
-- **Price fields** (website dashboard, mobile app; main site from step 5):
-  - one field per effective duration, sorted by minutes;
-  - **label:** Arabic, with Arabic-Indic digits: `"٣٠ دقيقة"`, `"٦٠ دقيقة"` (digits `٠١٢٣٤٥٦٧٨٩`);
-  - **under each field:** its minimum, `"الحد الأدنى ١٢٠ ر.س"`. Once a value is entered, the customer price with tax is also shown (`withTax`, 15%).
-- **Package session price:** the 45-minute price field appears on the packages page whenever the consultant has packages enabled, labelled as the package session price, even when 45 isn't in his effective single-session set. Packages are always 45 minutes (`PACKAGE_SESSION_MINUTES`), priced by the package's own `cost`.
-- **The consultant can't add or remove durations:**
-  - only the admin dashboard edits `Consultant.durations`;
-  - no consultant-facing form or route accepts durations;
-  - the main site ignores any durations sent by a client and builds the price schema from the override in the database.
-- **Price validation:** every price is required, ≥ its catalog `min`, ≤ its `max` when set.
-  - Messages: `"يجب أن تكون التكلفة {min} على الأقل"`, `"يجب ألا تزيد التكلفة عن {max}"`.
-  - The main site enforces this on the server in every save path (step 5), including the packages page, which today checks only in the browser.
-- **Booking** (planned, step 4): only effective durations are bookable for single sessions.
-  - Instant (30), package sessions (45), pleading (60) and reconciliation (60) are fixed products and aren't affected.
-  - **Step 4 is blocked** until the overrides are set for every consultant who sells 45 or other non-default durations, center consultants included.
-- **Existing orders:** never affected. Each order keeps its own `Meeting.duration` and `Payment.total`.
-
-## 4. Getter (main site, live from step 1)
-
-`getPricingSettings()` in `data/admin/settings/pricing.ts`:
-- `"use cache"`, `cacheTag("pricing-settings")`, `cacheLife("days")`;
-- one query (`settings` where `category = "pricing"`), parsed as in section 1;
-- a database error is never cached: the getter answers the defaults and the next call queries again.
-
-```ts
-interface PricingSettings {
-  catalog: { minutes: number; min: number; max?: number /* , daftraProductId?: number (step 2) */ }[];
-  defaultDurations: number[];
-  maxPackageDiscountPercent: number;
-  // daftraDefaultProductId: number | null   (step 2)
-}
-```
-
-## 5. Cache tags and purging
-
-| tag | purge after | status |
-|---|---|---|
-| `pricing-settings` | any change to a `pricing/*` setting | live |
-| `consultant:{cid}` | that consultant's prices or `durations` change | the tag name is live; it is attached to the consultant page in step 7 |
-| `consultants` | any consultant's prices or `durations` change (home cards) | live |
-| `center-consultants:{ceid}` | a center consultant's prices or `durations` change | live |
-
-Purge request (dashboard → main site):
 ```http
 POST {MAIN_SITE_URL}/api/revalidate
 x-dashboard-secret: <DASHBOARD_SECRET>
 content-type: application/json
 
-{ "tag": "pricing-settings" }
+{ "tag": "<tag>" }
 ```
-- **Answers:** `200 { "ok": true, "tag": "…" }`; `401` for a missing or wrong secret; `400` when `tag` isn't a string.
-- **One tag per request.** The dashboard's existing helper is `shopPost("api/revalidate", { tag })`.
-- **Stale-while-revalidate:** the main site uses `revalidateTag(tag, "max")`, so the first request after a purge may still serve the old value while it refreshes.
-- **Main-site saves:** these call `revalidateTag` for `consultant:{cid}`, `consultants` and `center-consultants:{ceid}` themselves (from step 5). The dashboard purges after its own saves.
+- **Answers:** `200 { "ok": true, "tag": "<tag>" }`; `401` (missing or wrong secret); `400` (`tag` not a string).
+- **One tag per request.** The dashboard helper is `shopPost("api/revalidate", { tag })`.
+- The main site calls `revalidateTag(tag, "max")`: the first request after a purge may still get the old value while it refreshes.
 
-## 6. Daftra products (planned, step 6; env vars removed in step 9)
+| after | send these tags |
+|---|---|
+| any pricing setting (catalog, default lengths, package discount, Daftra products) | `pricing-settings` |
+| a consultant's prices | `consultant:{cid}`, `consultants`, and `center-consultants:{ceid}` when he belongs to a center |
+| a consultant's lengths (`durations`) | `consultant:{cid}`, `consultants`, `center-consultants:{ceid}` (center only) |
+| the packages switch | `consultant:{cid}`, `consultants`, `center-consultants:{ceid}` (center only) |
+| a package | none (package lists and booking aren't cached) |
 
-- **Lookup:** the invoice product comes from the pricing settings by the order's first meeting duration:
+**Where each tag is attached:**
+- `pricing-settings`: `getPricingSettings`;
+- `consultant:{cid}`: the consultant page's `getCachedConsultant`;
+- `consultants`: the home consultant cards;
+- `center-consultants:{ceid}`: the center pages' consultant lists.
+
+The main site's own saves send these themselves.
+
+## 7. Daftra products
+
+- **Lookup per invoice** (`daftraProductFor(minutes)`, by the order's first meeting length):
   1. the catalog entry's `daftraProductId`;
-  2. else `daftraDefaultProductId`;
-  3. transition only, until step 9: `DAFTRA_PRODUCT_ID_<minutes>`, then `DAFTRA_PRODUCT_ID_60`.
-- **No failure:** an invoice never fails because a duration has no product. The Daftra config counts as incomplete (nothing sent, as with any missing Daftra setting today) only when no default product exists anywhere.
-- **Initial values** (written by Ziad, not by code):
-  - each catalog entry's `daftraProductId` = today's `DAFTRA_PRODUCT_ID_30` / `_45` / `_60`;
-  - `daftraDefaultProductId` = the 60 product;
-  - recommended later: a dedicated generic product in Daftra (e.g. "جلسة استشارية"), so an unknown duration isn't invoiced as a 60-minute session.
-- **Step 9 (after step 6 is verified):** remove the transition fallback, then remove `DAFTRA_PRODUCT_ID_30`, `DAFTRA_PRODUCT_ID_45`, `DAFTRA_PRODUCT_ID_60` from Vercel (Production and Preview) and the local `.env`.
-  - Read today in `lib/daftra/config.ts` and `scripts/daftra-fix-products.ts` (a one-off script).
-  - The dashboard doesn't read them.
+  2. `daftraDefaultProductId`;
+  3. **transition:** `DAFTRA_PRODUCT_ID_<minutes>`;
+  4. then `DAFTRA_PRODUCT_ID_60`.
+- **No failure for a length:** an invoice never fails because one length has no product. It fails (nothing sent, logged) only when no product exists anywhere.
+- **Initial rows** (Ziad):
+  - each catalog entry's `daftraProductId` = today's `DAFTRA_PRODUCT_ID_30 / _45 / _60`;
+  - `daftraDefaultProductId` = the 60 product, or a dedicated generic product ("جلسة استشارية").
+- **Step 9:** once the rows are written and invoices verified, the transition fallback is removed, then the three env vars (Vercel Production and Preview, local `.env`).
+- The product ids are never sent to the app.
 
-## 7. Mobile endpoint (planned, step 7)
+## 8. App endpoints
 
-`GET /api/mobile/pricing?cid={cid}`, with `x-app-secret` and the session token like every `/api/mobile` route (`requireMobileUser`).
-- `cid` given: that consultant's effective durations and prices (404 if the consultant doesn't exist).
-- No `cid`, owner session: the owner's own consultant.
-- No `cid`, other sessions: `consultant: null`.
+All require `x-app-secret` (otherwise **401** "Unauthorized: Invalid App Secret"). The routes marked "user" or "owner" also require the session (**401** without it).
 
-```ts
-interface PricingResponse {
-  catalog: { minutes: number; min: number; max: number | null; label: string /* "٣٠ دقيقة" */ }[];
-  defaultDurations: number[];
-  maxPackageDiscountPercent: number;
-  packageMinutes: number; // 45
-  consultant: {
-    cid: number;
-    durations: number[];            // effective, sorted
-    costs: Record<string, number>;  // readCosts, keys = minutes as strings
-  } | null;
-}
-```
-- **Errors:** `401` (no session), `400` (a `cid` that isn't a positive int), `404` (unknown `cid`), `500`.
-- The Daftra product IDs are never sent to the app.
-- The owner profile route (`/api/mobile/owner/profile`) keeps `meta.minCosts` (now from the settings) and adds `meta.pricing` with the same shape as this response's `catalog` + `consultant` (step 5).
+| endpoint | returns | errors |
+|---|---|---|
+| `GET /api/mobile/pricing[?cid=]` (user) | `catalog [{ minutes, min, max?, label }]`, `defaultDurations`, `maxPackageDiscountPercent`, `packageMinutes` (45), `consultant { cid, durations (effective), costs (readCosts, every priced length), packagesDisabled } \| null` (with `cid`: that consultant; without: the owner's own, else null) | 400 bad `cid`; 404 "الاستشاري غير موجود" |
+| `GET /api/mobile/consultants/{cid}/reservation-info` | `cost` (prices of his effective lengths), `durations` | `{ error }` when missing |
+| `POST /api/mobile/reservations/quote` (user), `duration` = positive int | the quote | 400 `duration` ("مدة الجلسة غير متاحة لهذا المستشار"), 400 `packages_disabled`, 404 package / pricing / program, 400 bad input |
+| `POST /api/mobile/reservations` (user) | the booking | the same 400s, 409 `coupon` (its message), 409 slot taken, 403 blocked, 429 rate limited |
+| `POST /api/mobile/reservations/instant` (user), optional `couponCode` | the booking (30 minutes) | 409 `coupon`, 409 consultant unavailable/busy, 403, 429 |
+| `GET /api/mobile/owner/profile` (owner) | `meta.minCosts { cost30, cost45, cost60 }` (from the settings), `meta.pricing { catalog, durations, packageMinutes, costs (his effective lengths) }` | |
+| `POST` / `PATCH /api/mobile/owner/profile` (owner), `costs` map **or** legacy `cost30/45/60` | the save | 400 "<length>: <message>" (section 4.2) |
+| `GET /api/mobile/owner/packages` (approved owner) | `packages [{ count, cost, isActive, updatedAt, floor, belowFloor }]`, `counts`, `minCost` (the smallest floor), `maxActive` (3), `packagesDisabled`, `packageSessionPrice`, `maxDiscountPercent`, `floors { count: floor }` | |
+| `PUT /api/mobile/owner/packages` `{ count, cost, isActive }` | the list | 400 "أقل سعر مسموح لهذه الباقة {floor} ر.س"; 400 bad input |
+| `PATCH /api/mobile/owner/packages` `{ disabled }` | the list | 400 bad input |
+| `GET /api/mobile/consultants/consultant/packages?cid=` | his packages; `[]` while the switch is on | |
 
-## 8. Prisma schema changes (planned, step 2)
+## 9. Schema (owned here; applied with `db push` by Ziad)
 
 ```prisma
 model Consultant {
-  // …existing fields, cost30 / cost45 / cost60 unchanged
-  costs     Json  @default("{}")   // { "<minutes>": price }; the json is read for durations without a legacy column (section 2)
-  durations Int[] @default([])     // per-consultant override; empty = platform default
+  cost30           Float
+  cost45           Float
+  cost60           Float
+  costs            Json    @default("{}")    // prices by length; the columns win for 30/45/60
+  durations        Int[]   @default([])      // override of single-session lengths; [] = defaultDurations
+  packagesDisabled Boolean @default(false)   // "disable all packages"
+  // …
 }
 ```
-- No other model changes. `Setting` already stores any Json.
-- Applied with `prisma db push` by Ziad. The other codebases regenerate their clients from this schema.
-- **Optional backfill** (Ziad, not code): `UPDATE consultants SET costs = jsonb_build_object('30',cost30,'45',cost45,'60',cost60) WHERE costs = '{}'`. It isn't required, because the columns win for those keys.
+- No other model changed. `Setting` stores any Json.
+- **Optional backfill** (not required, since the columns win): `UPDATE consultants SET costs = jsonb_build_object('30',cost30,'45',cost45,'60',cost60) WHERE costs = '{}'`.
