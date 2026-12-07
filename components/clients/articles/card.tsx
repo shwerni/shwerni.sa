@@ -16,6 +16,7 @@ import Stars from "@//components/clients/shared/stars";
 // utils
 import { riyadhDateString } from "@/utils/date";
 import { htmlToText, minutesToRead } from "@/utils";
+import { articleImage } from "@/utils/article";
 
 // types
 import { ArticleItem } from "@/types/layout";
@@ -39,7 +40,7 @@ const ArticleCard = ({ item }: { item: ArticleItem }) => {
           <div className="relative aspect-square w-full h-40 overflow-hidden rounded-t-lg">
             {/* article image */}
             <Image
-              src={item.image}
+              src={articleImage(item.image)}
               alt="article-image"
               fill
               className="object-cover bg-slate-200"

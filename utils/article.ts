@@ -1,3 +1,7 @@
+// constants
+import { mainRoute } from "@/constants/links";
+import { DEFAULT_ARTICLE_IMAGE } from "@/constants/articles";
+
 // the article page's side info: the last `count` h3 sections become the side list and leave the
 // body (moved unchanged from the website's article page, shared with the app's article route)
 export function extractArticleSideFast(
@@ -38,3 +42,12 @@ export function extractArticleSideFast(
 
   return { body, side };
 }
+
+
+/** an article's image for <Image src>: its own, or the default when it has none ("") */
+export const articleImage = (image: string | null | undefined): string =>
+  image?.trim() || DEFAULT_ARTICLE_IMAGE;
+
+/** an article's image as an absolute url (og, twitter, json-ld, the app): its own, or the default */
+export const articleImageUrl = (image: string | null | undefined): string =>
+  image?.trim() || new URL(DEFAULT_ARTICLE_IMAGE, mainRoute).toString();

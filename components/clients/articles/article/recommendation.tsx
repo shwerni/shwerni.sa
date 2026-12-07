@@ -18,6 +18,7 @@ import ConsultantImage from "@/components/clients/shared/consultant-image";
 // utils
 import { minutesToRead } from "@/utils";
 import { riyadhDateString } from "@/utils/date";
+import { articleImage } from "@/utils/article";
 
 // prisma data
 import { getRecommendedConsultants, getSimilarArticles } from "@/data/article";
@@ -108,7 +109,7 @@ const Recommendation = async () => {
                   <div className="relative aspect-square w-full h-34 overflow-hidden rounded-t-lg">
                     {/* article image */}
                     <Image
-                      src={i.image}
+                      src={articleImage(i.image)}
                       alt="article-image"
                       fill
                       className="object-cover bg-slate-200"

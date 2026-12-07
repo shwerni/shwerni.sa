@@ -7476,3 +7476,31 @@ ORDER BY c.cid, p.count;
   - the Daftra lookup order;
   - every app endpoint with its fields and errors.
 - Docs only: no code changed.
+
+## Articles: default image when none is set (2026-12-07)
+
+**Why:** the dashboard's new AI import can save an article with no image (`image = ""`). The site then showed an empty grey box, and the meta tags had an empty image. Now an article can be published before its image is added.
+
+**What:**
+- **`constants/articles.ts`:** `DEFAULT_ARTICLE_IMAGE = "/meta/article-default.jpg"`.
+- **The image:** new `public/meta/article-default.jpg`, 1200×630, 54 KB. It's a centre crop of the existing `public/meta/articles.png` (the articles page's share image), at the size every article image has.
+- **`utils/article.ts`:**
+  - `articleImage(image)`: the article's own image, or the default path, for `<Image src>`;
+  - `articleImageUrl(image)`: the same as an absolute URL (`https://www.shwerni.sa/meta/article-default.jpg`), for meta and the app.
+  - A blank or null image counts as none.
+- **Every place that renders an article's image** (checked with a search of `.image` over app, components, data, lib and utils):
+  - the article page hero: `components/clients/articles/article/article.tsx`;
+  - the list cards: `components/clients/articles/card.tsx` (used by `list.tsx`);
+  - "مقالات قد تعجبك" on the article page: `components/clients/articles/article/recommendation.tsx`;
+  - Open Graph, Twitter and the JSON-LD `Article.image`: `app/(pages)/(site)/(sub-pages)/articles/[aid]/page.tsx`;
+  - the app's article list and article routes: `app/api/mobile/articles/route.ts`, `[aid]/route.ts`.
+  - Not article images (left alone): consultant images in the recommendations, the footer's legal logos, favorites, events. The articles sitemap has no image entries.
+
+**Verified**
+- tsc; eslint on the 9 changed or new files (clean); `npm run build`; the manifest check (the 3 listed entries).
+- `npm test` 126 of 126. New `tests/articles/default-image.test.ts` (3):
+  - an article's own image is kept;
+  - `""`, blank, `null` and `undefined` give the default (relative and absolute);
+  - the default file exists as a 1200×630 JPEG.
+
+**UI change:** asked for explicitly (Ziad, 2026-12-07). Articles that have an image look exactly as before.

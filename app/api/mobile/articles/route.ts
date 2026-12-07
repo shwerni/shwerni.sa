@@ -3,6 +3,7 @@ import { z } from "zod";
 
 // utils
 import { htmlToText, minutesToRead } from "@/utils";
+import { articleImageUrl } from "@/utils/article";
 import { HttpError } from "@/lib/api/http-error";
 import { createGetRoute } from "@/lib/api/routes/route-factory";
 import { requireMobileUser } from "@/lib/auth/require-mobile-user";
@@ -58,7 +59,7 @@ export const GET = createGetRoute<{ items: PublicArticle[]; nextCursor: string |
         excerpt: htmlToText(row.article),
         minutes: minutesToRead(Number(row.length)),
         reads: row.read,
-        image: row.image,
+        image: articleImageUrl(row.image),
         category: row.category,
         createdAt: new Date(row.created_at).toISOString(),
         likes: Number(row.likes_count),

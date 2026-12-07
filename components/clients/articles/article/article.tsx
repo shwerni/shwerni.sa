@@ -27,6 +27,7 @@ import "@/styles/article.css";
 // utils
 import { consultantGenderLabel, minutesToRead } from "@/utils";
 import { riyadhDateString } from "@/utils/date";
+import { articleImage } from "@/utils/article";
 
 // prisma types
 import {
@@ -92,7 +93,7 @@ const Article = async ({ article, body, side }: Props) => {
           <AspectRatio ratio={16 / 7} className="rounded-sm">
             {/* article image */}
             <Image
-              src={article.image}
+              src={articleImage(article.image)}
               alt={article.title}
               fill
               priority

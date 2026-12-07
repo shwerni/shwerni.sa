@@ -5,7 +5,7 @@ import { after } from "next/server";
 import { minutesToRead } from "@/utils";
 import { HttpError } from "@/lib/api/http-error";
 import { parseAid } from "@/utils/mobile/article-aid";
-import { extractArticleSideFast } from "@/utils/article";
+import { articleImageUrl, extractArticleSideFast } from "@/utils/article";
 import { createGetRoute } from "@/lib/api/routes/route-factory";
 import { requireMobileUser } from "@/lib/auth/require-mobile-user";
 
@@ -52,7 +52,7 @@ export const GET = createGetRoute<ArticleDetails, { aid: string }>(async (reques
     title: article.title,
     body,
     side: side.map((s) => ({ title: s.h3, text: s.p })),
-    image: article.image,
+    image: articleImageUrl(article.image),
     category: article.category,
     createdAt: article.created_at.toISOString(),
     minutes: minutesToRead(article.article.length),

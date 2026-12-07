@@ -10,7 +10,7 @@ import { getArticleByAid } from "@/data/article";
 
 // utils
 import { htmlToText } from "@/utils";
-import { extractArticleSideFast } from "@/utils/article";
+import { articleImageUrl, extractArticleSideFast } from "@/utils/article";
 
 // prisma data
 import { cacheLife, cacheTag } from "next/cache";
@@ -111,7 +111,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
       description,
       type: "article",
       url: canonicalUrl,
-      images: [{ url: article.image, alt: article.title }],
+      images: [{ url: articleImageUrl(article.image), alt: article.title }],
       // SEO: article-specific OG fields
       publishedTime: article.created_at.toISOString(),
       modifiedTime: modifiedAt.toISOString(),
@@ -123,7 +123,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
       ...defaultMetaApi.twitter,
       title: `${article.title} | شاورني`,
       description,
-      images: [{ url: article.image, alt: article.title }],
+      images: [{ url: articleImageUrl(article.image), alt: article.title }],
     },
   };
 }
@@ -157,7 +157,7 @@ export default async function Page({ params }: Props) {
               "@id": `${url}#article`,
               headline: article.title,
               description: result.description,
-              image: article.image,
+              image: articleImageUrl(article.image),
               datePublished: article.created_at.toISOString(),
               dateModified: result.modifiedAt.toISOString(),
               // the consultant who wrote it (with the profile the page links to), or shwerni
