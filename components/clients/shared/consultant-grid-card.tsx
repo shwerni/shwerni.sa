@@ -12,6 +12,7 @@ import {
 import StarBadge from "@/components/clients/shared/star-badge";
 import { CategoryBadge } from "@/components/shared/categories-badge";
 import ConsultantImage from "@/components/clients/shared/consultant-image";
+import { ConsultantOfMonthBadge } from "@/components/clients/shared/consultant-of-month";
 
 // types
 import { ConsultantItem } from "@/data/consultant";
@@ -64,6 +65,8 @@ export function ConsultantGridCard({
             </h3>
             {/* category badge */}
             <CategoryBadge category={consultant.category} size="sm" />
+            {/* consultant of the month (only on his card) */}
+            <ConsultantOfMonthBadge cid={consultant.cid} />
           </div>
           {/* experince & rates */}
           <div className="inline-flex items-center gap-3">

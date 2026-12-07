@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import StarBadge from "@/components/clients/shared/star-badge";
 import { CategoryBadge } from "@/components/shared/categories-badge";
 import ConsultantImage from "@/components/clients/shared/consultant-image";
+import { ConsultantOfMonthBadge } from "@/components/clients/shared/consultant-of-month";
 
 // types
 import { ConsultantCard } from "@/types/layout";
@@ -43,6 +44,8 @@ export function PleadingConsultantCard({
           )}
           <div className="flex items-center gap-2">
             <CategoryBadge category={consultant.category} size="xs" />
+            {/* consultant of the month (only on his card) */}
+            <ConsultantOfMonthBadge cid={consultant.cid} />
             <span className="text-[11px] text-slate-400 whitespace-nowrap">
               خبرة {consultant.years} سنوات
             </span>

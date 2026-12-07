@@ -6,6 +6,7 @@ import StarBadge from "@/components/clients/shared/star-badge";
 import CurrencyLabel from "@/components/clients/shared/currency-label";
 import ConsultantImage from "@/components/clients/shared/consultant-image";
 import { CategoryBadge } from "@/components/shared/categories-badge";
+import { ConsultantOfMonthBadge } from "@/components/clients/shared/consultant-of-month";
 import { buttonVariants } from "@/components/ui/button";
 
 // types
@@ -51,6 +52,9 @@ export function PackageCard({ item }: { item: PublicPackageItem }) {
               {item.name}
             </h3>
             <p className="truncate text-xs text-gray-500">{item.title}</p>
+            {/* consultant of the month (only on his card; the category sits alone at the card's
+                other end, so the label goes under his title) */}
+            <ConsultantOfMonthBadge cid={item.cid} />
           </div>
         </div>
 

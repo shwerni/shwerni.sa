@@ -14,6 +14,7 @@ import ConsultantReserve from "@/components/clients/consultants/reservation/rese
 import SkeletonConsultant from "@/components/clients/consultants/consultant/skeleton";
 import SkeletonCoupons from "@/components/clients/consultants/consultant/coupons/skeleton";
 import ConsultantCoupons from "@/components/clients/consultants/consultant/coupons/coupons";
+import { ConsultantOfMonthProvider } from "@/components/clients/shared/consultant-of-month-provider";
 
 // prisma data
 import { getConsultantInfo } from "@/data/consultant";
@@ -177,7 +178,9 @@ const Page = async ({ params, searchParams }: Props) => {
       <div className="space-y-4">
         <div className="max-w-6xl mx-auto px-4 sm:px-5 space-y-6">
           <Suspense fallback={<SkeletonConsultant />}>
-            <Consultant cid={cidN} />
+            <ConsultantOfMonthProvider>
+              <Consultant cid={cidN} />
+            </ConsultantOfMonthProvider>
           </Suspense>
           <Suspense fallback={<SkeletonCoupons />}>
             <ConsultantCoupons cid={cidN} />

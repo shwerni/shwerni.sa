@@ -15,6 +15,7 @@ import ConsultantsHeader from "@/components/clients/consultants/header";
 import Search from "@/components/clients/consultants/reservation/search";
 import Filter, { FilterContent } from "@/components/clients/consultants/filter";
 import { CollectionJsonLd } from "@/components/seo/collection-json-ld";
+import { ConsultantOfMonthProvider } from "@/components/clients/shared/consultant-of-month-provider";
 
 // prisma types
 import { Categories, Gender } from "@/lib/generated/prisma/enums";
@@ -205,7 +206,9 @@ const ConsultantsList = async ({
             : undefined
         }
       />
-      <Consultants consultants={data.items} />
+      <ConsultantOfMonthProvider>
+        <Consultants consultants={data.items} />
+      </ConsultantOfMonthProvider>
       <Navigation pages={data.pages} current={data.page} total={data.total} />
     </>
   );

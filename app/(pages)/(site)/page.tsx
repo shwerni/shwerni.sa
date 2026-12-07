@@ -5,6 +5,7 @@ import type { Metadata } from "next";
 import Home from "@/components/clients/home";
 import { JsonLd } from "@/components/seo/json-ld";
 import { organizationId, websiteId } from "@/components/seo/site-json-ld";
+import { ConsultantOfMonthProvider } from "@/components/clients/shared/consultant-of-month-provider";
 
 // constants
 import { mainRoute } from "@/constants/links";
@@ -35,7 +36,9 @@ const Page = async () => {
           about: { "@id": organizationId },
         }}
       />
-      <Home />
+      <ConsultantOfMonthProvider>
+        <Home />
+      </ConsultantOfMonthProvider>
     </>
   );
 };

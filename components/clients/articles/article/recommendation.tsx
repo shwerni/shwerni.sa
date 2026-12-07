@@ -14,6 +14,7 @@ import { LinkButton } from "@/components/shared/link-button";
 import StarBadge from "@/components/clients/shared/star-badge";
 import { CategoryBadge } from "@/components/shared/categories-badge";
 import ConsultantImage from "@/components/clients/shared/consultant-image";
+import { ConsultantOfMonthBadge } from "@/components/clients/shared/consultant-of-month";
 
 // utils
 import { minutesToRead } from "@/utils";
@@ -77,6 +78,8 @@ const Recommendation = async () => {
                       {i.name}
                     </h3>
                     <CategoryBadge category={i.category} size="sm" />
+                    {/* consultant of the month (only on his card) */}
+                    <ConsultantOfMonthBadge cid={i.cid} />
                   </div>
                 </div>
                 {/* reserve */}

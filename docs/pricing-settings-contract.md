@@ -162,12 +162,15 @@ content-type: application/json
 | a consultant's lengths (`durations`) | `consultant:{cid}`, `consultants`, `center-consultants:{ceid}` (center only) |
 | the packages switch | `consultant:{cid}`, `consultants`, `center-consultants:{ceid}` (center only) |
 | a package | none (package lists and booking aren't cached) |
+| the consultant of the month (section 10) | `consultant-of-month` |
+| hiding, unpublishing or unapproving a consultant | `consultant:{cid}` and `consultants` (this also clears his consultant-of-the-month label) |
 
 **Where each tag is attached:**
 - `pricing-settings`: `getPricingSettings`;
 - `consultant:{cid}`: the consultant page's `getCachedConsultant`;
 - `consultants`: the home consultant cards;
-- `center-consultants:{ceid}`: the center pages' consultant lists.
+- `center-consultants:{ceid}`: the center pages' consultant lists;
+- `consultant-of-month`: `getConsultantOfMonthCid` (which also attaches `consultant:{cid}` for the chosen consultant).
 
 The main site's own saves send these themselves.
 
@@ -219,3 +222,26 @@ model Consultant {
 - `FinanceLogEntity` gains `CONSULTANT_PRICES` (the raise-to-minimum tool's log, section 5).
 - No other model changed. `Setting` stores any Json.
 - **Optional backfill** (not required, since the columns win): `UPDATE consultants SET costs = jsonb_build_object('30',cost30,'45',cost45,'60',cost60) WHERE costs = '{}'`.
+
+## 10. Other settings: consultant of the month
+
+One consultant shown with a "مستشار الشهر" label on his cards and his profile header. The app gets `consultantOfMonth: true` on him.
+
+| category | subKey | value (Json) | none |
+|---|---|---|---|
+| `marketing` | `consultantOfMonth` | `{ "cid": 123 }` | no row, `null`, or an invalid value |
+
+- **Valid:** `cid` is a positive int.
+- **Only a published, approved platform consultant counts** (`status = true`, `statusA = PUBLISHED`, `approved = APPROVED`, `centerId` null).
+  - Anyone else (a center consultant, a hidden one, an unapproved one) is treated as none. The main site shows nothing then; it doesn't throw.
+- **The dashboard picker:**
+  - lists only published, approved platform consultants (no center consultants);
+  - writes `{ "cid": n }`, or `null` to clear (or deletes the row);
+  - then sends the purge `consultant-of-month` (section 6).
+- **Cached:** `getConsultantOfMonthCid` (tags `consultant-of-month` and `consultant:{cid}`), one read per page.
+  - Hiding or unpublishing the chosen consultant drops the label once `consultant:{cid}` is purged.
+- **Where the label shows:**
+  - his cards: `/consultants`, `/freesessions`, `/event`, home (carousel and online list), `/instant` (not in "official" mode), `/discover`, `/packages` (both views), `/pleading`, the article's suggested consultants, `/favorite`;
+  - his profile header (`/consultants/{cid}`).
+  - Not on center pages.
+- **App:** `consultantOfMonth: boolean` on every consultant in `GET /api/mobile/consultants`, `GET /api/mobile/consultants/list` (`items`), `GET /api/mobile/consultants/consultant` and `GET /api/mobile/online`.

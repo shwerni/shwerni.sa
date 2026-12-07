@@ -1,5 +1,6 @@
 // React & Next
 import { Metadata } from "next";
+import { ConsultantOfMonthProvider } from "@/components/clients/shared/consultant-of-month-provider";
 
 // componenets
 
@@ -131,12 +132,14 @@ export default async function Page({ searchParams }: Props) {
               />
             }
           >
-            <FreeSessionsList
-              search={search}
-              page={page}
-              categories={categories}
-              gender={gender}
-            />
+            <ConsultantOfMonthProvider>
+              <FreeSessionsList
+                search={search}
+                page={page}
+                categories={categories}
+                gender={gender}
+              />
+            </ConsultantOfMonthProvider>
           </Suspense>
         </div>
       </div>

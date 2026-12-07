@@ -6,6 +6,7 @@ import React from "react";
 import StarBadge from "../shared/star-badge";
 import { Button } from "@/components/ui/button";
 import ConsultantImage from "@/components/clients/shared/consultant-image";
+import { ConsultantOfMonthBadge } from "@/components/clients/shared/consultant-of-month";
 
 // utils
 import { cn } from "@/utils/utils";
@@ -137,6 +138,8 @@ export default function ConsultantCard({
           >
             {findCategory(consultant.category)?.label}
           </span>
+          {/* consultant of the month (only on his card) */}
+          <ConsultantOfMonthBadge cid={consultant.cid} className="ms-2 mt-2 align-top" />
         </div>
 
         {/* stats */}

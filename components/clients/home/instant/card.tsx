@@ -7,6 +7,7 @@ import Stars from "@/components/clients/shared/stars";
 import { LinkButton } from "@/components/shared/link-button";
 import { CategoryBadge } from "@/components/shared/categories-badge";
 import ConsultantImage from "@/components/clients/shared/consultant-image";
+import { ConsultantOfMonthBadge } from "@/components/clients/shared/consultant-of-month";
 
 // utils
 import { cn } from "@/utils/utils";
@@ -71,6 +72,8 @@ export default function OnlineConsultantCard({
 
           <div className="flex items-center gap-2">
             <CategoryBadge category={consultant.category} size="xs" />
+            {/* consultant of the month (only on his card) */}
+            <ConsultantOfMonthBadge cid={consultant.cid} />
 
             {consultant.rate > 0 && <Stars rate={consultant.rate} />}
           </div>

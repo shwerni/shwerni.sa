@@ -6,6 +6,7 @@ import StarBadge from "@/components/clients/shared/star-badge";
 import CurrencyLabel from "@/components/clients/shared/currency-label";
 import ConsultantImage from "@/components/clients/shared/consultant-image";
 import { CategoryBadge } from "@/components/shared/categories-badge";
+import { ConsultantOfMonthBadge } from "@/components/clients/shared/consultant-of-month";
 import { buttonVariants } from "@/components/ui/button";
 
 // types
@@ -54,6 +55,8 @@ export function ConsultantPackagesCard({
           <p className="truncate text-xs text-gray-500">{item.title}</p>
           <div className="flex items-center gap-2">
             <CategoryBadge category={item.category} size="xs" />
+            {/* consultant of the month (only on his card) */}
+            <ConsultantOfMonthBadge cid={item.cid} />
             {item.review_count > 0 && (
               <span className="text-xs text-gray-500">
                 {item.review_count} تقييمات

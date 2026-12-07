@@ -3,6 +3,7 @@ import { Metadata } from "next";
 
 // components
 import Instant from "@/components/clients/instant";
+import { ConsultantOfMonthProvider } from "@/components/clients/shared/consultant-of-month-provider";
 
 // constants
 import { mainRoute } from "@/constants/links";
@@ -63,7 +64,11 @@ export const metadata: Metadata = {
 
 const Page = async () => {
   // return
-  return <Instant />;
+  return (
+    <ConsultantOfMonthProvider>
+      <Instant />
+    </ConsultantOfMonthProvider>
+  );
 };
 
 export default Page;

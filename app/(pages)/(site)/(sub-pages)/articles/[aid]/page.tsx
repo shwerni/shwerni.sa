@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 
 // components
 import Article from "@/components/clients/articles/article/article";
+import { ConsultantOfMonthProvider } from "@/components/clients/shared/consultant-of-month-provider";
 
 // prisma data
 import { getArticleByAid } from "@/data/article";
@@ -201,11 +202,13 @@ export default async function Page({ params }: Props) {
           ],
         }}
       />
-      <Article
-        article={result.article}
-        body={result.body}
-        side={result.side}
-      />
+      <ConsultantOfMonthProvider>
+        <Article
+          article={result.article}
+          body={result.body}
+          side={result.side}
+        />
+      </ConsultantOfMonthProvider>
     </>
   );
 }

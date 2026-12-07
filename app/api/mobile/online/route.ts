@@ -5,12 +5,13 @@ import type { NextRequest } from "next/server";
 // utils
 import { getConsultantsOnline } from "@/data/online";
 import { getRealtimeOnlineIds } from "@/lib/api/realtime/internal";
+import { getConsultantOfMonthCid } from "@/data/consultant-of-month";
 
 // types
 import { ConsultantCard } from "@/types/layout";
 
 interface OnlineConsultantsResponse {
-  consultants: ConsultantCard[];
+  consultants: (ConsultantCard & { consultantOfMonth: boolean })[];
 }
 
 // public card fields only: getConsultantsOnline also returns the consultant's user id,
@@ -47,6 +48,10 @@ export const GET = createGetRoute<OnlineConsultantsResponse>(
       categories,
       gender,
     });
-    return { consultants: consultants.map(toCard) };
+    // each card carries consultantOfMonth (true only for the chosen one)
+    const monthCid = await getConsultantOfMonthCid();
+    return {
+      consultants: consultants.map((c) => ({ ...toCard(c), consultantOfMonth: c.cid === monthCid })),
+    };
   }, { errorMessage: "failed to fetch" },
 );

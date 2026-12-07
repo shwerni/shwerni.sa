@@ -14,6 +14,7 @@ import { PackageCard } from "@/components/clients/packages/package-card";
 import { PackagesFilters } from "@/components/clients/packages/filters";
 import { PackagesNavigation } from "@/components/clients/packages/navigation";
 import { ConsultantPackagesCard } from "@/components/clients/packages/consultant-packages-card";
+import { ConsultantOfMonthProvider } from "@/components/clients/shared/consultant-of-month-provider";
 
 // prisma data
 import {
@@ -119,7 +120,9 @@ async function PackagesResults({ searchParams }: Props) {
 
   return (
     <Suspense key={JSON.stringify({ view, ...filters })} fallback={listSkeleton}>
-      <PackagesList view={view} filters={filters} />
+      <ConsultantOfMonthProvider>
+        <PackagesList view={view} filters={filters} />
+      </ConsultantOfMonthProvider>
     </Suspense>
   );
 }

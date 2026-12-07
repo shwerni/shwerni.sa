@@ -7580,3 +7580,65 @@ ORDER BY c.cid, p.count;
   - **Report:** `scratchpad/shots/p1/diff/_report.txt` (outside the repo).
 
 **Open questions:** delete the unused marriage-awareness card?
+
+## Consultant of the month: setting, label on cards, app flag (2026-12-07)
+
+**Why:** one chosen consultant gets a "مستشار الشهر" label wherever a card shows him, set from the dashboard through one settings row.
+
+**Ziad's decisions:**
+- **platform consultants only:** a center consultant counts as none, and center pages show no label;
+- **the profile header shows the label too.**
+
+**The setting (no schema change; `Setting` stores any Json):**
+- `marketing / consultantOfMonth` = `{ "cid": n }`. A missing row, `null` or an invalid value means none.
+- Production has no `marketing` rows yet (checked read-only), so nothing shows until the dashboard writes one.
+- Documented in `docs/pricing-settings-contract.md` section 10: the shape, the picker rules (published, approved platform consultants only; `null` clears) and the purge tag. Section 6 gains the `consultant-of-month` purge row and a "hiding or unpublishing a consultant" row.
+
+**The code:**
+- **New `constants/marketing.ts`:** the category, the key and the tag `consultant-of-month`.
+- **New `utils/consultant-of-month.ts`:** `parseConsultantOfMonth`, a zod parse.
+- **New `data/consultant-of-month.ts`:** `getConsultantOfMonthCid()`.
+  - It's a `"use cache"` read tagged `consultant-of-month`, plus `consultant:{cid}` for the chosen consultant.
+  - He counts only when `status`, `PUBLISHED`, `APPROVED` and `centerId` null.
+  - A database error shows none and isn't cached.
+- **New `components/clients/shared/consultant-of-month.tsx`** (client):
+  - a context with the chosen id;
+  - `ConsultantOfMonthBadge({ cid })`: the label (lucide `Award`, amber accent, the category badge's shape). It returns `null` for anyone else.
+- **New server wrapper `consultant-of-month-provider.tsx`:**
+  - one cached read per page, placed around the card lists only (inside their Suspense);
+  - pages: home, `/consultants`, `/consultants/{cid}`, `/freesessions`, `/event`, `/packages`, `/pleading`, `/articles/{aid}`, `/favorite`, `/instant`, `/discover`. Not centers.
+  - No query per card, and the data shapes and server actions are unchanged.
+- **The label in each card,** next to its category:
+  - the grid card;
+  - the home live list;
+  - `/instant` (hidden in "official" mode, which hides who the consultant is);
+  - the discover reel;
+  - both package cards (under the title on the package-led card, where the category sits alone at the other end);
+  - pleading;
+  - the article suggestions;
+  - favorites;
+  - the profile header.
+  - **Exception: the home carousel card** (fixed `h-48`). There it sits in the empty strip above the name, at the card's far corner (`absolute top-1 end-2`). Under the category it wrapped onto a new line and pushed the specialties out of the card (measured: 220px of content in a 192px card).
+- **App:** `consultantOfMonth: boolean` on every consultant from `GET /api/mobile/consultants`, `/consultants/list` (`items`), `/consultants/consultant` and `/online`.
+- **CLAUDE.md:** the manifest check now lists 4 entries (`"data/consultant-of-month.ts"` is a `"use cache"` registration).
+
+**Verified:**
+- tsc; eslint on the 31 changed files; `npm test` 143 of 143. New:
+  - `tests/marketing/consultant-of-month.test.ts` (11): the parser; the getter (chosen, unpublished / center, empty / invalid with no consultant query, database error, tags, `"use cache"`); the label (shown only for the chosen consultant, nothing when empty or without a provider, the grid card unchanged for others);
+  - `tests/marketing/consultant-of-month-app.test.ts` (3): the 4 routes, chosen vs none, `userId` still never sent.
+- `npm run build`; the manifest check (the 4 listed entries).
+- **Playwright** (desktop 1280, mobile 390, both builds served at the same time):
+  - **Part 1 build vs this build, setting empty:** 100 screenshots identical, including `/consultants`, the profile, `/discover` and `/instant`. The remaining differences are in shuffled lists (`ORDER BY RANDOM()`, the carousel's separate cache), photos that failed to load (image-proxy timeouts) and sub-pixel grid positions.
+  - **A preview build with the label forced on every card** (a scratch-only patch, never committed): the label checked on every card type and the profile header. The home carousel placement was fixed after the first preview, then re-measured: on all 15 home cards the label sits inside the card, at least 4px clear of the name, and the card's content fits its height.
+  - Screenshots and reports: `scratchpad/shots/` (outside the repo).
+
+**Open questions for Ziad:**
+- **`/favorite`:** its fixed `h-44` card already overflows today for long names (measured 206–230px of content in 176px, without the label). With the label the chosen consultant's card overflows about 24px more. Fixing the card's size is a UI change, so it's left as is: OK, or should it be fixed separately? (`/favorite` wasn't screenshotted: it needs a client login; measured by rebuilding its card from the real components.)
+- **The dashboard:** check that hiding, unpublishing or unapproving a consultant sends `consultant:{cid}` (contract section 6), so a chosen consultant who is hidden loses the label right away. Otherwise the cached choice lasts up to a day.
+- **Other places it could show, not added (your call):**
+  - the free-session consultant page and the center consultant profile;
+  - the article's author (web and `/api/mobile/articles/{aid}`);
+  - the app's `reservation-info`;
+  - the pleading request page;
+  - a home section featuring him.
+- **The unused marriage-awareness card** (previous entry).

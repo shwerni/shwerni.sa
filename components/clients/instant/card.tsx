@@ -8,6 +8,7 @@ import {
 import StarBadge from "@/components/clients/shared/star-badge";
 import { CategoryBadge } from "@/components/shared/categories-badge";
 import ConsultantImage from "@/components/clients/shared/consultant-image";
+import { ConsultantOfMonthBadge } from "@/components/clients/shared/consultant-of-month";
 
 // tpyes
 import { Consultant } from "@/lib/generated/prisma/client";
@@ -72,6 +73,10 @@ const ConsultantCard = ({ form, consultant, official, onNext }: Props) => {
                 {official ? "مستشار شاورني" : consultant.name}
               </h3>
               <CategoryBadge category={consultant.category} size="xs" />
+              {/* consultant of the month (only on his card; never when "official" hides who he is) */}
+              {!official && (
+                <ConsultantOfMonthBadge cid={consultant.cid} className="ms-1.5 align-middle" />
+              )}
             </div>
           </div>
         </div>

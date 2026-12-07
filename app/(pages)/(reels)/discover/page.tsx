@@ -1,5 +1,6 @@
 // React & Next
 import { Metadata } from "next";
+import { ConsultantOfMonthProvider } from "@/components/clients/shared/consultant-of-month-provider";
 
 // get data
 import Discover from "@/components/clients/discover/discover";
@@ -64,7 +65,11 @@ const Page = async () => {
   // get finance
   const finance = await getFinanceConfig();
 
-  return <Discover user={user} finance={finance} />;
+  return (
+    <ConsultantOfMonthProvider>
+      <Discover user={user} finance={finance} />
+    </ConsultantOfMonthProvider>
+  );
 };
 
 export default Page;

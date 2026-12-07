@@ -6,6 +6,7 @@ import { cacheLife, cacheTag } from "next/cache";
 import { serverIcon } from "@/components/shared/server-icon";
 import { PleadingConsultantCard } from "@/components/clients/pleading/card";
 import { CollectionJsonLd } from "@/components/seo/collection-json-ld";
+import { ConsultantOfMonthProvider } from "@/components/clients/shared/consultant-of-month-provider";
 
 // prisma data
 import { getPleadingConsultants } from "@/data/consultant";
@@ -167,12 +168,14 @@ export default async function Page() {
 
         {consultants.length ? (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {consultants.map((consultant) => (
-              <PleadingConsultantCard
-                key={consultant.cid}
-                consultant={consultant}
-              />
-            ))}
+            <ConsultantOfMonthProvider>
+              {consultants.map((consultant) => (
+                <PleadingConsultantCard
+                  key={consultant.cid}
+                  consultant={consultant}
+                />
+              ))}
+            </ConsultantOfMonthProvider>
           </div>
         ) : (
           <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-gray-200 bg-white py-14 px-6 text-center">

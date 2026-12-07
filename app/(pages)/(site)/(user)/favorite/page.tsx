@@ -15,6 +15,8 @@ import Section from "@/components/clients/shared/section";
 import StarBadge from "@/components/clients/shared/star-badge";
 import { CategoryBadge } from "@/components/shared/categories-badge";
 import ConsultantImage from "@/components/clients/shared/consultant-image";
+import { ConsultantOfMonthBadge } from "@/components/clients/shared/consultant-of-month";
+import { ConsultantOfMonthProvider } from "@/components/clients/shared/consultant-of-month-provider";
 
 // lib
 import { userServer } from "@/lib/auth/server";
@@ -61,40 +63,44 @@ export default async function Pages() {
             </Link>
           </div>
         ) : (
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-5 my-5">
-            {favorite.consultants?.map((i, index) => (
-              <Link key={index} href={`/consultants/${i.cid}`}>
-                <Card className="gap-2 w-40 h-44 py-3 border-none">
-                  <CardHeader className="hidden">
-                    <CardDescription />
-                  </CardHeader>
-                  <CardContent className="flex flex-col px-4 my-1">
-                    {/* main info */}
-                    {/* image and badge */}
-                    <div className="flex flex-col items-center justify-start">
-                      <ConsultantImage
-                        name={i.name}
-                        image={i.image}
-                        gender={i.gender}
-                        size="sm"
-                      />
-                      <StarBadge rate={i.rate} size="xs" variant="white" />
-                    </div>
-                    {/* name and info */}
-                    <div className="flex flex-col items-center gap-4 mt-2">
-                      {/* title and category */}
-                      <div className="space-y-1.5">
-                        <h3 className="text-theme-700 font-semibold mr-1">
-                          {i.name}
-                        </h3>
-                        <CategoryBadge category={i.category} size="xs" />
+          <ConsultantOfMonthProvider>
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-5 my-5">
+              {favorite.consultants?.map((i, index) => (
+                <Link key={index} href={`/consultants/${i.cid}`}>
+                  <Card className="gap-2 w-40 h-44 py-3 border-none">
+                    <CardHeader className="hidden">
+                      <CardDescription />
+                    </CardHeader>
+                    <CardContent className="flex flex-col px-4 my-1">
+                      {/* main info */}
+                      {/* image and badge */}
+                      <div className="flex flex-col items-center justify-start">
+                        <ConsultantImage
+                          name={i.name}
+                          image={i.image}
+                          gender={i.gender}
+                          size="sm"
+                        />
+                        <StarBadge rate={i.rate} size="xs" variant="white" />
                       </div>
-                    </div>
-                  </CardContent>
-                </Card>
-              </Link>
-            ))}
-          </div>
+                      {/* name and info */}
+                      <div className="flex flex-col items-center gap-4 mt-2">
+                        {/* title and category */}
+                        <div className="space-y-1.5">
+                          <h3 className="text-theme-700 font-semibold mr-1">
+                            {i.name}
+                          </h3>
+                          <CategoryBadge category={i.category} size="xs" />
+                          {/* consultant of the month (only on his card) */}
+                          <ConsultantOfMonthBadge cid={i.cid} className="ms-1.5 align-middle" />
+                        </div>
+                      </div>
+                    </CardContent>
+                  </Card>
+                </Link>
+              ))}
+            </div>
+          </ConsultantOfMonthProvider>
         )}
       </div>
     </Section>

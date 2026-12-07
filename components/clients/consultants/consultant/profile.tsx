@@ -15,6 +15,7 @@ import { LinkButton } from "@/components/shared/link-button";
 import { CategoryBadge } from "@/components/shared/categories-badge";
 import ConsultantImage from "@/components/clients/shared/consultant-image";
 import { GenderBadge } from "@/components/clients/shared/gender-preference-badge";
+import { ConsultantOfMonthBadge } from "@/components/clients/shared/consultant-of-month";
 
 // icons
 import {
@@ -83,6 +84,8 @@ const ConsultantProfile: React.FC<Props> = ({
           <div className="flex items-center gap-2 sm:gap-1.5">
             {/* category */}
             <CategoryBadge category={consultant.category} size="xs" />
+            {/* consultant of the month (only on his page) */}
+            <ConsultantOfMonthBadge cid={consultant.cid} />
             {/* rate */}
             {consultant.rate > 0 && consultant.reviews ? (
               <div className="flex items-center gap-2.5">

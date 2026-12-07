@@ -11,6 +11,7 @@ import EventHeader from "@/components/clients/sub-pages/event/header";
 import Consultants from "@/components/clients/sub-pages/event/discounts/list";
 import CardSkeleton from "@/components/clients/shared/card-skeleton";
 import Navigation from "@/components/clients/sub-pages/event/discounts/navigation";
+import { ConsultantOfMonthProvider } from "@/components/clients/shared/consultant-of-month-provider";
 
 // prisma data
 import { getDiscountConsultants } from "@/data/discounts";
@@ -189,7 +190,9 @@ const ConsultantsList = async ({
 
   return (
     <>
-      <Consultants consultants={data.items} />
+      <ConsultantOfMonthProvider>
+        <Consultants consultants={data.items} />
+      </ConsultantOfMonthProvider>
       <Navigation pages={data.pages} current={data.page} total={data.total} />
     </>
   );

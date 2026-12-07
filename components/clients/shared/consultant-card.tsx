@@ -14,6 +14,7 @@ import StarBadge from "@/components/clients/shared/star-badge";
 import { CategoryBadge } from "@/components/shared/categories-badge";
 import ConsultantImage from "@/components/clients/shared/consultant-image";
 import ConsultantSpecialties from "@/components/clients/shared/consultant-specialties";
+import { ConsultantOfMonthBadge } from "@/components/clients/shared/consultant-of-month";
 
 // types
 import { HomeConsultantCard as ConsultantCardType } from "@/types/layout";
@@ -27,10 +28,14 @@ interface Props extends React.HTMLAttributes<HTMLDivElement> {
 
 const ConsultantCard = ({ consultant }: Props) => {
   return (
-    <Card className="gap-2 w-72 h-48 py-3 border-none">
+    <Card className="relative gap-2 w-72 h-48 py-3 border-none">
       <CardHeader className="hidden">
         <CardDescription />
       </CardHeader>
+      {/* consultant of the month (only on his card): in the empty strip above the name, at the
+          card's far corner. the card has a fixed height, so a line under the category would push
+          the specialties out of it */}
+      <ConsultantOfMonthBadge cid={consultant.cid} className="absolute top-1 end-2 py-0.5" />
       <CardContent className="flex flex-col px-4 my-1">
         {/* main info */}
         <div className="flex items-start gap-3">
