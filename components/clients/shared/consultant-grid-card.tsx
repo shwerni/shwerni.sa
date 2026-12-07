@@ -9,7 +9,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import StarBadge from "../shared/star-badge";
+import StarBadge from "@/components/clients/shared/star-badge";
 import { CategoryBadge } from "@/components/shared/categories-badge";
 import ConsultantImage from "@/components/clients/shared/consultant-image";
 
@@ -19,11 +19,20 @@ import { ConsultantItem } from "@/data/consultant";
 // props
 interface Props {
   consultant: ConsultantItem;
+  // where the card links (default: his page)
+  href?: string;
+  // the word after the review count (default "تقييمات")
+  reviewsLabel?: string;
 }
 
-const ConsultantCard = ({ consultant }: Props) => {
+// the vertical grid card of the consultant lists (/consultants, /freesessions, /event)
+export function ConsultantGridCard({
+  consultant,
+  href = `/consultants/${consultant.cid}`,
+  reviewsLabel = "تقييمات",
+}: Props) {
   return (
-    <Link href={`/freesessions/consultants/${consultant.cid}`}>
+    <Link href={href}>
       <Card className="h-64 w-44 py-3 border-none rounded-lg px-0!">
         <CardHeader className="hidden">
           <CardTitle className="hidden" />
@@ -64,7 +73,9 @@ const ConsultantCard = ({ consultant }: Props) => {
 
             {consultant.review_count && consultant.review_count > 0 ? (
               <h6 className="text-xs font-medium text-gray-500">
-                {consultant.review_count} مرجعات
+                {/* the count and " <word>" as two text nodes, as the cards it replaced rendered them */}
+                {consultant.review_count}
+                {` ${reviewsLabel}`}
               </h6>
             ) : (
               ""
@@ -74,6 +85,4 @@ const ConsultantCard = ({ consultant }: Props) => {
       </Card>
     </Link>
   );
-};
-
-export default ConsultantCard;
+}

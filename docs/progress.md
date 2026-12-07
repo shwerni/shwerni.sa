@@ -7528,3 +7528,55 @@ ORDER BY c.cid, p.count;
 - `npm test` 126 of 126;
 - `npm run build`;
 - the manifest check (the 3 listed entries).
+
+## Cards: one grid card for the consultants, free-sessions and event lists (2026-12-07)
+
+**Why:** step 1 of "consultant of the month": an audit of the consultant cards, and one merge where it removes real duplication. No UI or logic change.
+
+**The audit (13 cards):**
+
+| card | used on | what it is |
+|---|---|---|
+| `consultants/card.tsx`, `freesessions/card.tsx`, `sub-pages/event/discounts/card.tsx` | `/consultants`, `/freesessions`, `/event` | **one file three times.** The free-sessions copy differs only in its link (`/freesessions/consultants/{cid}`) and its word "مرجعات" |
+| `shared/consultant-card.tsx` | home carousel | horizontal card: price from cost30, years, reviews, specialties |
+| `home/instant/card.tsx` | home "المستشارون المتاحون الآن" (live) | row with the online dot and a link to `/instant` |
+| `instant/card.tsx` | `/instant` booking step | writes the booking form; `official` hides the name |
+| `discover/card.tsx` | `/discover` reels | full-screen reel: bio, prices per offered length, time-bound button |
+| `centers/center-consultant-card.tsx` | `/centers/{slug}` | the center's colours and avatar |
+| `packages/consultant-packages-card.tsx`, `packages/package-card.tsx` | `/packages` | package-led, with savings |
+| `pleading/card.tsx` | `/pleading` | two actions (book / request a pleading) |
+| inline in `articles/article/recommendation.tsx` and `(user)/favorite/page.tsx` | article page, `/favorite` | small fixed-size cards |
+| `sub-pages/marriage-awareness/card.tsx` | **unused** (its home section is commented out) | near-copy of the home live card; reported, not deleted |
+
+- **Already shared:** `ConsultantImage`, `StarBadge` / `Stars`, `CategoryBadge`, `CurrencyLabel`, `ConsultantSpecialties`.
+- **What differs:**
+  - layouts: vertical, horizontal, row, reel, package-led;
+  - 9 data shapes;
+  - server vs client;
+  - logic: the form write, live presence, the reel's active state, the center theme, package savings.
+- **Recommendation:** option (b), narrowly.
+  - No single card with variants: it would fold the form, presence and reel logic into one component.
+  - No new name, price or rating components: they're one line each, with different typography per card.
+  - The only real duplication was the triplicate, which is merged here. The one new shared piece is the consultant-of-the-month label (next entry).
+
+**What changed:**
+- **New `components/clients/shared/consultant-grid-card.tsx`** (`ConsultantGridCard`, with optional `href` and `reviewsLabel`):
+  - the markup and classes are copied exactly;
+  - the count and " <word>" stay two text nodes, as before. A three-node version moved the line by a few pixels, which the screenshot comparison caught.
+- **The three lists** (`consultants/list.tsx`, `freesessions/list.tsx`, `sub-pages/event/discounts/list.tsx`) use it. The free-sessions list passes its link and "مرجعات".
+- **The three old card files are deleted.**
+
+**Verified:**
+- tsc; eslint on the changed files; `npm test` 129 of 129. New `tests/cards/consultant-grid-card.test.ts` (3): default link and word, the free-sessions link and word, no reviews or rate.
+- `npm run build`; the manifest check (the 3 listed entries).
+- **Playwright screenshots** of HEAD and this change, desktop 1280 and mobile 390:
+  - **Setup:** both builds served at the same time, every page shot on both back to back, so the shuffled lists match. Animations were frozen, and the floating WhatsApp and bot buttons hidden.
+  - **`/consultants`** (the only page with grid cards today: `/freesessions` and `/event` list none right now): the full page and all 9 cards are **pixel-identical** on both sizes.
+  - **The remaining differences are all in components this change doesn't touch:**
+    - consultant photos that failed to load on one server (the image proxy timed out);
+    - the shuffled order of the pleading list and the article suggestions (`ORDER BY RANDOM()`), which also shifts the grid position by a sub-pixel;
+    - the home carousel, whose cached order is separate per server;
+    - the live online lists.
+  - **Report:** `scratchpad/shots/p1/diff/_report.txt` (outside the repo).
+
+**Open questions:** delete the unused marriage-awareness card?
