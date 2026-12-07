@@ -66,6 +66,7 @@ enum FinanceLogEntity {
   ENTRY
   BANK_TRANSFER_REQUEST
   DAFTRA_DOCUMENT // a daftra_invoices row (invoice or refund receipt); entityId = its dedupeKey
+  CONSULTANT_PRICES // a consultant's prices raised by the dashboard; entityId = his cid, changes [{field, from, to}]
 }
 
 // refund ticket — can be opened by admin, manager, accountant or customer service

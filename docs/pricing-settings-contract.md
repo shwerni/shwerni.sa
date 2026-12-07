@@ -140,6 +140,7 @@ Write with the same rules as the main site, then send the purges in section 6.
 | the packages switch | `packagesDisabled` | boolean |
 | a package | `packages` row `{ consultantId, count, cost, isActive }` (unique `(consultantId, count)`) | section 3 sizes, int cost, the floor rule (section 4.3), max 3 active |
 | a new consultant | the prices plus the not-null columns (section 2) | section 4.2 against his effective lengths |
+| the raise-to-minimum tool (raises prices below the catalog minimum) | per consultant, the dual-write (section 2) for the raised lengths only, then the purges for his prices (section 6). One `finance_logs` row: `entity` `CONSULTANT_PRICES`, `entityId` his `cid` (as a string), `action` `UPDATE`, `changes` `[{ field, from, to }]` (one per raised length, e.g. `{ "field": "cost45", "from": 100, "to": 155 }`) | each `to` = that length's `min`; only prices below the min change |
 
 ## 6. Purge requests
 
@@ -215,5 +216,6 @@ model Consultant {
   // …
 }
 ```
+- `FinanceLogEntity` gains `CONSULTANT_PRICES` (the raise-to-minimum tool's log, section 5).
 - No other model changed. `Setting` stores any Json.
 - **Optional backfill** (not required, since the columns win): `UPDATE consultants SET costs = jsonb_build_object('30',cost30,'45',cost45,'60',cost60) WHERE costs = '{}'`.

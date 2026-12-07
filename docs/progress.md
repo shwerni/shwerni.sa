@@ -7504,3 +7504,27 @@ ORDER BY c.cid, p.count;
   - the default file exists as a 1200×630 JPEG.
 
 **UI change:** asked for explicitly (Ziad, 2026-12-07). Articles that have an image look exactly as before.
+
+## Prisma: finance log entity for consultant price changes (2026-12-07)
+
+**Why:** the dashboard's price-raise tool (R1 of its plan) raises consultant prices that are below the catalog minimum, and it logs each consultant's raise in `finance_logs`.
+
+**What:**
+- **`prisma/models/finance.prisma`:** `FinanceLogEntity` gains `CONSULTANT_PRICES`. A row has `entityId` = the consultant's `cid` (as a string), `action` `UPDATE`, and `changes` `[{ field, from, to }]`, one per raised price.
+- **`docs/pricing-settings-contract.md`:**
+  - section 5 gets a row for the raise-to-minimum tool: the dual-write for the raised lengths only, the price purges, and the log row;
+  - section 9 notes the new enum value.
+
+**Where the main site uses `FinanceLogEntity`** (checked with a search outside `lib/generated`): only writes with literal values:
+- `data/gatewaies/webhook.ts`: `ENTRY`, `REFUND`, `REFUND_REQUEST`;
+- `data/order/mark-paid.ts`: `ORDER`.
+- No `switch`, `Record<FinanceLogEntity, …>` or exhaustive map, and nothing on the main site reads finance logs. Nothing breaks.
+
+**Schema (Ziad):** run `db push` before the dashboard writes the new value. The change only adds an enum value (`ALTER TYPE "FinanceLogEntity" ADD VALUE 'CONSULTANT_PRICES'`), so the main site's old and new code both work with or without it.
+
+**Verified:**
+- `prisma validate` and `prisma generate`;
+- tsc;
+- `npm test` 126 of 126;
+- `npm run build`;
+- the manifest check (the 3 listed entries).
