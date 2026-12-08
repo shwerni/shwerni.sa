@@ -5,7 +5,7 @@ import type { NextRequest } from "next/server";
 // utils
 import { getConsultantsOnline } from "@/data/online";
 import { getRealtimeOnlineIds } from "@/lib/api/realtime/internal";
-import { getConsultantOfMonthCid } from "@/data/consultant-of-month";
+import { getConsultantOfMonthCids } from "@/data/consultant-of-month";
 
 // types
 import { ConsultantCard } from "@/types/layout";
@@ -48,10 +48,10 @@ export const GET = createGetRoute<OnlineConsultantsResponse>(
       categories,
       gender,
     });
-    // each card carries consultantOfMonth (true only for the chosen one)
-    const monthCid = await getConsultantOfMonthCid();
+    // each card carries consultantOfMonth (true for each chosen one)
+    const monthCids = await getConsultantOfMonthCids();
     return {
-      consultants: consultants.map((c) => ({ ...toCard(c), consultantOfMonth: c.cid === monthCid })),
+      consultants: consultants.map((c) => ({ ...toCard(c), consultantOfMonth: monthCids.includes(c.cid) })),
     };
   }, { errorMessage: "failed to fetch" },
 );

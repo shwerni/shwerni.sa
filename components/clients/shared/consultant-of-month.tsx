@@ -8,18 +8,18 @@ import { cn } from "@/utils/utils";
 // icons
 import { Award } from "lucide-react";
 
-// the consultant of the month's id for the cards below it (null: none)
-const ConsultantOfMonthContext = createContext<number | null>(null);
+// the consultants of the month's ids for the cards below it (empty: none)
+const ConsultantOfMonthContext = createContext<readonly number[]>([]);
 
 // props
 interface ProviderProps {
-  cid: number | null;
+  cids: readonly number[];
   children: React.ReactNode;
 }
 
-// gives the cards under it the chosen id (set by the server wrapper, consultant-of-month-provider)
-export function ConsultantOfMonthContextProvider({ cid, children }: ProviderProps) {
-  return <ConsultantOfMonthContext value={cid}>{children}</ConsultantOfMonthContext>;
+// gives the cards under it the chosen ids (set by the server wrapper, consultant-of-month-provider)
+export function ConsultantOfMonthContextProvider({ cids, children }: ProviderProps) {
+  return <ConsultantOfMonthContext value={cids}>{children}</ConsultantOfMonthContext>;
 }
 
 // props
@@ -28,10 +28,10 @@ interface BadgeProps {
   className?: string;
 }
 
-// "مستشار الشهر" on the chosen consultant's card; nothing for anyone else or without a choice
+// "مستشار الشهر" on each chosen consultant's card; nothing for anyone else or without a choice
 export function ConsultantOfMonthBadge({ cid, className }: BadgeProps) {
   const chosen = useContext(ConsultantOfMonthContext);
-  if (chosen === null || chosen !== cid) return null;
+  if (!chosen.includes(cid)) return null;
 
   return (
     <span

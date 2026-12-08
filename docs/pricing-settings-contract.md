@@ -163,14 +163,14 @@ content-type: application/json
 | the packages switch | `consultant:{cid}`, `consultants`, `center-consultants:{ceid}` (center only) |
 | a package | none (package lists and booking aren't cached) |
 | the consultant of the month (section 10) | `consultant-of-month` |
-| hiding, unpublishing or unapproving a consultant | `consultant:{cid}` and `consultants` (this also clears his consultant-of-the-month label) |
+| hiding, unpublishing or unapproving a consultant | `consultant:{cid}` and `consultants` (this also clears his consultant-of-the-month label; the others keep theirs) |
 
 **Where each tag is attached:**
 - `pricing-settings`: `getPricingSettings`;
 - `consultant:{cid}`: the consultant page's `getCachedConsultant`;
 - `consultants`: the home consultant cards;
 - `center-consultants:{ceid}`: the center pages' consultant lists;
-- `consultant-of-month`: `getConsultantOfMonthCid` (which also attaches `consultant:{cid}` for the chosen consultant).
+- `consultant-of-month`: `getConsultantOfMonthCids` (which also attaches `consultant:{cid}` for each chosen consultant).
 
 The main site's own saves send these themselves.
 
@@ -226,23 +226,27 @@ model Consultant {
 
 ## 10. Other settings: consultant of the month
 
-One consultant shown with a "مستشار الشهر" label on his cards and his profile header. The app gets `consultantOfMonth: true` on him.
+Up to 5 consultants shown with a "مستشار الشهر" label on their cards and their profile headers. The app gets `consultantOfMonth: true` on each of them.
 
 | category | subKey | value (Json) | none |
 |---|---|---|---|
-| `marketing` | `consultantOfMonth` | `{ "cid": 123 }` | no row, `null`, or an invalid value |
+| `marketing` | `consultantOfMonth` | `{ "cids": [123, 45] }` | no row, `null`, `{ "cids": [] }`, or an invalid value |
 
-- **Valid:** `cid` is a positive int.
+- **Valid:** `cids` is a list of up to 5 positive ints (`CONSULTANT_OF_MONTH_MAX` in `constants/marketing.ts`). A repeat is ignored; the order is the order chosen.
+  - The older `{ "cid": 123 }` (one consultant, before 2026-12-08) still reads as a list of one.
+  - More than 5, or anything else, is invalid: none, with a logged issue.
 - **Only a published, approved platform consultant counts** (`status = true`, `statusA = PUBLISHED`, `approved = APPROVED`, `centerId` null).
-  - Anyone else (a center consultant, a hidden one, an unapproved one) is treated as none. The main site shows nothing then; it doesn't throw.
+  - Anyone else in the list (a center consultant, a hidden one, an unapproved one) is left out; the others keep their label. The main site doesn't throw.
 - **The dashboard picker:**
   - lists only published, approved platform consultants (no center consultants);
-  - writes `{ "cid": n }`, or `null` to clear (or deletes the row);
+  - writes `{ "cids": [n, …] }` (1 to 5, different), or deletes the row for none;
+  - each consultant added must be a shown platform consultant; one already on the list may stay after the site stops showing him (he gets no label until he is shown again);
   - then sends the purge `consultant-of-month` (section 6).
-- **Cached:** `getConsultantOfMonthCid` (tags `consultant-of-month` and `consultant:{cid}`), one read per page.
-  - Hiding or unpublishing the chosen consultant drops the label once `consultant:{cid}` is purged.
+- **Cached:** `getConsultantOfMonthCids` (tags `consultant-of-month` and `consultant:{cid}` for each stored cid), one read per page.
+  - Hiding or unpublishing a chosen consultant drops his label once `consultant:{cid}` is purged.
+- **Rollout:** the main site reads both shapes, so deploy it before the dashboard starts writing `cids`. An older main site reads `{ "cids": … }` as invalid and shows no label.
 - **Where the label shows:**
-  - his cards: `/consultants`, `/freesessions`, `/event`, home (carousel and online list), `/instant` (not in "official" mode), `/discover`, `/packages` (both views), `/pleading`, the article's suggested consultants, `/favorite`;
-  - his profile header (`/consultants/{cid}`).
+  - their cards: `/consultants`, `/freesessions`, `/event`, home (carousel and online list), `/instant` (not in "official" mode), `/discover`, `/packages` (both views), `/pleading`, the article's suggested consultants, `/favorite`;
+  - their profile headers (`/consultants/{cid}`).
   - Not on center pages.
 - **App:** `consultantOfMonth: boolean` on every consultant in `GET /api/mobile/consultants`, `GET /api/mobile/consultants/list` (`items`), `GET /api/mobile/consultants/consultant` and `GET /api/mobile/online`.

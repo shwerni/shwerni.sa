@@ -15,7 +15,7 @@ const world = {
   // the settings row's value; undefined = no row
   value: undefined as unknown,
   // published, approved platform consultants
-  published: new Set<number>([7]),
+  published: new Set<number>([7, 8]),
   settingReads: 0,
   consultantWheres: [] as any[],
   tags: [] as string[],
@@ -32,12 +32,13 @@ const db = {
     },
   },
   consultant: {
-    findFirst: async ({ where }: any) => {
+    // answers in its own (cid) order, like the database would; the getter keeps the stored order
+    findMany: async ({ where }: any) => {
       world.consultantWheres.push(where);
-      const ok =
-        where.centerId === null && where.status === true && where.statusA === "PUBLISHED" &&
-        where.approved === "APPROVED" && world.published.has(where.cid);
-      return ok ? { cid: where.cid } : null;
+      const filtered =
+        where.centerId === null && where.status === true && where.statusA === "PUBLISHED" && where.approved === "APPROVED";
+      if (!filtered) return [];
+      return [...where.cid.in].filter((cid: number) => world.published.has(cid)).sort((a: number, b: number) => a - b).map((cid: number) => ({ cid }));
     },
   },
 };
@@ -49,7 +50,7 @@ stubModule("next/cache", {
 });
 
 const { parseConsultantOfMonth } = require("@/utils/consultant-of-month");
-const { getConsultantOfMonthCid } = require("@/data/consultant-of-month");
+const { getConsultantOfMonthCids } = require("@/data/consultant-of-month");
 const { ConsultantOfMonthBadge, ConsultantOfMonthContextProvider } = require("@/components/clients/shared/consultant-of-month");
 const { ConsultantGridCard } = require("@/components/clients/shared/consultant-grid-card");
 
@@ -57,7 +58,7 @@ const LABEL = "مستشار الشهر";
 
 beforeEach(() => {
   world.value = undefined;
-  world.published = new Set([7]);
+  world.published = new Set([7, 8]);
   world.settingReads = 0;
   world.consultantWheres = [];
   world.tags = [];
@@ -66,94 +67,121 @@ beforeEach(() => {
 
 // ---------------------------------------------------------------------------------------------
 describe("the setting's value", () => {
-  test("{ cid: 7 } → 7", () => {
-    assert.deepEqual(parseConsultantOfMonth({ cid: 7 }), { cid: 7, issue: null });
+  test("{ cids: [8, 7] } → [8, 7], in the stored order", () => {
+    assert.deepEqual(parseConsultantOfMonth({ cids: [8, 7] }), { cids: [8, 7], issue: null });
   });
 
-  test("no row or null → none, without an issue", () => {
-    assert.deepEqual(parseConsultantOfMonth(undefined), { cid: null, issue: null });
-    assert.deepEqual(parseConsultantOfMonth(null), { cid: null, issue: null });
+  test("up to 5; a repeat is dropped", () => {
+    assert.deepEqual(parseConsultantOfMonth({ cids: [1, 2, 3, 4, 5] }), { cids: [1, 2, 3, 4, 5], issue: null });
+    assert.deepEqual(parseConsultantOfMonth({ cids: [7, 8, 7] }), { cids: [7, 8], issue: null });
+  });
+
+  test("the older { cid: 7 } → [7]", () => {
+    assert.deepEqual(parseConsultantOfMonth({ cid: 7 }), { cids: [7], issue: null });
+  });
+
+  test("no row, null or an empty list → none, without an issue", () => {
+    assert.deepEqual(parseConsultantOfMonth(undefined), { cids: [], issue: null });
+    assert.deepEqual(parseConsultantOfMonth(null), { cids: [], issue: null });
+    assert.deepEqual(parseConsultantOfMonth({ cids: [] }), { cids: [], issue: null });
   });
 
   test("anything else → none, with an issue", () => {
-    for (const bad of [{}, { cid: "7" }, { cid: 0 }, { cid: -3 }, { cid: 1.5 }, 7, "7", []]) {
-      const out = parseConsultantOfMonth(bad);
-      assert.equal(out.cid, null, JSON.stringify(bad));
-      assert.ok(out.issue, JSON.stringify(bad));
+    const bad = [
+      {}, { cid: "7" }, { cid: 0 }, { cid: -3 }, { cid: 1.5 }, 7, "7", [], [7],
+      { cids: 7 }, { cids: ["7"] }, { cids: [0] }, { cids: [7, 1.5] }, { cids: [1, 2, 3, 4, 5, 6] },
+    ];
+    for (const value of bad) {
+      const out = parseConsultantOfMonth(value);
+      assert.deepEqual(out.cids, [], JSON.stringify(value));
+      assert.ok(out.issue, JSON.stringify(value));
     }
   });
 });
 
 // ---------------------------------------------------------------------------------------------
 describe("the cached getter", () => {
-  test("the chosen published platform consultant → his cid, tagged with the setting and him", async () => {
-    world.value = { cid: 7 };
-    assert.equal(await getConsultantOfMonthCid(), 7);
-    assert.deepEqual(world.tags, ["consultant-of-month", "consultant:7"]);
+  test("the chosen published platform consultants → their cids in the stored order, tagged with the setting and each", async () => {
+    world.value = { cids: [8, 7] };
+    assert.deepEqual(await getConsultantOfMonthCids(), [8, 7]);
+    assert.deepEqual(world.tags, ["consultant-of-month", "consultant:8", "consultant:7"]);
     assert.deepEqual(world.consultantWheres, [
-      { cid: 7, centerId: null, status: true, statusA: "PUBLISHED", approved: "APPROVED" },
+      { cid: { in: [8, 7] }, centerId: null, status: true, statusA: "PUBLISHED", approved: "APPROVED" },
     ]);
   });
 
-  test("unpublished, unapproved, a center consultant or missing → none", async () => {
+  test("the older { cid } → that one", async () => {
+    world.value = { cid: 7 };
+    assert.deepEqual(await getConsultantOfMonthCids(), [7]);
+    assert.deepEqual(world.tags, ["consultant-of-month", "consultant:7"]);
+  });
+
+  test("unpublished, unapproved, a center consultant or missing → left out (the others stay)", async () => {
     // the where filters them out (the recorder only answers published platform consultants)
+    world.value = { cids: [9, 7] };
+    assert.deepEqual(await getConsultantOfMonthCids(), [7]);
+    // still tagged with 9: publishing him again refreshes the list
+    assert.deepEqual(world.tags, ["consultant-of-month", "consultant:9", "consultant:7"]);
     world.value = { cid: 9 };
-    assert.equal(await getConsultantOfMonthCid(), null);
-    assert.equal(world.consultantWheres.length, 1);
+    assert.deepEqual(await getConsultantOfMonthCids(), []);
   });
 
   test("empty or invalid → none, with no consultant query", async () => {
-    for (const value of [undefined, null, { cid: "7" }, { cid: 0 }]) {
+    for (const value of [undefined, null, { cids: [] }, { cid: "7" }, { cid: 0 }, { cids: [1, 2, 3, 4, 5, 6] }]) {
       world.value = value;
       world.consultantWheres = [];
-      assert.equal(await getConsultantOfMonthCid(), null);
+      assert.deepEqual(await getConsultantOfMonthCids(), []);
       assert.equal(world.consultantWheres.length, 0);
     }
   });
 
   test("a database error → none (not thrown)", async () => {
     world.fail = true;
-    assert.equal(await getConsultantOfMonthCid(), null);
+    assert.deepEqual(await getConsultantOfMonthCids(), []);
   });
 
   test("cached: the loader is a \"use cache\" function with the consultant-of-month tag", () => {
     const source = fs.readFileSync(path.join(process.cwd(), "data/consultant-of-month.ts"), "utf8");
-    assert.match(source, /const loadConsultantOfMonth = async \(\): Promise<number \| null> => \{\s+"use cache";\s+cacheTag\(CONSULTANT_OF_MONTH_TAG\);/);
+    assert.match(source, /const loadConsultantsOfMonth = async \(\): Promise<number\[\]> => \{\s+"use cache";\s+cacheTag\(CONSULTANT_OF_MONTH_TAG\);/);
     assert.match(source, /^import "server-only";/);
   });
 });
 
 // ---------------------------------------------------------------------------------------------
 describe("the label", () => {
-  const badge = (chosen: number | null | "none", cid: number) =>
+  const badge = (chosen: number[] | "none", cid: number) =>
     renderToStaticMarkup(
       chosen === "none"
         ? React.createElement(ConsultantOfMonthBadge, { cid })
-        : React.createElement(ConsultantOfMonthContextProvider, { cid: chosen }, React.createElement(ConsultantOfMonthBadge, { cid })),
+        : React.createElement(ConsultantOfMonthContextProvider, { cids: chosen }, React.createElement(ConsultantOfMonthBadge, { cid })),
     );
 
-  test("shown on the chosen consultant only", () => {
-    assert.ok(badge(7, 7).includes(LABEL));
-    assert.ok(badge(7, 7).includes("<svg"));
-    assert.equal(badge(7, 8), "");
+  test("shown on each chosen consultant only", () => {
+    assert.ok(badge([7], 7).includes(LABEL));
+    assert.ok(badge([7], 7).includes("<svg"));
+    assert.equal(badge([7], 8), "");
+    assert.ok(badge([8, 7, 3], 7).includes(LABEL));
+    assert.ok(badge([8, 7, 3], 8).includes(LABEL));
+    assert.equal(badge([8, 7, 3], 9), "");
   });
 
   test("nothing when empty, or without a provider", () => {
-    assert.equal(badge(null, 7), "");
+    assert.equal(badge([], 7), "");
     assert.equal(badge("none", 7), "");
   });
 
   test("inside the grid card: only his card gets it", () => {
     const consultant = (cid: number) =>
       ({ cid, name: "x", image: null, gender: "MALE", category: "FAMILY", rate: 0, years: 2, review_count: 0 }) as any;
-    const card = (chosen: number | null, cid: number) =>
+    const card = (chosen: number[], cid: number) =>
       renderToStaticMarkup(
-        React.createElement(ConsultantOfMonthContextProvider, { cid: chosen }, React.createElement(ConsultantGridCard, { consultant: consultant(cid) })),
+        React.createElement(ConsultantOfMonthContextProvider, { cids: chosen }, React.createElement(ConsultantGridCard, { consultant: consultant(cid) })),
       );
-    assert.ok(card(7, 7).includes(LABEL));
-    assert.ok(!card(7, 8).includes(LABEL));
-    assert.ok(!card(null, 7).includes(LABEL));
-    // with no choice, his card is the same markup as with someone else chosen
-    assert.equal(card(null, 8), card(7, 8));
+    assert.ok(card([7], 7).includes(LABEL));
+    assert.ok(card([3, 7], 7).includes(LABEL));
+    assert.ok(!card([7], 8).includes(LABEL));
+    assert.ok(!card([], 7).includes(LABEL));
+    // with no choice, his card is the same markup as with others chosen
+    assert.equal(card([], 8), card([7, 3], 8));
   });
 });

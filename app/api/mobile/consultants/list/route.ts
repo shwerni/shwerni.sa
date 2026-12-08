@@ -3,7 +3,7 @@ import { NextRequest } from "next/server";
 
 // data
 import { getConsultants } from "@/data/consultant";
-import { getConsultantOfMonthCid } from "@/data/consultant-of-month";
+import { getConsultantOfMonthCids } from "@/data/consultant-of-month";
 
 // convert bigint fields to number so JSON.stringify doesn't throw
 function serialize<T>(value: T): T {
@@ -45,9 +45,9 @@ export async function GET(request: NextRequest) {
       date,
     );
 
-    // each item carries consultantOfMonth (true only for the chosen one)
-    const monthCid = await getConsultantOfMonthCid();
-    const items = data.items.map((c) => ({ ...c, consultantOfMonth: c.cid === monthCid }));
+    // each item carries consultantOfMonth (true for each chosen one)
+    const monthCids = await getConsultantOfMonthCids();
+    const items = data.items.map((c) => ({ ...c, consultantOfMonth: monthCids.includes(c.cid) }));
 
     return new Response(JSON.stringify(serialize({ ...data, items })), {
       status: 200,

@@ -5,19 +5,19 @@ import { createGetRoute } from "@/lib/api/routes/route-factory";
 
 // data
 import { getPuslishedConsultantsForHome } from "@/data/consultant";
-import { getConsultantOfMonthCid } from "@/data/consultant-of-month";
+import { getConsultantOfMonthCids } from "@/data/consultant-of-month";
 
 // types
 import { ConsultantCard } from "@/types/layout";
 
-// each consultant carries consultantOfMonth (true only for the chosen one)
+// each consultant carries consultantOfMonth (true for each chosen one)
 export const GET = createGetRoute<(ConsultantCard & { consultantOfMonth: boolean })[]>(
   async () => {
-    const [consultants, monthCid] = await Promise.all([
+    const [consultants, monthCids] = await Promise.all([
       getPuslishedConsultantsForHome(),
-      getConsultantOfMonthCid(),
+      getConsultantOfMonthCids(),
     ]);
-    return consultants.map((c) => ({ ...c, consultantOfMonth: c.cid === monthCid }));
+    return consultants.map((c) => ({ ...c, consultantOfMonth: monthCids.includes(c.cid) }));
   },
   { errorMessage: "failed to fetch" },
 );

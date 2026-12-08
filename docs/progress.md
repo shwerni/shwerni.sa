@@ -7702,3 +7702,32 @@ ORDER BY c.cid, p.count;
 - Errors: 400 with the message to show; 403 if he isn't approved.
 
 **Open questions:** none.
+
+## 2026-12-09: consultants of the month, up to 5
+
+**Why:** Ziad wants several consultants of the month at once, at most 5, chosen in the dashboard's settings page.
+
+**What changed:**
+- **The value** (`marketing` / `consultantOfMonth`) is now `{ "cids": [n, …] }`:
+  - up to 5 positive ints (`CONSULTANT_OF_MONTH_MAX` in `constants/marketing.ts`); a repeat is ignored; the order is the order chosen;
+  - the older `{ "cid": n }` still reads as a list of one (production holds `{ "cid": 123 }`), so nothing breaks before the dashboard writes the new shape;
+  - none: no row, `null` or `{ "cids": [] }`; more than 5 or any other shape is none, with a logged issue.
+- `utils/consultant-of-month.ts`: `parseConsultantOfMonth` returns `{ cids, issue }`.
+- `data/consultant-of-month.ts`: `getConsultantOfMonthCids()` (was `getConsultantOfMonthCid`) returns the chosen ids that are published, approved platform consultants, in the stored order, with one `findMany`. Still cached ("use cache", `consultant-of-month`), and tagged `consultant:{cid}` for every stored cid, so hiding or re-publishing one of them refreshes the list. A database error is none, not cached.
+- `components/clients/shared/consultant-of-month.tsx` and `consultant-of-month-provider.tsx`: the context holds the list; the badge shows on each consultant in it. No markup, style or copy change: the same "مستشار الشهر" label, now on up to 5 consultants.
+- The app: `consultantOfMonth` is true for each chosen consultant in `GET /api/mobile/consultants`, `/consultants/list`, `/consultants/consultant` and `/online` (same field, same type).
+- `docs/pricing-settings-contract.md`: section 10 rewritten for the list (with the rollout note), and section 6's tag line.
+
+**Verified:**
+- tsc; eslint on the changed files; `npm test` 155 of 155; `npm run build`; the manifest check (the 4 listed entries).
+- `tests/marketing/consultant-of-month.test.ts`:
+  - the value: `{ cids }` in order, up to 5, repeats dropped, the older `{ cid }`, none, and every invalid shape (including 6 cids);
+  - the getter: the stored order kept, one query with `cid: { in }` and the shown-consultant filter, tags for the setting and each cid, someone not shown left out while the others stay, none and invalid make no consultant query, a database error is none;
+  - the label: on each chosen consultant (one or several), nobody else, nothing without a choice; in the grid card too.
+- `tests/marketing/consultant-of-month-app.test.ts`: one chosen, two chosen and none, across the 4 app routes.
+
+**Rollout:** deploy this before the dashboard's matching change. The dashboard then writes `{ "cids": […] }`; an older main site would read that as invalid and show no label.
+
+**For the app session:** nothing to change. `consultantOfMonth` can now be true on up to 5 consultants instead of one.
+
+**Open questions:** none.
