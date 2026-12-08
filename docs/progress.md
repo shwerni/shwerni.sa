@@ -7667,3 +7667,38 @@ ORDER BY c.cid, p.count;
 **Verified:** tsc; eslint on the changed file (only the existing `Steps` unused-import warning); `npm test` 143 of 143; `npm run build`; the manifest check (the 4 listed entries).
 
 **Open questions:** none. If the feature comes back, it has to be imported and placed in `home/index.tsx` again.
+
+## 2026-12-08: app route for the package session (45) price
+
+**Changed:**
+- **New `app/api/mobile/owner/packages/prices/route.ts`:** `PUT { costs: { "30": n, "45": n, … } }`.
+  - Guard: `requireApprovedOwner`, the same as the other owner packages routes. The cid comes from the session, never from the body.
+  - The save is the website packages page's `updateConsultantBaseCosts(cid, costs)` (`data/packages.ts`), unchanged:
+    - his effective lengths, plus 45 while he has an active package;
+    - `checkPrices`: only new or changed prices must meet the minimum / maximum, and an unchanged low one is kept;
+    - the dual-write (costs json plus columns);
+    - the purges (`consultant:{cid}`, `consultants`, plus the center tag for a center consultant) and the dashboard path.
+  - Answer: the same body as `GET /owner/packages`, with the new `packageSessionPrice` and `floors`.
+  - Errors: 400 "<length>: <message>" (as on the owner profile route); 400 "بيانات خاطئة" for a body without a `costs` object; 403 for an owner who isn't approved; 500 if the save fails.
+- `data/mobile/owner-packages.ts`: the GET answer builder (`getOwnerPackagesResponse`, the `OwnerPackages` type, `maxActive` 3) moved here from `app/api/mobile/owner/packages/route.ts`, since a `route.ts` can only export its handlers. It's a pure move: GET, PUT and PATCH answer the same.
+- `docs/pricing-settings-contract.md` section 8: the new route.
+
+**Decision:** a consultant with no active package who sends a 45 gets the website's behaviour. The 45 is ignored (not saved), the rest saves, and the answer shows his unchanged 45. There's no 400 for it, matching the request's "same as the website".
+
+**Verified:**
+- tsc; eslint on the 4 changed code and test files; `npm test`; `npm run build`; the manifest check (the 4 listed entries).
+- New `tests/pricing/owner-package-prices.test.ts` (8), with the real route, guard, save and answer builder:
+  - a valid 45 is saved with the dual-write; the answer has the new 45 and floors, flags a package now under its floor, and equals GET;
+  - a new 45 below the minimum gets 400 "٤٥ دقيقة: يجب أن تكون التكلفة 155 على الأقل", with nothing written or purged;
+  - a missing 45 while packages are active gets 400 "٤٥ دقيقة: السعر مطلوب";
+  - an unchanged low 45 is kept while the other prices save;
+  - with no active package, the 45 is ignored;
+  - the purge tags are sent;
+  - a pending owner gets 403 and nothing is written; a bad body gets 400.
+
+**For the app session:**
+- `PUT /api/mobile/owner/packages/prices` `{ costs }` saves his prices from the packages screen. Send every price of his effective lengths (from `GET /api/mobile/pricing` or `GET /owner/profile` `meta.pricing`), plus `"45"` while he has an active package. A missing one gets 400 "<length>: السعر مطلوب".
+- The answer is the packages list as GET returns it: replace the cached list with it (the floors follow the new 45).
+- Errors: 400 with the message to show; 403 if he isn't approved.
+
+**Open questions:** none.

@@ -204,6 +204,7 @@ All require `x-app-secret` (otherwise **401** "Unauthorized: Invalid App Secret"
 | `GET /api/mobile/owner/packages` (approved owner) | `packages [{ count, cost, isActive, updatedAt, floor, belowFloor }]`, `counts`, `minCost` (the smallest floor), `maxActive` (3), `packagesDisabled`, `packageSessionPrice`, `maxDiscountPercent`, `floors { count: floor }` | |
 | `PUT /api/mobile/owner/packages` `{ count, cost, isActive }` | the list | 400 "أقل سعر مسموح لهذه الباقة {floor} ر.س"; 400 bad input |
 | `PATCH /api/mobile/owner/packages` `{ disabled }` | the list | 400 bad input |
+| `PUT /api/mobile/owner/packages/prices` (approved owner) `{ costs: { "30": n, "45": n, … } }`: the packages page's price save (`updateConsultantBaseCosts`, the website's). Send every price of his effective lengths, plus 45 while he has an active package; a 45 sent without one is ignored, as on the website. Only new or changed prices must meet the minimum / maximum (an unchanged low one is kept). Dual-write, then the purges (section 6) | the list, as GET (with the new `packageSessionPrice` and `floors`) | 400 "<length>: <message>" (section 4.2); 400 bad input; 403 not an approved owner |
 | `GET /api/mobile/consultants/consultant/packages?cid=` | his packages; `[]` while the switch is on | |
 
 ## 9. Schema (owned here; applied with `db push` by Ziad)
