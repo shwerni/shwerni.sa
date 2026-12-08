@@ -7642,3 +7642,17 @@ ORDER BY c.cid, p.count;
   - the pleading request page;
   - a home section featuring him.
 - **The unused marriage-awareness card** (previous entry).
+
+## 2026-12-08: /favorite card no longer overflows
+
+**Changed:**
+- `app/(pages)/(site)/(user)/favorite/page.tsx`: the card's `h-44` becomes `min-h-44 h-full`. It's never smaller than before, so normal names look the same. A long name, or the consultant-of-the-month label, now makes the card taller instead of spilling out of it. `h-full` keeps the cards in one grid row the same height. Clamping the name alone wouldn't have been enough: two-line names already overflowed.
+
+**Verified:**
+- tsc; eslint on the changed file; `npm test` 143 of 143; `npm run build`; the manifest check (the 4 listed entries).
+- **Playwright** (desktop 1280, mobile 390, against the built CSS): rebuilt the favorites grid from the real card pieces, once with the old classes and once with the new ones.
+  - Normal-name cards are pixel-identical and still 176px. The one 17-pixel difference at 1280 is a stray neighbouring badge from the test setup, outside the card's own content.
+  - A long name (three lines): old 188px of content in a 176px card; new, the card grows to 204px and nothing overflows. The label card: new 186–204px, with nothing overflowing.
+  - Cards in the same row have equal heights. Only the rows with a taller card grow.
+
+**Open questions:** none.

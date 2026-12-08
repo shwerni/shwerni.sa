@@ -67,7 +67,10 @@ export default async function Pages() {
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-5 my-5">
               {favorite.consultants?.map((i, index) => (
                 <Link key={index} href={`/consultants/${i.cid}`}>
-                  <Card className="gap-2 w-40 h-44 py-3 border-none">
+                  {/* at least the old fixed height (normal names look the same); a long name or the
+                      consultant-of-the-month label grows the card instead of spilling out of it, and
+                      h-full keeps the cards of one grid row the same height */}
+                  <Card className="gap-2 w-40 min-h-44 h-full py-3 border-none">
                     <CardHeader className="hidden">
                       <CardDescription />
                     </CardHeader>
