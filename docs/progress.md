@@ -7656,3 +7656,14 @@ ORDER BY c.cid, p.count;
   - Cards in the same row have equal heights. Only the rows with a taller card grow.
 
 **Open questions:** none.
+
+## 2026-12-08: home, the commented-out marriage-awareness line removed
+
+**Changed:**
+- `components/clients/home/index.tsx`: removed the two commented-out lines (`{/* marriage awareness */}` and `{/* <MarriageAwareness /> */}`). Nothing rendered changes.
+
+**Decision (Ziad):** the original task was to delete the unused card. Instead, both the feature (`components/clients/home/features/marriage-awareness.tsx`) and its card (`components/clients/sub-pages/marriage-awareness/card.tsx`) are kept for later: it's a special service. The card wasn't switched to one of the unified cards either. Its button calls `onBook`, while the closest unified card (the home live-list card) links to `/instant` and shows the online dot, so switching would change behavior.
+
+**Verified:** tsc; eslint on the changed file (only the existing `Steps` unused-import warning); `npm test` 143 of 143; `npm run build`; the manifest check (the 4 listed entries).
+
+**Open questions:** none. If the feature comes back, it has to be imported and placed in `home/index.tsx` again.

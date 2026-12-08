@@ -34,8 +34,6 @@ const Home = async () => {
       <Consultants />
       {/* services */}
       <Services />
-      {/* marriage awareness */}
-      {/* <MarriageAwareness /> */}
       {/* programs */}
       {/* <Programs /> */}
       {/* coupons */}
