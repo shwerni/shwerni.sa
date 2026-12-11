@@ -21,6 +21,7 @@ import { BookingSummary } from "@/components/clients/centers/booking/booking-sum
 // actions
 import { Pay } from "@/actions/booking";
 import { applyCoupon } from "@/actions/site";
+import { couponBeforePay } from "@/components/clients/shared/coupon-before-pay";
 import { getConsultantAvailableTimes } from "@/actions/consultant";
 
 // prisma types
@@ -47,6 +48,7 @@ import { cn } from "@/utils/utils";
 import { TAX_PERCENT } from "@/utils/tax";
 import { calculatePayment } from "@/utils/admin/payments";
 import { defaultBookingDuration } from "@/utils/pricing";
+import { normalizeCouponCode, stripInvisible } from "@/utils/coupon";
 import { paymentMethodLabel, phoneNumber } from "@/utils";
 import {
   addNMinutes,
@@ -149,6 +151,8 @@ export function BookingPanel({
   const [couponInput, setCouponInput] = React.useState("");
   const [coupon, setCoupon] = React.useState<{ code: string; percent: number } | null>(null);
   const [checkingCoupon, setCheckingCoupon] = React.useState(false);
+  // a typed code refused when pay was pressed: shown under the coupon input
+  const [couponError, setCouponError] = React.useState<string | null>(null);
 
   // payment
   const methods = finance.payments.filter((m) => PAY_METHODS.includes(m));
@@ -199,7 +203,7 @@ export function BookingPanel({
   }
 
   async function checkCoupon() {
-    const code = couponInput.trim().toUpperCase();
+    const code = normalizeCouponCode(couponInput);
     if (!code) return;
     setCheckingCoupon(true);
     try {
@@ -246,9 +250,8 @@ export function BookingPanel({
       notes: notes.trim(),
       hasBeneficiary: false,
       method: method ?? undefined,
-      hasCoupon: !!couponPercent,
-      couponCode: couponPercent ? coupon?.code : undefined,
-      couponPercent: couponPercent || undefined,
+      // the coupon is added below, once applied
+      hasCoupon: false,
       acceptTerms: accepted,
     };
 
@@ -259,7 +262,29 @@ export function BookingPanel({
     }
 
     startSubmit(async () => {
-      const result = await Pay(parsed.data as ReservationFormType);
+      // a code typed but not applied is applied first (the apply button's action): refused, its
+      // message goes under the coupon input and pay stops; applied, the summary shows it
+      const typed = await couponBeforePay(
+        {
+          hasCoupon: couponAllowed,
+          couponCode: coupon?.code ?? couponInput,
+          couponPercent: couponPercent || undefined,
+        },
+        { order: "consultant", cid, duration },
+      );
+      if (typed.state === "refused") {
+        setCouponError(typed.message);
+        return;
+      }
+      const applied = typed.state === "applied" ? typed : null;
+      if (applied?.justApplied) setCoupon({ code: applied.code, percent: applied.percent });
+
+      const result = await Pay({
+        ...parsed.data,
+        hasCoupon: !!applied,
+        couponCode: applied?.code,
+        couponPercent: applied?.percent,
+      } as ReservationFormType);
       // success redirects to the payment gateway; only failures come back
       if (!result || result.state === false)
         toast.error({
@@ -514,9 +539,12 @@ export function BookingPanel({
                     id="booking-coupon"
                     value={couponInput}
                     onChange={(e) => {
-                      setCouponInput(e.target.value);
+                      // invisible characters pasted with the code (an rtl mark) are dropped
+                      setCouponInput(stripInvisible(e.target.value));
                       setCoupon(null);
+                      setCouponError(null);
                     }}
+                    aria-invalid={!!couponError}
                     dir="ltr"
                     className="h-10 flex-1 rounded-xl uppercase"
                   />
@@ -529,6 +557,7 @@ export function BookingPanel({
                     {checkingCoupon ? <Loader2 className="size-4 animate-spin" /> : "تطبيق"}
                   </button>
                 </div>
+                {couponError && <FieldError errors={[{ message: couponError }]} />}
                 {coupon && (
                   <p className="text-sm text-(--center-secondary)">
                     تم تطبيق خصم {coupon.percent}%

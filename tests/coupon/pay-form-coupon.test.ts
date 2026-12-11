@@ -262,7 +262,8 @@ const instantForm = (coupon: Record<string, unknown>) => ({
   phone: "966500000000", notes: "", method: "visaMoyasar", acceptTerms: true, ...coupon,
 });
 
-// the form's onSubmit since 2d4893d: "if (!data.couponPercent) data.couponCode = undefined"
+// the form's onSubmit from 2d4893d to the "apply at pay" change: "if (!data.couponPercent)
+// data.couponCode = undefined". pages loaded before that change still send this, so Pay must take it
 const submitted = <T extends Record<string, any>>(form: T): T =>
   form.couponPercent ? form : { ...form, couponCode: undefined };
 
@@ -326,11 +327,14 @@ describe("a coupon that is sent", () => {
     assert.deepEqual(world.moyasar, [withTax(135)]);
   });
 
-  test("pasted with an invisible character: its own message (not found), never the generic one", async () => {
-    const out = await pay(websiteForm({ hasCoupon: true, couponCode: "​SAVE10", couponPercent: 10 }));
-    assert.deepEqual(out.result, { state: false, step: "coupon", message: COUPON_MESSAGES.not_found });
-    assert.deepEqual(world.reserved, []);
-  });
+  for (const pasted of ["\u200bSAVE10", "\u200fSAVE10", "SAVE10\ufeff", "\u2066save10\u2069"]) {
+    test(`pasted with invisible characters ${JSON.stringify(pasted)}: stripped, applied`, async () => {
+      const out = await pay(websiteForm({ hasCoupon: true, couponCode: pasted, couponPercent: 10 }));
+      assert.ok(out.redirect, JSON.stringify(out.result));
+      assert.deepEqual(world.moyasar, [withTax(135)]);
+      assert.equal(world.reserved[0].form.couponCode, "SAVE10");
+    });
+  }
 
   for (const [reason, setup] of [
     ["expired", () => world.coupons.set("SAVE10", coupon({ expires_at: new Date("2026-01-02T00:00:00Z") }))],
@@ -354,9 +358,9 @@ describe("a coupon that is sent", () => {
 // the production codes: every shape found among the 342 published coupons (2026-12-11, read-only)
 // ---------------------------------------------------------------------------------------------
 describe("every production coupon code passes the reserve step's schemas", () => {
-  // 337 consultant and 3 platform codes of 6 latin letters / digits, one of 6 arabic letters, and
-  // one stored with a right-to-left mark before 5 letters (it only matches when pasted with it)
-  const shapes = ["SAVE10", "AB12CD", "123456", "شاورني", "‏EMA25"];
+  // 337 consultant and 3 platform codes of 6 latin letters / digits, and one of 6 arabic letters.
+  // the one stored with a right-to-left mark before 5 letters no longer matches (see below)
+  const shapes = ["SAVE10", "AB12CD", "123456", "\u0634\u0627\u0648\u0631\u0646\u064a"];
   for (const code of shapes) {
     test(JSON.stringify(code), () => {
       const coupon = payCouponFields({ hasCoupon: true, couponCode: code });
@@ -373,5 +377,136 @@ describe("payCouponFields", () => {
     assert.deepEqual(payCouponFields({ hasCoupon: true, couponCode: undefined }), { hasCoupon: false, couponCode: undefined });
     assert.deepEqual(payCouponFields({ hasCoupon: true, couponCode: "   " }), { hasCoupon: false, couponCode: undefined });
     assert.deepEqual(payCouponFields({ hasCoupon: true, couponCode: null }), { hasCoupon: false, couponCode: undefined });
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// pay pressed with a code typed but not applied: applied first (the apply button's action)
+// ---------------------------------------------------------------------------------------------
+const { couponBeforePay } = require("@/components/clients/shared/coupon-before-pay");
+const { normalizeCouponCode, stripInvisible } = require("@/utils/coupon");
+
+// each form's submit after this change: couponBeforePay, then the field error (and stop) or Pay
+// with the coupon it returned (consultant/instant form.tsx onSubmit, the center panel's submit)
+async function submitForm(form: Record<string, any>, booking: Record<string, unknown>): Promise<any> {
+  const coupon = await couponBeforePay(form, booking);
+  if (coupon.state === "refused") return { fieldError: coupon.message, coupon };
+  const applied = coupon.state === "applied" ? coupon : null;
+  return {
+    coupon,
+    ...(await pay({ ...form, hasCoupon: !!applied, couponCode: applied?.code, couponPercent: applied?.percent })),
+  };
+}
+
+const consultantBooking = { order: "consultant", cid: 7, duration: "30", package: null };
+const instantBooking = { order: "instant", cid: 7 };
+
+// the center panel sends hasCoupon while coupons are allowed, the input (or the applied code) and
+// the applied percent; its payload is otherwise the consultant booking's
+const centerForm = (couponInput: string, applied: { code: string; percent: number } | null = null) =>
+  websiteForm({ hasCoupon: true, couponCode: applied?.code ?? couponInput, couponPercent: applied?.percent });
+
+describe("pay with a code typed but not applied", () => {
+  for (const [label, form, booking, kind] of [
+    ["consultant form", (c: any) => websiteForm(c), consultantBooking, "consultant"],
+    ["instant form", (c: any) => instantForm(c), instantBooking, "instant"],
+    ["center panel", (c: any) => centerForm(c.couponCode ?? ""), consultantBooking, "consultant"],
+  ] as const) {
+    test(`${label}: a valid code is applied, the invoice gets its percent, and pay goes on discounted`, async () => {
+      const out = await submitForm(form({ hasCoupon: true, couponCode: "save10" }), booking);
+      assert.deepEqual(out.coupon, { state: "applied", code: "SAVE10", percent: 10, justApplied: true });
+      assert.ok(out.redirect, JSON.stringify(out));
+      assert.deepEqual(world.moyasar, [withTax(135)]);
+      assert.equal(world.reserved[0].kind, kind);
+      assert.deepEqual(world.savedCoupons, ["SAVE10"]);
+    });
+
+    for (const [reason, setup] of [
+      ["expired", () => world.coupons.set("SAVE10", coupon({ expires_at: new Date("2026-01-02T00:00:00Z") }))],
+      ["limit_reached", () => { world.coupons.set("SAVE10", coupon({ limits: 1 })); paidUse("user-1"); }],
+      ["other_consultant", () => world.coupons.set("SAVE10", coupon({ type: "CONSULTANT", consultantId: 8 }))],
+      ["not_found", () => world.coupons.clear()],
+    ] as const) {
+      test(`${label}: refused (${reason}): its own message on the coupon field, and pay stops`, async () => {
+        setup();
+        const out = await submitForm(form({ hasCoupon: true, couponCode: "SAVE10" }), booking);
+        assert.equal(out.fieldError, COUPON_MESSAGES[reason]);
+        assert.deepEqual(world.reserved, [], "no order");
+        assert.deepEqual(world.moyasar, [], "no checkout");
+      });
+    }
+  }
+
+  test("refused on a campaign duration: the campaign message, not the generic one", async () => {
+    world.campaignDurations = [30];
+    const out = await submitForm(websiteForm({ hasCoupon: true, couponCode: "SAVE10" }), consultantBooking);
+    assert.equal(out.fieldError, COUPON_MESSAGES.discounted);
+    assert.deepEqual(world.reserved, []);
+  });
+
+  test("already applied with the button: no second check, pay goes on with it", async () => {
+    let calls = 0;
+    const realFind = (db as any).coupon.findUnique;
+    (db as any).coupon.findUnique = async (args: any) => (calls++, realFind(args));
+    try {
+      const out = await submitForm(websiteForm({ hasCoupon: true, couponCode: "SAVE10", couponPercent: 10 }), consultantBooking);
+      assert.deepEqual(out.coupon, { state: "applied", code: "SAVE10", percent: 10, justApplied: false });
+      assert.ok(out.redirect);
+      assert.equal(calls, 1, "only Pay's own check");
+    } finally {
+      (db as any).coupon.findUnique = realFind;
+    }
+  });
+
+  test("the center panel with a coupon applied before: pays with it", async () => {
+    const out = await submitForm(centerForm("save10", { code: "SAVE10", percent: 10 }), consultantBooking);
+    assert.equal(out.coupon.justApplied, false);
+    assert.deepEqual(world.moyasar, [withTax(135)]);
+  });
+
+  for (const [label, c] of [
+    ["the checkbox off (a typed code is ignored)", { hasCoupon: false, couponCode: "SAVE10" }],
+    ["the checkbox on, nothing typed", { hasCoupon: true, couponCode: "" }],
+    ["only spaces", { hasCoupon: true, couponCode: "   " }],
+    ["only invisible characters", { hasCoupon: true, couponCode: "\u200f\u200b" }],
+  ] as const) {
+    test(`no code to send (${label}): pay at the price shown`, async () => {
+      const out = await submitForm(websiteForm(c), consultantBooking);
+      assert.deepEqual(out.coupon, { state: "none" });
+      assert.ok(out.redirect);
+      assert.deepEqual(world.moyasar, [withTax(150)]);
+      assert.deepEqual(world.savedCoupons, []);
+    });
+  }
+
+  test("typed with an invisible character (pasted from a chat): stripped, applied", async () => {
+    const out = await submitForm(websiteForm({ hasCoupon: true, couponCode: "\u200fsave10" }), consultantBooking);
+    assert.equal(out.coupon.code, "SAVE10");
+    assert.deepEqual(world.moyasar, [withTax(135)]);
+  });
+});
+
+describe("invisible characters in typed codes", () => {
+  test("normalizeCouponCode strips every invisible kind, then trims and capitalizes", () => {
+    for (const ch of ["\u00ad", "\u200b", "\u200c", "\u200d", "\u200e", "\u200f", "\u202a", "\u202b", "\u202c", "\u202d", "\u202e", "\u2060", "\u2066", "\u2067", "\u2068", "\u2069", "\ufeff"])
+      assert.equal(normalizeCouponCode(` ${ch}sa${ch}ve10${ch} `), "SAVE10", JSON.stringify(ch));
+  });
+
+  test("an arabic code keeps its letters", () => {
+    assert.equal(normalizeCouponCode("\u200fشاورني"), "شاورني");
+  });
+
+  test("the coupon input (stripInvisible, then 6 characters): a pasted rtl mark no longer pushes a letter out", () => {
+    // the inputs' onChange: stripInvisible(value).slice(0, 6); maxLength used to cut "\u200fSAVE10" to "\u200fSAVE1"
+    assert.equal(stripInvisible("\u200fSAVE10").slice(0, 6), "SAVE10");
+    assert.equal(stripInvisible("SAVE10X").slice(0, 6), "SAVE10");
+  });
+
+  test("the coupon stored with an rtl mark (\\u200fEMA25) no longer matches: its code must be fixed", async () => {
+    world.coupons.set("\u200fEMA25", coupon({ code: "\u200fEMA25" }));
+    for (const typed of ["EMA25", "\u200fEMA25"]) {
+      const out = await submitForm(websiteForm({ hasCoupon: true, couponCode: typed }), consultantBooking);
+      assert.equal(out.fieldError, COUPON_MESSAGES.not_found);
+    }
   });
 });

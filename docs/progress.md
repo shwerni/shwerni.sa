@@ -7771,3 +7771,39 @@ ORDER BY c.cid, p.count;
 **Open questions for Ziad:**
 - **The U+200F coupon (`EMA25`, a consultant coupon):** fix its stored code in the dashboard (a database write, so not done here). Also consider stripping invisible characters when a consultant creates a coupon.
 - **The forms (UI, not changed):** a code typed but not applied is dropped silently, and the client pays the full price the invoice shows. Should "pay" apply a typed code instead, or warn? The server now accepts either.
+
+## 2026-12-11: booking forms apply a typed coupon code when pay is pressed
+
+**Changed:**
+- **New `components/clients/shared/coupon-before-pay.ts` `couponBeforePay(coupon, booking)`:** pay with a code typed but not applied runs the apply button's action (`applyCoupon`, the same check as Pay) instead of dropping the code.
+  - Already applied with the button: no second call.
+  - Nothing to send (checkbox off, empty, or only spaces or invisible characters): pay at the price shown.
+- **The consultant and instant forms' `onSubmit`:**
+  - refused: its specific message goes on the coupon field (`form.setError`, focused) and pay stops;
+  - applied: `couponCode` and `couponPercent` are set (the invoice's total follows them) and Pay gets the coupon.
+  - This replaces `if (!data.couponPercent) data.couponCode = undefined`.
+- **The center booking panel:**
+  - The payload is validated first, as before. Then the typed code is applied; a refusal shows under the coupon input (`FieldError`, new `couponError` state, cleared when the input changes), and an applied coupon updates the summary.
+  - Its `checkCoupon` normalizes with `normalizeCouponCode`.
+- **Programs:** no coupon input (no coupon on programs, Pay's rule), so nothing to change.
+- **Invisible characters:**
+  - `utils/coupon.ts` `stripInvisible`: soft hyphen, zero-width spaces and joiners, the rtl / ltr marks, bidi embeddings, overrides and isolates, the word joiner and invisible operators, and the bom.
+  - `normalizeCouponCode` strips them before trimming and capitalizing, so the server (validateCoupon, Pay) does too.
+  - The three coupon inputs drop them as the client types or pastes. In the two form inputs, `maxLength={6}` is replaced by `stripInvisible(value).slice(0, 6)`: a pasted rtl mark used to take one of the 6 places and cut the code's last letter. The limit is otherwise unchanged.
+  - The apply buttons read the code at click time, normalized.
+
+**Effect on the coupon stored with an rtl mark (`\u200fEMA25`, consultant 302, limit 5, 1 paid use on 2026-10-29, expires 2027-04-14):** it no longer matches, pasted or typed, since every typed code is now stripped. Its code needs to become a clean 6-character one in the dashboard (`EMA25` alone is 5, which the forms refuse).
+
+**Verified:**
+- tsc; eslint on the changed files (only warnings on lines this change didn't touch); `npm test`; `npm run build`; the manifest check.
+- `tests/coupon/pay-form-coupon.test.ts`, now 49 tests. They run each form's submit sequence (couponBeforePay, then the field error or Pay) with the real applyCoupon, quoteBooking, validateCoupon and booking schemas.
+  - For each of the consultant form, the instant form and the center panel: a valid typed code is applied and charged discounted; refused as expired, limit reached, another consultant's or not found, its own message goes to the field, with no order and no checkout.
+  - A campaign duration gets its message.
+  - Applied before: no second check.
+  - Nothing to send (4 cases): the full price shown.
+  - Invisible characters: every kind stripped, an arabic code kept, the input's 6-character cut, codes pasted with them applied.
+  - The rtl-mark coupon no longer matches (documented).
+  - With couponBeforePay dropping unapplied codes again, 18 fail.
+- Not covered by a test: the forms' wiring itself (`setError`, `setValue`, the center's error line). There's no DOM test environment, and adding one is a new dependency. It's checked by tsc and the build.
+
+**Open questions for Ziad:** the `\u200fEMA25` coupon's new code (above). Also consider stripping invisible characters when a consultant creates a coupon (the consultant dashboard's create path, `couponConsultantSchema`).

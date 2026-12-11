@@ -77,8 +77,18 @@ export const couponRefused = (reason: CouponReason): CouponVerdict => ({
   message: COUPON_MESSAGES[reason],
 });
 
-// codes are stored in capitals; the client may type them in any case, with spaces around
-export const normalizeCouponCode = (code: string) => code.trim().toUpperCase();
+// characters a typed or pasted code can carry without showing them: the soft hyphen, zero-width
+// spaces and joiners, the rtl / ltr marks, bidi embeddings, overrides and isolates, the word joiner
+// and invisible operators, and the bom
+const INVISIBLE_CHARACTERS = /[\u00AD\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/g;
+
+// a typed value without its invisible characters (the coupon inputs, and normalizeCouponCode)
+export const stripInvisible = (value: string) => value.replace(INVISIBLE_CHARACTERS, "");
+
+// codes are stored in capitals; the client may type them in any case, with spaces around, and
+// paste them with invisible characters (an rtl mark from an arabic chat, a zero-width space)
+export const normalizeCouponCode = (code: string) =>
+  stripInvisible(code).trim().toUpperCase();
 
 /**
  * a booking form's coupon fields as Pay reads them: the code normalized as validateCoupon does it,

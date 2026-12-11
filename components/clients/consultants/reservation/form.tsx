@@ -20,6 +20,7 @@ import { defaultBookingDuration } from "@/utils/pricing";
 
 // handlers
 import { Pay } from "@/actions/booking";
+import { couponBeforePay } from "@/components/clients/shared/coupon-before-pay";
 
 // prisma types
 import { SessionType, Weekday } from "@/lib/generated/prisma/enums";
@@ -175,8 +176,25 @@ export default function ReservationForm({
     data.beneficiaryPhone =
       data.beneficiaryPhone && phoneNumber(data.beneficiaryPhone);
 
-    // only an applied coupon goes to Pay (with the percent the invoice showed, which Pay checks)
-    if (!data.couponPercent) data.couponCode = undefined;
+    // a code typed but not applied is applied first (the apply button's action): refused, its
+    // message goes on the coupon field and pay stops; applied, the invoice shows it and pay goes on
+    const coupon = await couponBeforePay(data, {
+      order: "consultant",
+      cid: data.cid,
+      duration: data.duration,
+      package: data.package,
+    });
+    if (coupon.state === "refused") {
+      form.setError("couponCode", { message: coupon.message }, { shouldFocus: true });
+      return;
+    }
+    if (coupon.state === "applied" && coupon.justApplied) {
+      form.setValue("couponCode", coupon.code);
+      form.setValue("couponPercent", coupon.percent);
+    }
+    // Pay gets the applied coupon (with the percent the invoice showed, which Pay checks) or none
+    data.couponCode = coupon.state === "applied" ? coupon.code : undefined;
+    data.couponPercent = coupon.state === "applied" ? coupon.percent : undefined;
 
     // pay
     const result = await Pay(data);

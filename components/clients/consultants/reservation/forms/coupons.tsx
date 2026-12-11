@@ -20,6 +20,9 @@ import { Checkbox } from "@/components/ui/checkbox";
 // prisma data
 import { applyCoupon } from "@/actions/site";
 
+// utils
+import { normalizeCouponCode, stripInvisible } from "@/utils/coupon";
+
 // types
 import { ReservationFormType } from "@/schemas";
 
@@ -44,9 +47,6 @@ const CouponForm = ({ form }: Props) => {
   // activate coupon
   const coupon = form.watch("hasCoupon");
 
-  // coupon code
-  const couponCode = form.getValues("couponCode");
-
   // reset coupon
   const resetCoupon = () => {
     // if coupon switch off reset discount
@@ -59,8 +59,9 @@ const CouponForm = ({ form }: Props) => {
 
   // on submit
   async function handleCoupon() {
-    // validate
-    if (!couponCode || couponCode?.trim()?.length !== 6) {
+    // validate (the code as validateCoupon reads it: no invisible characters, trimmed, capitals)
+    const couponCode = normalizeCouponCode(form.getValues("couponCode") ?? "");
+    if (couponCode.length !== 6) {
       // return
       return;
     }
@@ -69,7 +70,7 @@ const CouponForm = ({ form }: Props) => {
     setLoading(true);
 
     // the server checks it against this booking (duration, package), as Pay will
-    const response = await applyCoupon(couponCode.toUpperCase(), {
+    const response = await applyCoupon(couponCode, {
       order: "consultant",
       cid,
       duration: form.getValues("duration"),
@@ -143,12 +144,13 @@ const CouponForm = ({ form }: Props) => {
                       className="uppercase w-40 border-l-0 rounded text-sm"
                       {...field}
                       onChange={(e) => {
-                        field.onChange(e);
+                        // invisible characters (an rtl mark or a zero-width space pasted with the
+                        // code) are dropped before the 6-character limit counts them
+                        field.onChange(stripInvisible(e.target.value).slice(0, 6));
                         // a changed code isn't applied any more: it must be applied again
                         if (form.getValues("couponPercent"))
                           form.setValue("couponPercent", undefined);
                       }}
-                      maxLength={6}
                     />
                     {/* discount button */}
                     <Button
