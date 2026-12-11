@@ -82,6 +82,8 @@ import {
 } from "@/utils/reconciliation";
 // the vat rate is the TAX_PERCENT constant; the finance.tax setting is no longer read for charges
 import { TAX_PERCENT, withTax } from "@/utils/tax";
+import { payCouponFields } from "@/utils/coupon";
+import { logInvalidForm } from "@/utils/invalid-form";
 import { queueOrderInvoice } from "@/lib/daftra/auto";
 import { getClientIp, rateLimit } from "@/lib/rate-limit";
 import { scheduleConsultantBusy } from "@/lib/api/realtime/consultant-busy";
@@ -188,6 +190,7 @@ export async function PayPleading(data: PleadingCheckoutInput) {
   // 0. the input shape (also checked by the action; Pay never trusts its caller)
   const parsed = pleadingCheckoutSchema.safeParse(data);
   if (!parsed.success) {
+    logInvalidForm("pay_pleading", parsed.error);
     return {
       state: false,
       step: "invalid",
@@ -380,6 +383,7 @@ export async function PayReconciliation(
   // 0. the input shape (also checked by the action; Pay never trusts its caller)
   const parsed = reconciliationCheckoutSchema.safeParse(data);
   if (!parsed.success) {
+    logInvalidForm("pay_reconciliation", parsed.error);
     return {
       state: false,
       step: "invalid",
@@ -567,8 +571,13 @@ export async function PayReconciliation(
 }
 
 export async function Pay(
-  data: ReservationFormType | ProgramReservationFormType | InstantFormType,
+  input: ReservationFormType | ProgramReservationFormType | InstantFormType,
 ) {
+  // the coupon fields as the server reads them (payCouponFields): the code normalized, and
+  // hasCoupon only with a code, so a form that dropped an unapplied code isn't refused by the
+  // reserve step's schema. a code that is sent is checked by quoteBooking below, as before
+  const data = payCouponFields(input);
+
   // ---------------------------------------------------------------
   // 0-3. block check, finance config, base cost + coupon and totals: the shared price
   //      (handlers/admin/order/booking-quote.ts), the same for the app's quote and booking

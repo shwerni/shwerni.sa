@@ -7731,3 +7731,43 @@ ORDER BY c.cid, p.count;
 **For the app session:** nothing to change. `consultantOfMonth` can now be true on up to 5 consultants instead of one.
 
 **Open questions:** none.
+
+## 2026-12-11: production fix, coupon bookings refused with the generic form error
+
+**Root cause:** since 2d4893d, the website consultant and instant forms' `onSubmit` drops a coupon code that wasn't applied (`if (!data.couponPercent) data.couponCode = undefined`), but leaves `hasCoupon` on. That happens when the code was typed and not applied, applied and refused, or edited after applying. `Pay` then runs `quoteBooking` (no code, so no coupon) and reaches `reserveConsultant` / `reserveInstant`. They re-parse the form with `reservationSchema` / `instantSchema`, whose `superRefine` wants a code while `hasCoupon` is on ("يجب إدخال كود الخصم"), and they return the generic "بيانات النموذج غير صالحة…".
+- The browser never shows a field error: it validates before `onSubmit` drops the code.
+- A coupon applied properly works, which is why it didn't reproduce.
+- The coupon checkout tests stubbed the reserve step, so the schema never ran on what `Pay` hands over.
+- Not the cause: the code rules (all 342 published codes are 6 characters and pass), pricing step 4 (the duration refine), and the app (its routes send `hasCoupon: false`). Center booking and programs don't drop the code.
+
+**Changed:**
+- `utils/coupon.ts`: `payCouponFields(data)`. It normalizes the code as `validateCoupon` does (`normalizeCouponCode`: trim, uppercase) and sets `hasCoupon` on only together with a code.
+- `handlers/admin/order/payment.ts`: `Pay` reads the form through `payCouponFields` before the quote and the reserve step.
+  - A dropped code now pays at the price the invoice showed. That's what 2d4893d intended: only an applied coupon goes to `Pay`.
+  - A code that is sent is still checked by the strict quote, with its own message (expired, limit reached, another consultant's, not found).
+- **Logging:** `utils/invalid-form.ts` `logInvalidForm(step, error)` logs `[pay] invalid form at <step>: <path>:<zod code>, …`, field names only and never values. It's called wherever the generic form error is returned: `reserve_consultant`, `reserve_instant`, `reserve_program` (schema and duration), `pay_pleading`, `pay_reconciliation`.
+- The schemas, the forms and the UI are unchanged.
+
+**Read-only database check (scratch script, nothing written):** 342 published coupons (337 consultant, 3 platform, 2 more consultant):
+- 340 are 6 latin letters or digits;
+- one is 6 arabic letters;
+- one is stored as a right-to-left mark (U+200F) plus `EMA25`. It only matches when pasted together with the mark. Typed as "EMA25" it's 5 characters: the form's apply button ignores it, and `Pay` answers "not found".
+- Every code passes both booking schemas.
+- Coupon uses kept coming every week since 2d4893d (applied coupons worked).
+
+**Verified:**
+- tsc; eslint on the changed files (only the existing `refund` warning in payment.ts); `npm test` 178 of 178; `npm run build`; the manifest check.
+- New `tests/coupon/pay-form-coupon.test.ts` (20): the reserve step runs the real schemas on what `Pay` hands over.
+  - The reproduced case, website and instant: the browser's check passes, the old payload fails on `couponCode`, and it now pays the invoice's price with no coupon recorded.
+  - An applied coupon is still discounted.
+  - Codes typed with spaces or in lowercase (a page from before the deploys) are normalized and applied.
+  - A pasted invisible character, expired, limit reached, another consultant's, and not found each get their own message, never the generic one.
+  - Every production code shape passes both schemas.
+  - With the fix turned off, 5 of them fail.
+- New `tests/coupon/invalid-form-log.test.ts` (3): the real `reserveConsultant` / `reserveInstant` log the step and field names (no name, phone, code or user id) and stop before the database.
+
+**Not checked:** the Vercel logs. There's no Vercel CLI or project link here, and this path logged nothing before this fix.
+
+**Open questions for Ziad:**
+- **The U+200F coupon (`EMA25`, a consultant coupon):** fix its stored code in the dashboard (a database write, so not done here). Also consider stripping invisible characters when a consultant creates a coupon.
+- **The forms (UI, not changed):** a code typed but not applied is dropped silently, and the client pays the full price the invoice shows. Should "pay" apply a typed code instead, or warn? The server now accepts either.

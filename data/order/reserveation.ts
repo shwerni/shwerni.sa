@@ -36,6 +36,7 @@ import {
 import { dateToString } from "@/utils/date";
 import { paidSplit } from "@/utils/order-split";
 import { dateTimeToString } from "@/utils/time";
+import { logInvalidForm } from "@/utils/invalid-form";
 
 import {
   CenterState,
@@ -74,13 +75,15 @@ export const reserveConsultant = async (
     // parse
     const parsed = reservationSchema.safeParse(formdata);
 
-    // validate
-    if (!parsed.success)
+    // validate (the refused fields are logged, never their values)
+    if (!parsed.success) {
+      logInvalidForm("reserve_consultant", parsed.error);
       return {
         state: false,
         code: "invalid",
         message: "بيانات النموذج غير صالحة، برجاء مراجعتها والمحاولة مرة أخرى",
       };
+    }
 
     // data
     const data = parsed.data;

@@ -80,6 +80,21 @@ export const couponRefused = (reason: CouponReason): CouponVerdict => ({
 // codes are stored in capitals; the client may type them in any case, with spaces around
 export const normalizeCouponCode = (code: string) => code.trim().toUpperCase();
 
+/**
+ * a booking form's coupon fields as Pay reads them: the code normalized as validateCoupon does it,
+ * and hasCoupon on only together with a code. the website forms send no code for a coupon that
+ * wasn't applied (typed and not applied, refused, or edited after applying) but leave the checkbox
+ * on, and the form schemas require a code while it's on: that refused the order with the generic
+ * form error. the code that is sent is still checked by quoteBooking (strict), with its own message
+ * @param data the booking form as sent
+ */
+export function payCouponFields<T extends { hasCoupon?: boolean; couponCode?: string | null }>(
+  data: T,
+): T {
+  const code = typeof data.couponCode === "string" ? normalizeCouponCode(data.couponCode) : "";
+  return { ...data, couponCode: code || undefined, hasCoupon: code !== "" };
+}
+
 // the booking's own rule: coupons only on a single session or an instant one, never on a program,
 // a package or a price that already has a campaign discount
 export function bookingCouponRule(booking: CouponBooking): CouponReason | null {

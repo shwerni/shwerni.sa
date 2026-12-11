@@ -17,6 +17,7 @@ import { lockConsultantBookings } from "./booking/lock";
 // the instant session starts "now + a few minutes" on the server clock, in riyadh time
 import { addNMinutes, dateTimeToString } from "@/utils/date";
 import { orderInfoLabel, orderPriceLabel } from "@/utils";
+import { logInvalidForm } from "@/utils/invalid-form";
 import { ConsultantCard } from "@/types/layout";
 import { ReserveResult } from "@/types/admin";
 import {
@@ -91,6 +92,7 @@ export const reserveInstant = async (
     const parsed = instantSchema.safeParse(formdata);
 
     if (!parsed.success) {
+      logInvalidForm("reserve_instant", parsed.error);
       return {
         state: false,
         code: "info",
