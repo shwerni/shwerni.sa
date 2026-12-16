@@ -2,10 +2,14 @@ import "server-only";
 // prisma data
 import {
   getTabbyBuyerLoyalty,
+  getTabbyGiftPayer,
   getTabbyOrderHistory,
   getTabbyRegisteredDate,
 } from "@/data/gatewaies/tabby";
 import { updateTabbyPid } from "@/data/gatewaies/moyasar";
+
+// lib
+import { invoicePayer } from "@/lib/daftra/format";
 
 // utils
 import { zencryption } from "@/utils/admin/encryption";
@@ -76,6 +80,18 @@ export const tabbyBody = async (
   const email = isAuthor
     ? (await getTabbyRegisteredDate(order.author))?.email
     : undefined;
+  // the buyer is the payer: on a gift order Order.name/phone are the beneficiary and the payer is
+  // the Guest row (the same rule as the invoice, invoicePayer). the callers' orders aren't loaded
+  // with it, so it's read here. a gift without it sends no name or phone, never the beneficiary's
+  const guest = order.gift
+    ? (order.guest ?? (await getTabbyGiftPayer(order.oid)))
+    : null;
+  const payer = invoicePayer({
+    gift: order.gift,
+    name: order.name,
+    phone: order.phone,
+    guest,
+  });
 
   // body
   return {
@@ -84,9 +100,9 @@ export const tabbyBody = async (
       currency: "SAR",
       description: `session #${order.consultantId} consultant`,
       buyer: {
-        name: order.name,
+        name: payer?.name,
         email,
-        phone: order.phone,
+        phone: payer?.phone,
       },
       order: {
         reference_id: String(order.oid),
@@ -109,7 +125,7 @@ export const tabbyBody = async (
       },
       meta: {
         order_id: `${order.oid}`,
-        customer: `${order.name}`,
+        customer: `${payer?.name ?? ""}`,
       },
     },
     lang: "ar",

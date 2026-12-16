@@ -2,6 +2,9 @@ import "server-only";
 // prisma db
 import prisma from "@/lib/database/db";
 
+// lib
+import { invoicePayer } from "@/lib/daftra/format";
+
 // utils
 import { withTax } from "@/utils/tax";
 
@@ -39,6 +42,9 @@ export const getTabbyOrderHistory = async (oid: number, author: string) => {
         consultantId: true,
         name: true,
         phone: true,
+        // the payer of a gift order (Order.name/phone are the beneficiary there)
+        gift: true,
+        guest: { select: { name: true, phone: true } },
         consultant: true,
         created_at: true,
         payment: {
@@ -57,15 +63,14 @@ export const getTabbyOrderHistory = async (oid: number, author: string) => {
       .filter((o) => o.payment)
       .map((order) => {
         const payment = order.payment!;
+        // the buyer is the payer, on a gift order never the beneficiary (no payer: no buyer)
+        const payer = invoicePayer(order);
         return {
           purchased_at: order.created_at,
           amount: withTax(payment!.total).toFixed(2),
           payment_method: "card",
           status: tabbyPaymentStatus(payment!.payment),
-          buyer: {
-            phone: order.phone,
-            name: order.name,
-          },
+          buyer: payer ? { phone: payer.phone, name: payer.name } : undefined,
           items: [
             {
               title: order.consultant,
@@ -79,6 +84,19 @@ export const getTabbyOrderHistory = async (oid: number, author: string) => {
         };
       });
     return history;
+  } catch {
+    return null;
+  }
+};
+
+// the payer of a gift order (its Guest row), for the tabby buyer when the caller's order wasn't
+// loaded with it
+export const getTabbyGiftPayer = async (oid: number) => {
+  try {
+    return await prisma.guest.findUnique({
+      where: { orderId: oid },
+      select: { name: true, phone: true },
+    });
   } catch {
     return null;
   }
