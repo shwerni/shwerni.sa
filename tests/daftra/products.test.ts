@@ -112,8 +112,9 @@ describe("gift orders: the invoice goes to the payer, never the beneficiary", ()
     assert.deepEqual(built.payer, { name: "الدافع", phone: "966522222222" });
     assert.match(built.notes, /اسم العميل: الدافع/);
     assert.match(built.notes, /جوال العميل: \+966522222222/);
-    assert.match(built.notes, /المهدى له: المهدى له/);
+    assert.match(built.notes, /نوع الطلب: .*هدية/);
     assert.doesNotMatch(built.notes, /966511111111/, "the beneficiary's phone is never on the invoice");
+    assert.doesNotMatch(built.notes, /المهدى له/, "nor the beneficiary's name");
   });
 
   test("a gift order without its Guest row fails (never falls back to the beneficiary)", () => {
@@ -122,10 +123,10 @@ describe("gift orders: the invoice goes to the payer, never the beneficiary", ()
     assert.match(built.error, /no payer contact/);
   });
 
-  test("an ordinary order: the payer is Order.name/phone, as before, and no gift line", () => {
+  test("an ordinary order: the payer is Order.name/phone, as before", () => {
     const built = buildOrderInvoice(order("60"), config, 1103);
     assert.equal(built.ok, true, built.error);
     assert.deepEqual(built.payer, { name: "عميل", phone: "966500000000" });
-    assert.doesNotMatch(built.notes, /المهدى له/);
+    assert.match(built.notes, /اسم العميل: عميل/);
   });
 });

@@ -193,8 +193,6 @@ function invoiceNotes(
     ["تاريخ الطلب", riyadhDay(order.created_at)],
     ["اسم العميل", payer.name],
     ["جوال العميل", internationalPhone(phoneKey(payer.phone))],
-    // a gift: who takes the session, by name only (the invoice goes to the payer)
-    ["المهدى له", order.gift ? order.name : null],
     ["المستشار", order.consultant.name],
     ["التخصص/القسم", findCategory(order.consultant.category)?.label],
     ["المركز", order.center?.name],
