@@ -23,6 +23,8 @@ const invoiceOrderSelect = {
   author: true,
   type: true,
   gift: true,
+  // the payer of a gift order (Order.name/phone are the beneficiary there): lib/daftra/format.ts invoicePayer
+  guest: { select: { name: true, phone: true } },
   sessionCount: true,
   programId: true,
   packageId: true,
@@ -471,7 +473,7 @@ export async function sumOtherActiveRefunds(oid: number, exceptRefundId: string)
 
 // ---------- invoice pdf on whatsapp ----------
 
-// the order's invoice row for the pdf delivery, with the order's phone
+// the order's invoice row for the pdf delivery, with what picks the payer's phone (invoicePayer)
 export async function getInvoiceDelivery(oid: number) {
   return prisma.daftraInvoice.findUnique({
     where: { dedupeKey: `invoice:${oid}` },
@@ -482,7 +484,15 @@ export async function getInvoiceDelivery(oid: number) {
       daftraNo: true,
       htmlUrl: true,
       whatsappSentAt: true,
-      order: { select: { oid: true, phone: true } },
+      order: {
+        select: {
+          oid: true,
+          name: true,
+          phone: true,
+          gift: true,
+          guest: { select: { name: true, phone: true } },
+        },
+      },
     },
   });
 }

@@ -64,6 +64,23 @@ export const phoneKey = (phone: string) => {
 // daftra's phone1: international format, "+" and the digits (the key already has the country code)
 export const internationalPhone = (key: string) => `+${key}`;
 
+// the contact an order's invoice is addressed to (the daftra client and the pdf on whatsapp)
+export type InvoicePayer = { name: string; phone: string };
+
+// who an order's invoice goes to: the one who paid. on a gift order Order.name and Order.phone
+// are the beneficiary, the one who takes the session (data/order/reserveation.ts), and the payer
+// is the order's Guest row. a gift without its Guest row has no payer contact: null, never the
+// beneficiary's
+export const invoicePayer = (order: {
+  gift: boolean;
+  name: string;
+  phone: string;
+  guest: InvoicePayer | null;
+}): InvoicePayer | null => {
+  if (!order.gift) return { name: order.name, phone: order.phone };
+  return order.guest ? { name: order.guest.name, phone: order.guest.phone } : null;
+};
+
 // our payment method → daftra's payment_method code (the wallet code comes from env)
 export const daftraMethodCode = (
   method: PaymentMethod,

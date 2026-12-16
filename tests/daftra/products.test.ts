@@ -60,7 +60,7 @@ describe("daftraProductFor", () => {
 
 // a paid order as data/daftra.ts selects it
 const order = (duration: string, over: Record<string, unknown> = {}) => ({
-  oid: 123, name: "عميل", phone: "966500000000", author: "user-1", type: "SCHEDULED", gift: false,
+  oid: 123, name: "عميل", phone: "966500000000", author: "user-1", type: "SCHEDULED", gift: false, guest: null,
   sessionCount: 1, programId: null, packageId: null, scaleId: null, origin: "PLATFORM",
   created_at: new Date("2026-11-20T10:00:00Z"), daftraSkip: false,
   consultant: { name: "مستشار", category: "FAMILY" }, center: null, program: null, package: null, pleading: null, reconciliation: null,
@@ -92,5 +92,40 @@ describe("invoices with today's data (no settings rows, the env products)", () =
     const built = buildOrderInvoice(order("30"), config, null);
     assert.equal(built.ok, false);
     assert.match(built.error, /no daftra product/);
+  });
+});
+
+// a gift order: Order.name/phone are the beneficiary, the Guest row is the payer
+describe("gift orders: the invoice goes to the payer, never the beneficiary", () => {
+  const gift = (over: Record<string, unknown> = {}) =>
+    order("60", {
+      gift: true,
+      name: "المهدى له",
+      phone: "966511111111",
+      guest: { name: "الدافع", phone: "966522222222" },
+      ...over,
+    });
+
+  test("the payer is the Guest row, and the notes name the payer as the client", async () => {
+    const built = buildOrderInvoice(gift(), config, 1103);
+    assert.equal(built.ok, true, built.error);
+    assert.deepEqual(built.payer, { name: "الدافع", phone: "966522222222" });
+    assert.match(built.notes, /اسم العميل: الدافع/);
+    assert.match(built.notes, /جوال العميل: \+966522222222/);
+    assert.match(built.notes, /المهدى له: المهدى له/);
+    assert.doesNotMatch(built.notes, /966511111111/, "the beneficiary's phone is never on the invoice");
+  });
+
+  test("a gift order without its Guest row fails (never falls back to the beneficiary)", () => {
+    const built = buildOrderInvoice(gift({ guest: null }), config, 1103);
+    assert.equal(built.ok, false);
+    assert.match(built.error, /no payer contact/);
+  });
+
+  test("an ordinary order: the payer is Order.name/phone, as before, and no gift line", () => {
+    const built = buildOrderInvoice(order("60"), config, 1103);
+    assert.equal(built.ok, true, built.error);
+    assert.deepEqual(built.payer, { name: "عميل", phone: "966500000000" });
+    assert.doesNotMatch(built.notes, /المهدى له/);
   });
 });

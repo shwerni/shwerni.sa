@@ -18,6 +18,7 @@ import { daftraProductFor } from "@/lib/daftra/products";
 import {
   daftraMethodCode,
   internationalPhone,
+  invoicePayer,
   phoneKey,
   riyadhDay,
   round2,
@@ -25,6 +26,7 @@ import {
   vatInside,
   type DaftraPaymentLine,
   type DaftraSendResult,
+  type InvoicePayer,
   type DaftraSource,
 } from "@/lib/daftra/format";
 
@@ -89,6 +91,8 @@ type BuiltInvoice =
       date: string;
       lines: DaftraPaymentLine[];
       notes: string;
+      // who the invoice goes to (the daftra client): the payer, never a gift's beneficiary
+      payer: InvoicePayer;
     }
   | { ok: false; amount: number; tax: number; method: string; error: string };
 
@@ -105,6 +109,10 @@ export function buildOrderInvoice(
   const tax = vatInside(amount);
   const fail = (error: string, method = "") =>
     ({ ok: false, amount, tax, method, error }) as const;
+
+  // the payer: on a gift order not Order.name/phone (the beneficiary) but the Guest row
+  const payer = invoicePayer(order);
+  if (!payer) return fail("the gift order has no payer contact (no Guest row)");
 
   // the product, by the first meeting's duration (resolved by the caller from the pricing settings)
   const first = order.meeting[0];
@@ -153,7 +161,8 @@ export function buildOrderInvoice(
     description: `استشارة مع ${order.consultant.name} — ${order.sessionCount} جلسة — طلب #${order.oid}`,
     date,
     lines,
-    notes: invoiceNotes(order, { amount, tax, wallet }),
+    notes: invoiceNotes(order, payer, { amount, tax, wallet }),
+    payer,
   };
 }
 
@@ -161,6 +170,7 @@ export function buildOrderInvoice(
 // only, never as a daftra discount
 function invoiceNotes(
   order: DaftraInvoiceOrder,
+  payer: InvoicePayer,
   money: { amount: number; tax: number; wallet: number },
 ) {
   const payment = order.payment!;
@@ -181,8 +191,10 @@ function invoiceNotes(
   const lines: [string, string | number | null | undefined][] = [
     ["رقم الطلب", `#${order.oid}`],
     ["تاريخ الطلب", riyadhDay(order.created_at)],
-    ["اسم العميل", order.name],
-    ["جوال العميل", internationalPhone(phoneKey(order.phone))],
+    ["اسم العميل", payer.name],
+    ["جوال العميل", internationalPhone(phoneKey(payer.phone))],
+    // a gift: who takes the session, by name only (the invoice goes to the payer)
+    ["المهدى له", order.gift ? order.name : null],
     ["المستشار", order.consultant.name],
     ["التخصص/القسم", findCategory(order.consultant.category)?.label],
     ["المركز", order.center?.name],
@@ -329,7 +341,11 @@ export async function sendOrderInvoice(
       return { state: false, status: "failed", message: "تعذر إنشاء الفاتورة" };
     }
 
-    const customer = await getOrCreateDaftraClient(config, order);
+    // the payer's daftra client (on a gift order never the beneficiary's)
+    const customer = await getOrCreateDaftraClient(config, {
+      ...built.payer,
+      authorEmail: order.authorEmail,
+    });
     if (!customer.ok) {
       await finishDaftraDocument(claim.id, {
         state: DaftraSyncState.FAILED,

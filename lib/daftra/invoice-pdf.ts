@@ -12,6 +12,7 @@ import {
 import { getDaftraConfig } from "@/lib/daftra/config";
 import { daftraGet } from "@/lib/daftra/client";
 import { fetchInvoicePdf } from "@/lib/daftra/pdf";
+import { invoicePayer } from "@/lib/daftra/format";
 import { sendWhatsappTemplate, uploadWhatsappMedia } from "@/lib/api/whatsapp";
 import { telegramAdmin } from "@/lib/api/telegram/telegram";
 
@@ -43,10 +44,13 @@ export type InvoicePdfDelivery =
   | { ok: false; reason: "disabled" | "config_error" }
   | { ok: false; reason: "no_invoice"; invoiceState: DaftraSyncState | null }
   | { ok: false; reason: "already_delivered" | "in_progress" }
+  // a gift order with no payer contact: the pdf never goes to the beneficiary instead
+  | { ok: false; reason: "no_payer" }
   | { ok: false; reason: "pdf_failed" | "whatsapp_failed" | "error" };
 
-// the invoice pdf to the client on whatsapp (template "order_invoice": a document header with
-// the pdf, body {{1}} = oid), after the INVOICE is SENT. the pdf is fetched on our server through
+// the invoice pdf to the payer on whatsapp: on a gift order the Guest row's phone, never the
+// beneficiary's Order.phone (lib/daftra/format.ts invoicePayer). template "order_invoice": a
+// document header with the pdf, body {{1}} = oid. sent after the INVOICE is SENT. the pdf is fetched on our server through
 // the hash preview link (lib/daftra/pdf.ts), verified, uploaded to whatsapp and sent by media id:
 // never a daftra link. a pdf that fails the check is never sent (whatsappSentAt stays empty) and
 // alerts the admin. never twice: the send is claimed first (whatsappSentAt set only where it's
@@ -67,6 +71,14 @@ export async function deliverInvoicePdf(
       return { ok: false, reason: "no_invoice", invoiceState: row?.state ?? null };
     // already sent and not a resend: nothing to fetch (the claim below would refuse it anyway)
     if (row.whatsappSentAt && !options.resend) return { ok: false, reason: "already_delivered" };
+
+    // who gets it: the payer, before anything is fetched or claimed
+    const payer = invoicePayer(row.order);
+    if (!payer) {
+      console.error(`[daftra] invoice oid=${oid} pdf not sent (gift order without a payer)`);
+      await telegramAdmin(`daftra: invoice oid=${oid} pdf not sent | gift order without a payer`);
+      return { ok: false, reason: "no_payer" };
+    }
 
     const fetchFailed = async (reason: string) => {
       console.error(`[daftra] invoice oid=${oid} pdf fetch failed (${reason})`);
@@ -96,7 +108,7 @@ export async function deliverInvoicePdf(
     );
 
     const sent = media?.ok
-      ? await sendWhatsappTemplate(phoneNumber(row.order.phone), "order_invoice", {
+      ? await sendWhatsappTemplate(phoneNumber(payer.phone), "order_invoice", {
           header: { type: "document", id: media.id, filename },
           text: [oid],
         }).catch(() => null)

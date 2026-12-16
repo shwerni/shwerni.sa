@@ -16,7 +16,9 @@ export type DaftraCustomerResult =
   | { ok: true; daftraClientId: number }
   | { ok: false; status: "client_not_ready" | "failed" | "review"; error: string };
 
-// one daftra client per customer, keyed by the order's phone (digits only). an existing client
+// one daftra client per customer, keyed by the payer's phone (digits only): the caller passes the
+// invoice's payer (lib/daftra/format.ts invoicePayer), on a gift order never the beneficiary's
+// Order.name/phone. authorEmail is the order author's (the payer). an existing client
 // is reused as it is: its name is never updated from a later order. only the caller that claims
 // the row creates the client; a failed or unknown create frees the claim so a later attempt can
 // retry (a rare duplicate daftra client is acceptable, a stuck claim is not)
