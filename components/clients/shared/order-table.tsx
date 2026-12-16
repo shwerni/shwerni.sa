@@ -26,7 +26,8 @@ import {
 import type { PaymentMethod } from "@/lib/generated/prisma/enums";
 
 // the fields this table renders; full rows (Reservation, MeetingWithOrder) and
-// page-level picks both satisfy these, so pages can pass only what is shown
+// page-level picks both satisfy these, so pages can pass only what is shown. payment null or
+// missing: no cost or method row (a gift order's payment, to anyone but its payer)
 export type OrderTableMeeting = { date: string; time: string; duration: string };
 
 export type OrderTableOrder = {
@@ -93,26 +94,29 @@ export default function OrderTable({ order: rawData, session }: Props) {
       value: consultant?.name || FALLBACK,
       icon: <UserCheck size={15} />,
     },
-    {
+  ];
+
+  // the cost: only with a payment (a gift order's is null to anyone but its payer)
+  if (payment) {
+    rows.push({
       title: "التكلفة",
-      value: payment ? (
+      value: (
         <CurrencyLabel
           size="sm"
           amount={payment.total}
           tax={payment.tax}
           textStyle="text-sm"
         />
-      ) : (
-        FALLBACK
       ),
       icon: <Wallet size={15} />,
-    },
-    {
-      title: "مدة الاستشارة",
-      value: meeting?.duration ? `${meeting.duration} دقيقة` : FALLBACK,
-      icon: <Clock size={15} />,
-    },
-  ];
+    });
+  }
+
+  rows.push({
+    title: "مدة الاستشارة",
+    value: meeting?.duration ? `${meeting.duration} دقيقة` : FALLBACK,
+    icon: <Clock size={15} />,
+  });
 
   if (payment?.method) {
     rows.push({

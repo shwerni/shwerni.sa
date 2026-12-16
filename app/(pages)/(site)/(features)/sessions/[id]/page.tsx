@@ -12,8 +12,11 @@ import { PaymentState, SessionType } from "@/lib/generated/prisma/enums";
 
 // prisma data
 import { getOwnerByCid } from "@/data/consultant";
-import { getReservationByOid } from "@/data/order/reserveation";
+import { getOrderForSessionPage } from "@/data/sessions";
 import SessionPick from "@/components/clients/sub-pages/sessions/sessions";
+
+// handlers
+import { orderPaymentForViewer } from "@/handlers/clients/payment-view";
 
 // meta data seo
 export const metadata: Metadata = {
@@ -48,7 +51,7 @@ export default async function Page({ params, searchParams }: Props) {
   if (!oid) return notFound();
 
   // get order
-  const order = await getReservationByOid(oid);
+  const order = await getOrderForSessionPage(oid);
 
   // validate
   if (
@@ -74,6 +77,9 @@ export default async function Page({ params, searchParams }: Props) {
   // validate
   if (!validate) return notFound();
 
+  // the cost and method: on a gift order only for its payer, logged in (null: no such rows)
+  const payment = await orderPaymentForViewer(order.oid);
+
   // only what the client component renders: no consultant phone or user id,
   // payment shares, used coupon, guest, participants or program commission
   const program = order.program ? { title: order.program.title } : null;
@@ -83,13 +89,7 @@ export default async function Page({ params, searchParams }: Props) {
     sessionCount: order.sessionCount,
     consultantId: order.consultantId,
     consultant: { name: order.consultant.name },
-    payment: order.payment
-      ? {
-          total: order.payment.total,
-          tax: order.payment.tax,
-          method: order.payment.method,
-        }
-      : null,
+    payment,
     program,
     meeting: order.meeting.map((m) => ({
       date: m.date,

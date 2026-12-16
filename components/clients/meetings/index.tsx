@@ -17,7 +17,7 @@ import type { MeetingViewer } from "@/handlers/meetings/meeting-access";
 import { attendanceTime, meetingFullLabel, meetingTime, timeLabel } from "@/utils/date";
 
 // types
-import { Reservation } from "@/types/admin";
+import type { OrderPaymentShown } from "@/data/order/payment-view";
 
 // prisma types
 import { UserRole } from "@/lib/generated/prisma/client";
@@ -34,14 +34,21 @@ import {
   ExternalLink,
 } from "lucide-react";
 
+// the page's meeting, its order's payment being what the viewer may see (orderPaymentForViewer:
+// null on a gift order for anyone but its payer)
+type PageMeeting = NonNullable<Awaited<ReturnType<typeof getMeetingForPage>>>;
+type ShownOrder = Omit<PageMeeting["orders"], "payment"> & {
+  payment: OrderPaymentShown | null;
+};
+
 // props
 interface Props {
   mid: string;
   date: string;
   time: string;
   // the participants carry no tokens (getMeetingForPage)
-  meeting: NonNullable<Awaited<ReturnType<typeof getMeetingForPage>>>;
-  order: Reservation;
+  meeting: Omit<PageMeeting, "orders"> & { orders: ShownOrder };
+  order: ShownOrder;
   // who opens the page, with their own token only (meetingViewer)
   viewer: MeetingViewer;
 }

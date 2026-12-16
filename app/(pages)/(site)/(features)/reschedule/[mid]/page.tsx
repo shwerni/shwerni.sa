@@ -16,6 +16,7 @@ import { getRescheduleAllowance } from "@/data/reschedule";
 
 // handlers
 import { hasMeetingStarted, rescheduleViewer } from "@/handlers/meetings/reschedule";
+import { orderPaymentForViewer } from "@/handlers/clients/payment-view";
 
 // meta data seo
 export const metadata: Metadata = {
@@ -71,11 +72,8 @@ export default async function Page({ params, searchParams }: Props) {
     sessionCount: fullOrder.sessionCount,
     consultantId: fullOrder.consultantId,
     consultant: { name: fullOrder.consultant.name },
-    payment: {
-      total: fullOrder.payment.total,
-      tax: fullOrder.payment.tax,
-      method: fullOrder.payment.method,
-    },
+    // the cost and method: on a gift order only for its payer, logged in (null: no such rows)
+    payment: await orderPaymentForViewer(fullOrder.oid),
     meeting: [
       { date: meeting.date, time: meeting.time, duration: meeting.duration },
     ],

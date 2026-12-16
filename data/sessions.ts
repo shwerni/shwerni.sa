@@ -47,6 +47,33 @@ export const getOrderForNextSession = async (oid: number) =>
 export type NextSessionOrder = NonNullable<Awaited<ReturnType<typeof getOrderForNextSession>>>;
 
 /**
+ * the next-session page's order (/sessions/[id]): only what the page checks and shows. the
+ * payment is its state only: the cost and method come from orderPaymentForViewer (on a gift
+ * order, only for its payer). the meetings in the order getReservationByOid gave them
+ * @param oid the order
+ */
+export const getOrderForSessionPage = async (oid: number) => {
+  try {
+    return await prisma.order.findUnique({
+      where: { oid },
+      select: {
+        oid: true,
+        name: true,
+        session: true,
+        sessionCount: true,
+        consultantId: true,
+        consultant: { select: { name: true } },
+        program: { select: { title: true } },
+        payment: { select: { payment: true } },
+        meeting: { select: { date: true, time: true, duration: true } },
+      },
+    });
+  } catch {
+    return null;
+  }
+};
+
+/**
  * the next session's length: a package's sessions are always PACKAGE_SESSION_MINUTES (whatever its
  * first meeting holds); a program's follow its first session. null when that isn't a whole, positive
  * number of minutes, so no meeting is created with an empty length

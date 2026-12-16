@@ -58,8 +58,10 @@ export const participantAttendance = async (
 };
 
 /**
- * the /meetings page's meeting: getMeeting's fields, but its participants without their tokens
- * (role, attendance and time only). the viewer's own token comes from meetingViewer
+ * the /meetings page's meeting: its participants without their tokens (role, attendance and time
+ * only) and only the order fields the page shows. the payment is its state only: the cost and
+ * method come from orderPaymentForViewer (on a gift order, only for its payer). the viewer's own
+ * token comes from meetingViewer
  * @param mid the meeting
  */
 export const getMeetingForPage = async (mid: string) => {
@@ -72,8 +74,11 @@ export const getMeetingForPage = async (mid: string) => {
         },
         rooms: { select: { url: true } },
         orders: {
-          include: {
-            payment: true,
+          select: {
+            oid: true,
+            name: true,
+            sessionCount: true,
+            payment: { select: { payment: true } },
             consultant: {
               select: { userId: true, name: true, phone: true, image: true },
             },
@@ -86,6 +91,8 @@ export const getMeetingForPage = async (mid: string) => {
   }
 };
 
+// the reschedule page's meeting. the payment is its state only: the cost and method come from
+// orderPaymentForViewer (on a gift order, only for its payer)
 export const getMeeting = async (mid: string) => {
   try {
     const meeting = await prisma.meeting.findUnique({
@@ -97,7 +104,7 @@ export const getMeeting = async (mid: string) => {
         rooms: { select: { url: true } },
         orders: {
           include: {
-            payment: true,
+            payment: { select: { payment: true } },
             consultant: {
               select: { userId: true, name: true, phone: true, image: true },
             },

@@ -19,6 +19,7 @@ import { withCallbackUrl } from "@/utils/callback-url";
 
 // handlers
 import { meetingViewer } from "@/handlers/meetings/meeting-access";
+import { orderPaymentForViewer } from "@/handlers/clients/payment-view";
 
 // meta data seo
 const ogImage = {
@@ -92,6 +93,10 @@ export default async function Page({ params, searchParams }: Props) {
   if (meeting?.orders?.payment?.payment !== PaymentState.PAID)
     return <Error404 />;
 
+  // the cost and method: on a gift order only for its payer, logged in (null: no such rows)
+  const payment = await orderPaymentForViewer(meeting.orders.oid);
+  const shown = { ...meeting, orders: { ...meeting.orders, payment } };
+
   // time and date
   const { date, time } = timeZone();
 
@@ -99,10 +104,10 @@ export default async function Page({ params, searchParams }: Props) {
   return (
     <Meetings
       mid={mid}
-      order={meeting.orders}
+      order={shown.orders}
       time={time}
       date={date}
-      meeting={meeting}
+      meeting={shown}
       viewer={viewer}
     />
   );
