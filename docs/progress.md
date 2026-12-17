@@ -7936,3 +7936,18 @@ The agent can now take a client from a consultant to a payment link. The preview
 - The gateway url check allows `moyasar.com` and `tabby.ai` (and their subdomains). If Moyasar's hosted invoice or Tabby's checkout is served from another domain in production, confirm refuses it (logged as "pay redirected outside the gateways"). Check one real link on the preview.
 - A signed-in client whose account phone doesn't pass `schemas.phone` can't confirm (the card doesn't ask for a phone when signed in).
 - Tabby refusing the amount after Pay created the order is accepted behaviour (the order holds the slot 15 minutes; the client's own order doesn't block them).
+
+## 2026-12-17: Shwerni AI Agent, branding fix (preview page)
+
+**What:** the agent is "مساعد شاورني" only, everywhere the client can see it.
+- The composer placeholder (and its aria-label, the same constant) in `constants/ai-agent/copy.ts`: "اكتب رسالتك…" → "اكتب وش تحتاج…".
+- `lib/ai-agent/prompt.ts`: a new "Identity (hard rule)" section. Asked who it is, which model it uses or who made it, the agent answers in one line that it is مساعد شاورني and helps with booking and the platform's services. It never names ChatGPT, OpenAI, GPT or any AI company, product or model, and never confirms or denies one.
+- Audit: no client-facing file named a provider before this change. Checked `components/clients/ai-agent/**`, `constants/ai-agent/copy.ts`, the page (no title or Open Graph metadata; robots only; the tab title is `AGENT_TITLE`), and `chat/route.ts`, `confirm/route.ts` and the stream's `onError`, which send error codes or copy only. Server-only code keeps the model id, the `@ai-sdk/openai` import and the env names.
+
+**Files:** `constants/ai-agent/copy.ts`, `lib/ai-agent/prompt.ts`, new `tests/ai-agent/branding.test.ts`.
+
+**Verified:**
+- tsc: 0 errors.
+- `npm test`: 302 pass. The branding test (one case per file) fails when a file under `components/clients/ai-agent/` or `constants/ai-agent/copy.ts` contains chatgpt, gpt or openai, case-insensitive; checked with a temporary probe file, then removed it.
+- `npm run build`: passes. The manifest check prints only the 4 expected files.
+- Not run: a real chat turn asking "مين أنت؟" or "وش الموديل اللي تستخدمه؟".

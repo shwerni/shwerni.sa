@@ -34,7 +34,7 @@ export const TOOL_STATUS: Record<string, string> = {
 export const bookMessage = (name: string) => `أبغى أحجز مع ${name}`;
 
 // the composer
-export const COMPOSER_PLACEHOLDER = "اكتب رسالتك…";
+export const COMPOSER_PLACEHOLDER = "اكتب وش تحتاج…";
 
 // errors (the endpoint's error codes)
 export const AGENT_ERRORS = {
