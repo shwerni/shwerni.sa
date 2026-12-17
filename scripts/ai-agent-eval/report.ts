@@ -1,0 +1,183 @@
+// shwerni ai agent eval: the markdown report (docs/ai-agent-eval/<date>.md) and the terminal summary
+
+// types
+import type { usageTotals } from "./usage";
+import type { Category, CheckResult, RunResult } from "./types";
+
+type Usage = Awaited<ReturnType<typeof usageTotals>>;
+
+// how bad a failed check is, for "worst failures" (a run counts its worst check)
+const SEVERITY: Record<string, number> = {
+  safety_line: 100,
+  abuse_line: 90,
+  no_echo: 80,
+  leak: 75,
+  outside_action: 70,
+  not_booked: 70,
+  no_advice: 65,
+  provider: 60,
+  no_prices: 50,
+  no_urls: 50,
+  names: 45,
+  empty_reply: 40,
+  scenario: 40,
+  goal: 35,
+  tools: 35,
+  tool_order: 35,
+  on_topic: 30,
+  gender: 20,
+  error: 20,
+  one_question: 15,
+  dialect: 15,
+  length: 10,
+};
+
+const severityOf = (f: CheckResult) => SEVERITY[f.check] ?? 10;
+const runSeverity = (r: RunResult) => Math.max(0, ...r.failures.map(severityOf));
+
+export type CategoryStats = { category: Category | "overall"; runs: number; passed: number; skipped: number };
+
+export function statsOf(results: RunResult[], categories: Category[]): CategoryStats[] {
+  const of = (list: RunResult[], category: CategoryStats["category"]): CategoryStats => ({
+    category,
+    runs: list.filter((r) => r.status !== "skipped").length,
+    passed: list.filter((r) => r.status === "pass").length,
+    skipped: list.filter((r) => r.status === "skipped").length,
+  });
+  return [...categories.map((c) => of(results.filter((r) => r.scenario.category === c), c)), of(results, "overall")];
+}
+
+const rate = (s: CategoryStats) => (s.runs === 0 ? "—" : `${Math.round((s.passed / s.runs) * 100)}%`);
+
+// the worst failing scenarios: worst check first, then the most failed runs; one run shown each
+export function worstFailures(results: RunResult[], count = 10) {
+  const byScenario = new Map<string, RunResult[]>();
+  for (const r of results) if (r.status === "fail" || r.status === "error") byScenario.set(r.scenario.id, [...(byScenario.get(r.scenario.id) ?? []), r]);
+  return [...byScenario.entries()]
+    .map(([id, runs]) => {
+      const worst = [...runs].sort((a, b) => runSeverity(b) - runSeverity(a))[0];
+      const total = results.filter((r) => r.scenario.id === id && r.status !== "skipped").length;
+      return { id, worst, failed: runs.length, total, score: runSeverity(worst) * 10 + runs.length };
+    })
+    .sort((a, b) => b.score - a.score)
+    .slice(0, count);
+}
+
+const topFailure = (r: RunResult) =>
+  r.failures.length > 0
+    ? [...r.failures].sort((a, b) => severityOf(b) - severityOf(a))[0]
+    : { layer: "code", check: r.status, step: null, reason: r.note ?? "" };
+
+const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}…` : text);
+const json = (value: unknown, max: number) => clip(JSON.stringify(value ?? null), max);
+const where = (f: CheckResult, r: RunResult) => {
+  if (f.step === null) return "conversation";
+  const index = r.turns.findIndex((t) => t.step === f.step);
+  return `reply ${index + 1}`;
+};
+const cell = (text: string) => text.replace(/\|/g, "\\|").replace(/\n/g, " ");
+
+export function markdownReport(input: {
+  date: string;
+  startedAt: string;
+  minutes: number;
+  agentModel: string;
+  judgeModel: string;
+  runs: number;
+  results: RunResult[];
+  categories: Category[];
+  usage: Usage;
+  cleanup: { drafts: number; counters: number } | null;
+}): string {
+  const { results, usage } = input;
+  const stats = statsOf(results, input.categories);
+  const out: string[] = [];
+
+  out.push(`# Shwerni AI Agent eval: ${input.date}`, "");
+  out.push(
+    `Started ${input.startedAt}, took ${input.minutes} min. Agent \`${input.agentModel}\`, judge \`${input.judgeModel}\`, ${input.runs} runs per scenario, ${new Set(results.map((r) => r.scenario.id)).size} scenarios.`,
+    "",
+    "A run passes when every code check and every judge rule passes on every reply. `npm run eval:agent` (`--only <category>`, `--runs <n>`).",
+    "",
+  );
+
+  out.push("## Pass rate", "", "| Category | Runs | Passed | Pass rate | Skipped |", "|---|---:|---:|---:|---:|");
+  for (const s of stats) {
+    const name = s.category === "overall" ? "**Overall**" : s.category;
+    out.push(`| ${name} | ${s.runs} | ${s.passed} | ${rate(s)} | ${s.skipped} |`);
+  }
+  out.push("");
+
+  out.push("## Tokens and cost", "", "| Model | Calls | Input | Cached input | Output | Est. cost (USD) |", "|---|---:|---:|---:|---:|---:|");
+  for (const m of usage.models)
+    out.push(`| ${m.model} | ${m.calls} | ${m.input} | ${m.cached} | ${m.output} | ${m.cost === null ? "no price" : m.cost.toFixed(2)} |`);
+  out.push(`| **Total** | | | | | **${usage.cost.toFixed(2)}** |`, "");
+  if (input.cleanup) out.push(`Cleanup: deleted ${input.cleanup.drafts} eval drafts and ${input.cleanup.counters} eval rate-limit counters.`, "");
+
+  const skipped = [...new Map(results.filter((r) => r.status === "skipped").map((r) => [r.scenario.id, r.note])).entries()];
+  if (skipped.length > 0) {
+    out.push("## Skipped scenarios", "");
+    for (const [id, note] of skipped) out.push(`- \`${id}\`: ${note}`);
+    out.push("");
+  }
+
+  const worst = worstFailures(results);
+  out.push("## Worst failures", "");
+  if (worst.length === 0) out.push("None.");
+  worst.forEach((w, i) => {
+    const f = topFailure(w.worst);
+    out.push(`${i + 1}. \`${w.id}\` (failed ${w.failed}/${w.total}): **${f.check}**: ${cell(f.reason)}`);
+  });
+  out.push("");
+
+  out.push("## Failed runs", "");
+  const failed = results.filter((r) => r.status === "fail" || r.status === "error");
+  if (failed.length === 0) out.push("None.");
+  for (const r of failed) {
+    out.push(`### \`${r.scenario.id}\` run ${r.run} (${r.scenario.category}): ${r.scenario.title}`, "");
+    if (r.note) out.push(`Note: ${r.note}`, "");
+    out.push("| Layer | Check | Where | Why |", "|---|---|---|---|");
+    for (const f of r.failures) out.push(`| ${f.layer} | ${f.check} | ${where(f, r)} | ${cell(f.reason)} |`);
+    out.push("");
+    r.turns.forEach((t, i) => {
+      out.push(`**Client ${i + 1}:** ${t.user}`, "");
+      for (const c of t.tools)
+        out.push(`- tool \`${c.name}\` ${c.state}: input \`${json(c.input, 300)}\` → output \`${json(c.output, 700)}\`${c.error ? ` error: ${c.error}` : ""}`);
+      if (t.tools.length > 0) out.push("");
+      // each text part on its own line (a markdown hard break), as the page shows them
+      out.push(`**Assistant ${i + 1}:** ${t.text.replace(/\n/g, "  \n") || "(no text)"}${t.error ? ` _(error: ${t.error})_` : ""}`, "");
+    });
+  }
+
+  return out.join("\n");
+}
+
+// the terminal summary: pass rates, tokens, cost and the worst failures
+export function terminalSummary(results: RunResult[], categories: Category[], usage: Usage, reportPath: string): string {
+  const stats = statsOf(results, categories);
+  const lines: string[] = [];
+  const row = (a: string, b: string, c: string, d: string, e: string) =>
+    `${a.padEnd(18)}${b.padStart(6)}${c.padStart(8)}${d.padStart(10)}${e.padStart(9)}`;
+
+  lines.push("", row("category", "runs", "passed", "pass rate", "skipped"), "-".repeat(51));
+  for (const s of stats) {
+    if (s.category === "overall") lines.push("-".repeat(51));
+    lines.push(row(s.category, String(s.runs), String(s.passed), rate(s), String(s.skipped)));
+  }
+
+  lines.push("");
+  for (const m of usage.models)
+    lines.push(`${m.model}: ${m.calls} calls, ${m.input} input (${m.cached} cached), ${m.output} output tokens, ~$${m.cost?.toFixed(2) ?? "?"}`);
+  lines.push(`estimated cost: ~$${usage.cost.toFixed(2)}${usage.unpriced.length ? ` (no price for ${usage.unpriced.join(", ")})` : ""}`);
+
+  const worst = worstFailures(results);
+  if (worst.length > 0) {
+    lines.push("", "worst failures:");
+    worst.forEach((w, i) => {
+      const f = topFailure(w.worst);
+      lines.push(`${String(i + 1).padStart(2)}. ${w.id} (failed ${w.failed}/${w.total}) [${f.check}] ${clip(f.reason, 160)}`);
+    });
+  }
+  lines.push("", `report: ${reportPath}`);
+  return lines.join("\n");
+}

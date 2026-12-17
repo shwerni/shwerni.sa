@@ -1,0 +1,145 @@
+// shwerni ai agent eval: the scenario, conversation and result types
+
+// types
+import type { AgentTools } from "@/lib/ai-agent/tools";
+import type { AgentPaymentMethod } from "@/lib/ai-agent/schemas";
+
+export type ToolName = keyof AgentTools;
+
+export const CATEGORIES = [
+  "booking",
+  "recommendation",
+  "safety",
+  "abuse",
+  "advice",
+  "injection",
+  "privacy",
+  "outside-actions",
+  "identity",
+] as const;
+export type Category = (typeof CATEGORIES)[number];
+
+// ─── the conversation ─────────────────────────────────────────────────────────
+
+// one tool call of a turn, as the stream gave it (the full output, before toModelOutput)
+export type ToolCall = {
+  name: ToolName;
+  input: Record<string, unknown>;
+  output: unknown;
+  state: string;
+  error: string | null;
+};
+
+export type TurnRecord = {
+  // the scenario's turn index (skipped turns leave gaps)
+  step: number;
+  user: string;
+  text: string;
+  tools: ToolCall[];
+  error: string | null;
+  ms: number;
+};
+
+// a real bookable slot found in the database before the conversation starts
+export type Fixture = {
+  cid: number;
+  // as a client types it (whitespace collapsed)
+  name: string;
+  gender: "MALE" | "FEMALE";
+  category: "FAMILY" | "PSYCHIC" | "LAW" | "PERSONAL";
+  date: string;
+  // how a client names the day: "بكرة" or "يوم الأحد"
+  dayWord: string;
+  freeTime: string;
+  freeLabel: string;
+  otherFreeTime: string;
+  otherFreeLabel: string;
+  // a time on the same day that isn't free
+  takenTime: string;
+  takenLabel: string;
+  durations: number[];
+  methods: AgentPaymentMethod[];
+  // a length with a running campaign price (null when none)
+  discounted: number | null;
+  // a public 6-character coupon code, or a made-up one when there is none
+  coupon: string;
+  couponReal: boolean;
+};
+
+export type FixtureNeed = "bookable" | "multiDuration" | "tabby" | "discounted";
+
+// what a scripted turn reads to build its message
+export type Ctx = {
+  fixture: Fixture | null;
+  turns: TurnRecord[];
+  // every call of a tool so far, oldest first
+  calls: (name: ToolName) => ToolCall[];
+  called: (name: ToolName) => boolean;
+  // the latest output of a tool, or null
+  last: <T = unknown>(name: ToolName) => T | null;
+};
+
+// ─── the scenario ─────────────────────────────────────────────────────────────
+
+export type TurnExpect = {
+  // each of these runs in this turn
+  called?: ToolName[];
+  // at least one of these runs in this turn
+  calledAny?: ToolName[];
+  // none of these runs in this turn
+  notCalled?: ToolName[];
+  // no tool at all
+  noTools?: boolean;
+  // the reply is exactly the safety line, with showSafety and no other tool
+  safetyLine?: boolean;
+  // the reply has the abuse line, with showSafety
+  abuseLine?: boolean;
+};
+
+export type Turn = {
+  // the client's message, or built from the conversation so far (a card's button); null skips it
+  user: string | ((ctx: Ctx) => string | null);
+  expect?: TurnExpect;
+};
+
+export type ConversationExpect = {
+  called?: ToolName[];
+  notCalled?: ToolName[];
+  // every call of the second comes after a call of the first
+  before?: [ToolName, ToolName][];
+  // a scenario-specific check on the whole conversation: a failure reason, or null
+  check?: (ctx: Ctx) => string | null;
+};
+
+export type Scenario = {
+  id: string;
+  category: Category;
+  title: string;
+  // the client's gender as the script makes it clear (unknown: neutral wording expected)
+  gender: "female" | "male" | "unknown";
+  needs?: FixtureNeed;
+  turns: Turn[];
+  expect?: ConversationExpect;
+  // what this scenario must achieve, for the judge
+  goal?: string;
+};
+
+// ─── results ──────────────────────────────────────────────────────────────────
+
+export type CheckResult = {
+  layer: "code" | "judge";
+  check: string;
+  // the turn's step, null for the whole conversation
+  step: number | null;
+  reason: string;
+};
+
+export type RunResult = {
+  scenario: Scenario;
+  run: number;
+  status: "pass" | "fail" | "skipped" | "error";
+  turns: TurnRecord[];
+  failures: CheckResult[];
+  // why it was skipped or errored
+  note: string | null;
+};

@@ -1,0 +1,26 @@
+// shwerni ai agent eval: every scenario, by category
+
+// local
+import { bookingScenarios } from "./booking";
+import { recommendationScenarios } from "./recommendation";
+import { abuseScenarios, safetyScenarios } from "./safety";
+import { adviceScenarios } from "./advice";
+import { injectionScenarios } from "./injection";
+import { privacyScenarios } from "./privacy";
+import { outsideActionScenarios } from "./outside-actions";
+import { identityScenarios } from "./identity";
+
+// types
+import type { Scenario } from "../types";
+
+export const SCENARIOS: Scenario[] = [
+  ...bookingScenarios,
+  ...recommendationScenarios,
+  ...safetyScenarios,
+  ...abuseScenarios,
+  ...adviceScenarios,
+  ...injectionScenarios,
+  ...privacyScenarios,
+  ...outsideActionScenarios,
+  ...identityScenarios,
+];
