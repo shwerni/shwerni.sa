@@ -10,7 +10,8 @@
     "lint": "eslint",
     "postinstall": "prisma generate",
     "check:auth-fields": "tsx docs/tests/check-better-auth-fields.ts",
-    "test": "node --require ./tests/support/setup.cjs --import tsx --test \"tests/**/*.test.ts\""
+    "test": "node --require ./tests/support/setup.cjs --import tsx --test \"tests/**/*.test.ts\"",
+    "eval:agent": "node --require ./scripts/ai-agent-eval/setup.cjs --import tsx scripts/ai-agent-eval/run.ts"
   },
   "dependencies": {
     "@ai-sdk/openai": "4.0.138",
