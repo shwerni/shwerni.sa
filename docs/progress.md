@@ -7844,7 +7844,7 @@ ORDER BY c.cid, p.count;
 **History (step 1, kept in the browser):** the server keeps the last 12 messages. It drops any tool part whose name isn't one of our tools, any of ours that didn't finish or whose input or output fails its schema, system messages and non-text client parts. The new message must be text of at most 1000 characters.
 
 **Constraints for later steps (Ziad, 2026-12-17):**
-- From step 2, the server loads the conversation history from the database and the client sends only the new message.
+- ~~From step 2, the server loads the conversation history from the database and the client sends only the new message.~~ Changed by Ziad in step 2: the history stays client-sent for now; saving conversations is its own later step.
 - Booking tools must re-read the consultant, the price and the slot from the database by id, and never trust values from the message history.
 
 **Files:**
@@ -7880,3 +7880,59 @@ ORDER BY c.cid, p.count;
 - Vercel's Node version must be 22+ (ai sdk v7). Not pushed until confirmed.
 - Add `AI_AGENT_PREVIEW_KEY` (16+ characters) to Vercel.
 - `/marriage-awareness` redirects to `/sacles` (a typo, existing bug, not changed).
+
+## 2026-12-17: Shwerni AI Agent, step 2: booking and payment link (preview page only)
+
+The agent can now take a client from a consultant to a payment link. The preview page stays hidden. AiBot, WhatsApp, Pay, the checkouts, the webhooks and `onPaymentSuccess` are unchanged.
+
+**Flow:** the agent asks one question at a time, skipping what's known: consultant → day and time → length → payment method → coupon only if the client mentions one. Then `prepareBooking` shows the summary card. The client fills in name and phone on the card (guests only), ticks the terms, and presses "تأكيد والدفع". The card shows the payment link. The model never sees prices, draft ids, names or phone numbers, and never creates a link.
+
+**Tools:**
+- `getAvailableTimes({ cid, date, time? })`:
+  - free times from `getConsultantAvailableTimes`, with the website date step's window (7 days from now + 25 minutes) and lead time;
+  - the consultant's lengths (`resolveConsultantPricing`);
+  - the methods the finance config allows (`visaMoyasar`, `tabby` only);
+  - up to 3 nearest free slots with the same consultant when the asked time is taken or the day is empty.
+- `prepareBooking({ cid, date, time, duration, paymentMethod, coupon? })`, at most 2 per request:
+  - bookable consultant (listable, no center), the window, `isBookableSlot` (the client's own unpaid orders excluded);
+  - the 6-character coupon rule, `quoteBooking` strict (block check, duration, campaign, coupon), the method allowed;
+  - the daily caps; then saves an `AiAgentBookingDraft` (15 minutes) and returns the summary card.
+  - No name or phone in its input.
+
+**Confirm (`POST /shwerni-ai-agent/confirm`, not a model tool):**
+- Body `{ draftId, name?, phone?, acceptTerms }`. The preview cookie, a per-ip burst limit, then `checkHuman`; `acceptTerms !== true` is refused.
+- The draft must belong to this client: the session user, or the hash of the agent's guest cookie (`shwerni_ai_agent_guest`, a random id set by the chat endpoint).
+- A `LINKED` draft whose link is younger than 15 minutes returns the same link (double click), with no second order.
+- Contact: a signed-in client's session name and phone only (the card's name only when the account's name doesn't fit `schemas.name`); a guest's card fields, checked with `schemas.name` / `schemas.phone`, the phone as digits (`phoneNumber`, like the website form).
+- Claim (OPEN → CONFIRMING, compare-and-set), the per-phone daily link cap, the consultant and `isBookableSlot` again, `quoteBooking` again (a different total → `price_changed`), the method again.
+- Then the website's Pay handler (`handlers/admin/order/payment.ts`) unchanged, with the booking built on the server like the app's create route. The action's own first steps (bot check, session) run in the endpoint.
+- Pay calls `redirect()` inside the handler, so the url is read with next's `getURLFromRedirectError`. A test throws next's real `redirect()` and fails if that stops working. The url must be https on `moyasar.com` or `tabby.ai`.
+- Every failure after the claim ends the draft (`FAILED`, reason code only); the card shows the reason and the way forward (alternatives, "حدّث الحجز", or the support card for the daily cap).
+
+**Limits (`constants/ai-agent/limits.ts`):** drafts 10 per client per day and 30 per ip per day; payment links 3 per phone per day; `prepareBooking` 2 per request; confirm 10 per ip per minute; drafts live 15 minutes.
+
+**Prompt:** the booking flow; names, dates and times copied exactly from tool results; gendered forms only when the client made it clear; never ask for the name or phone in chat; never say a booking is done (confirmed only after payment).
+
+**BotID:** no file changed. `utils/bot-protection.ts` protects `/*` for POST, and the installed client turns `*` into "match anything", so the confirm card's same-origin `fetch` carries BotID's headers.
+
+**Schema:** `prisma/models/ai-agent.prisma` (`AiAgentDraftState`, `AiAgentBookingDraft`, table `ai_agent_booking_drafts`, no relations). Ziad ran `db push`. The same file is in the admin dashboard's schema (shwerni.aws), uncommitted there.
+
+**Files:**
+- New:
+  - `app/(pages)/(ai-agent)/shwerni-ai-agent/confirm/route.ts`
+  - `lib/ai-agent/{booking, confirm, client}.ts`, `data/ai-agent/drafts.ts`
+  - `components/clients/ai-agent/{time-slots, slot-chips, booking-summary, payment-link}.tsx`
+  - `prisma/models/ai-agent.prisma`, `tests/ai-agent/booking.test.ts`
+- Edited (all ai-agent files): `chat/route.ts` (guest cookie, the client for the tools), `lib/ai-agent/{tools, schemas, prompt, messages}.ts`, `data/ai-agent/consultants.ts` (`getAgentBookableConsultant`), `constants/ai-agent/{limits, copy}.ts`, `types/ai-agent.ts`, `components/clients/ai-agent/assistant-message.tsx`, `tests/ai-agent/messages.test.ts`.
+
+**Verified:**
+- tsc: 0 errors. eslint on the agent files: clean.
+- `npm test`: 278 pass (26 new): times, alternatives, methods; prepare (server price, owner, contact, refusals, own orders, caps, call cap, model view without price or draft id); confirm (redirect capture with next's real `redirect()`, the form Pay gets, session values win, field checks before the claim, wrong owner, expired, used, double click, slot taken, price changed, link cap, Pay failures, non-gateway url); a forged booking part dropped from history.
+- `npm run build`: passes. The manifest check prints only the 4 expected files. No env names in `.next/static`.
+- `next start`: confirm without the preview cookie → 404, with a forged cookie → 404, GET → 405.
+- Not run: a real chat turn (openai), a real draft or a real Moyasar/Tabby checkout.
+
+**Open questions for Ziad:**
+- The gateway url check allows `moyasar.com` and `tabby.ai` (and their subdomains). If Moyasar's hosted invoice or Tabby's checkout is served from another domain in production, confirm refuses it (logged as "pay redirected outside the gateways"). Check one real link on the preview.
+- A signed-in client whose account phone doesn't pass `schemas.phone` can't confirm (the card doesn't ask for a phone when signed in).
+- Tabby refusing the amount after Pay created the order is accepted behaviour (the order holds the slot 15 minutes; the client's own order doesn't block them).

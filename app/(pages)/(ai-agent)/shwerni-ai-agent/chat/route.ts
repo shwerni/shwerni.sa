@@ -1,15 +1,17 @@
 // React & Next
+import { cookies } from "next/headers";
 import { NextResponse, type NextRequest } from "next/server";
 
 // lib
 import { agentResponse } from "@/lib/ai-agent/agent";
+import { getAgentClient, guestCookieOptions, isGuestId, newGuestId } from "@/lib/ai-agent/client";
 import { sanitizeAgentMessages } from "@/lib/ai-agent/messages";
 import { hasPreviewAccess } from "@/lib/ai-agent/preview";
 import { createAgentTools } from "@/lib/ai-agent/tools";
 import { getClientIp, rateLimit } from "@/lib/rate-limit";
 
 // constants
-import { AI_AGENT_BURST, PREVIEW_COOKIE } from "@/constants/ai-agent/limits";
+import { AI_AGENT_BURST, GUEST_COOKIE, PREVIEW_COOKIE } from "@/constants/ai-agent/limits";
 
 // a run with a few tool steps can take a while
 export const maxDuration = 60;
@@ -34,7 +36,15 @@ export async function POST(request: NextRequest) {
     return fail("invalid_input", 400);
   }
 
-  const tools = createAgentTools();
+  // the guest's own cookie (booking drafts are bound to it), set on the first turn
+  const store = await cookies();
+  let guestId = store.get(GUEST_COOKIE)?.value;
+  if (!isGuestId(guestId)) {
+    guestId = newGuestId();
+    store.set(GUEST_COOKIE, guestId, guestCookieOptions());
+  }
+
+  const tools = createAgentTools(await getAgentClient(guestId));
   const sanitized = await sanitizeAgentMessages(body, tools);
   if (!sanitized.ok) return fail(sanitized.error, 400);
 

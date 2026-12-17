@@ -159,3 +159,22 @@ export async function getAgentNextSlots(cids: number[], window: SlotWindow): Pro
     ) s ON true
   `;
 }
+
+/**
+ * a consultant the agent may book: listable on the platform (the same clause as the lists: status
+ * on, PUBLISHED, APPROVED, no center). null for anyone else
+ * @param cid the consultant's id from a tool input or a draft
+ */
+export async function getAgentBookableConsultant(cid: number): Promise<{ cid: number; name: string } | null> {
+  const rows = await prisma.$queryRaw<{ cid: number; name: string }[]>`
+    SELECT c.cid, c.name
+    FROM "consultants" c
+    WHERE c.cid = ${cid}
+      AND c.status = true
+      AND c."statusA" = ${ConsultantState.PUBLISHED}::"ConsultantState"
+      AND c.approved = ${ApprovalState.APPROVED}::"ApprovalState"
+      AND c."centerId" IS NULL
+    LIMIT 1
+  `;
+  return rows[0] ?? null;
+}

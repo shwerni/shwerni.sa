@@ -11,6 +11,12 @@ import { ServiceCards } from "@/components/clients/ai-agent/service-card";
 import { ArticleCards } from "@/components/clients/ai-agent/article-cards";
 import { ConsultantCards } from "@/components/clients/ai-agent/consultant-cards";
 import { ConsultantCardsSkeleton } from "@/components/clients/ai-agent/cards-skeleton";
+import { TimeSlots } from "@/components/clients/ai-agent/time-slots";
+import { SlotChips } from "@/components/clients/ai-agent/slot-chips";
+import { BookingSummary } from "@/components/clients/ai-agent/booking-summary";
+
+// constants
+import { SUPPORT_LABEL, SUPPORT_WHATSAPP } from "@/constants/ai-agent/copy";
 
 // types
 import type { AgentMessagePart, AgentUIMessage } from "@/types/ai-agent";
@@ -67,6 +73,13 @@ function Part({ part, running, onSend, disabled }: Omit<Props, "message"> & { pa
       return <SupportCard support={part.output} />;
     case "tool-showSafety":
       return <SafetyCard safety={part.output} />;
+    case "tool-getAvailableTimes":
+      return <TimeSlots times={part.output} onSend={onSend} disabled={disabled} />;
+    case "tool-prepareBooking":
+      if (part.output.draft) return <BookingSummary draft={part.output.draft} onSend={onSend} disabled={disabled} />;
+      if (part.output.reason === "limit")
+        return <SupportCard support={{ url: SUPPORT_WHATSAPP, label: SUPPORT_LABEL, reason: "other" }} />;
+      return <SlotChips slots={part.output.alternatives} onSend={onSend} disabled={disabled} />;
     default:
       return null;
   }

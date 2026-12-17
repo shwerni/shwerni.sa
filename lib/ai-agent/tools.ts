@@ -1,8 +1,9 @@
 import "server-only";
 
-// shwerni ai agent: the read-only tools. every output is a whitelist of public fields, shaped by
+// shwerni ai agent: the tools. every output is a whitelist of public fields, shaped by
 // lib/ai-agent/schemas.ts; the model sees a smaller view (toModelOutput) without prices, coupon
-// codes or image urls, and the cards render the full output. nothing here writes anything
+// codes, image urls or draft ids, and the cards render the full output. the only write is
+// prepareBooking's draft (lib/ai-agent/booking.ts); no tool creates an order or a payment link
 
 // packages
 import { tool } from "ai";
@@ -19,7 +20,7 @@ import { getAgentActiveDiscounts, getAgentCoupons } from "@/data/ai-agent/offers
 // constants
 import { getAvailableServices } from "@/constants/ai-agent/services";
 import { CRISIS_NUMBERS } from "@/constants/ai-agent/safety";
-import { SUPPORT_WHATSAPP } from "@/constants/ai-agent/copy";
+import { PAYMENT_METHOD_LABELS, SUPPORT_LABEL, SUPPORT_WHATSAPP } from "@/constants/ai-agent/copy";
 import {
   BUDGET_PRICED_POOL,
   CANDIDATE_POOL,
@@ -27,6 +28,7 @@ import {
   MAX_ARTICLE_KEYWORDS,
   MAX_CONSULTANT_CARDS,
   MAX_OFFER_COUPONS,
+  MAX_PREPARE_BOOKING_CALLS,
   MAX_SEARCH_CONSULTANTS_CALLS,
   PRICED_POOL,
   PRICING_BATCH,
@@ -39,6 +41,7 @@ import { articleImage } from "@/utils/article";
 
 // lib
 import { arabicKeywords } from "@/lib/ai-agent/arabic";
+import { agentAvailableTimes, bookingDays, prepareAgentBooking } from "@/lib/ai-agent/booking";
 import {
   TIME_WINDOWS,
   availabilityScore,
@@ -52,12 +55,16 @@ import {
 import {
   getActiveOffersInput,
   getActiveOffersOutput,
+  getAvailableTimesInput,
+  getAvailableTimesOutput,
   getConsultantInput,
   getConsultantOutput,
   getServicesInput,
   getServicesOutput,
   getSupportInput,
   getSupportOutput,
+  prepareBookingInput,
+  prepareBookingOutput,
   searchArticlesInput,
   searchArticlesOutput,
   searchConsultantsInput,
@@ -68,6 +75,7 @@ import {
 
 // types
 import type { z } from "zod";
+import type { AgentClient } from "@/lib/ai-agent/client";
 type AgentConsultant = z.infer<typeof searchConsultantsOutput>["consultants"][number];
 type Price = AgentConsultant["price"];
 
@@ -76,9 +84,6 @@ type Price = AgentConsultant["price"];
 // a string cut to the schema's length
 const clip = (text: string, max: number) =>
   text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
-
-// the support link's label
-const SUPPORT_LABEL = "خدمة العملاء على واتساب";
 
 /**
  * a consultant's starting price: the cheapest length he offers, the running campaign applied
@@ -168,12 +173,18 @@ const consultantForModel = (c: AgentConsultant) => ({
 
 // ─── tools ────────────────────────────────────────────────────────────────────
 
+// what the model reads of a slot list: the date and time to pass on, and the label to copy
+const slotsForModel = (slots: { date: string; time: string; label: string }[]) =>
+  slots.map((s) => ({ date: s.date, time: s.time, label: s.label }));
+
 /**
- * the agent's tools for one request. the closure counts searchConsultants calls: after
- * MAX_SEARCH_CONSULTANTS_CALLS it answers with a note instead of searching
+ * the agent's tools for one request. the closure counts searchConsultants and prepareBooking
+ * calls: past their caps they answer with a note instead of running
+ * @param client the request's client (the booking tools' owner); null: booking is unavailable
  */
-export function createAgentTools() {
+export function createAgentTools(client: AgentClient | null = null) {
   let searches = 0;
+  let prepares = 0;
 
   return {
     searchConsultants: tool({
@@ -396,6 +407,70 @@ export function createAgentTools() {
       inputSchema: getSupportInput,
       outputSchema: getSupportOutput,
       execute: async ({ reason }) => ({ url: SUPPORT_WHATSAPP, label: SUPPORT_LABEL, reason }),
+    }),
+
+    getAvailableTimes: tool({
+      description:
+        "Get a consultant's free times on one day (within the next 7 days), his session lengths and the payment methods. Call it before prepareBooking, when the client picked a consultant and a day. With time, it says whether that time is free and gives the nearest free times when it isn't.",
+      inputSchema: getAvailableTimesInput,
+      outputSchema: getAvailableTimesOutput,
+      execute: async (input) => agentAvailableTimes(input),
+      toModelOutput: ({ output }) => ({
+        type: "json",
+        value: {
+          note: output.note,
+          consultant: output.consultant?.name ?? null,
+          date: output.date,
+          day: output.dayLabel,
+          times: [...output.periods.late, ...output.periods.day, ...output.periods.noon, ...output.periods.night],
+          requested: output.requested,
+          alternatives: slotsForModel(output.alternatives),
+          durations: output.durations,
+          methods: output.methods.map((m) => ({ key: m, label: PAYMENT_METHOD_LABELS[m] })),
+          ...(output.note === "outside_window" ? { bookableDays: bookingDays() } : {}),
+        },
+      }),
+    }),
+
+    prepareBooking: tool({
+      description:
+        "Check the booking (consultant, day, time, length, payment method, optional coupon) against the database and show the booking summary card with the final price. The client confirms and pays from the card. Never ask for the name or phone: the card collects them. It never books or creates a payment link.",
+      inputSchema: prepareBookingInput,
+      outputSchema: prepareBookingOutput,
+      execute: async (input) => {
+        prepares += 1;
+        if (prepares > MAX_PREPARE_BOOKING_CALLS)
+          return { draft: null, reason: "call_limit" as const, message: null, alternatives: [] };
+        if (!client) return { draft: null, reason: "unavailable" as const, message: null, alternatives: [] };
+        return prepareAgentBooking(input, client);
+      },
+      toModelOutput: ({ output }) => ({
+        type: "json",
+        value: output.draft
+          ? {
+              ready: true,
+              consultant: output.draft.consultant.name,
+              when: output.draft.dateLabel,
+              duration: output.draft.duration,
+              method: PAYMENT_METHOD_LABELS[output.draft.method],
+              coupon: output.draft.prices.couponPercent !== null,
+              cardAsksFor: output.draft.contact,
+              instruction:
+                "The summary card is shown. In one short line, ask the client to check it, fill what it asks for, accept the terms and press تأكيد والدفع. The booking is confirmed only after payment.",
+            }
+          : {
+              ready: false,
+              reason: output.reason,
+              message: output.message,
+              alternatives: slotsForModel(output.alternatives),
+              ...(output.reason === "call_limit"
+                ? { instruction: "Booking attempt limit reached for this message. Ask the client one question instead." }
+                : {}),
+              ...(output.reason === "limit"
+                ? { instruction: "Daily booking limit reached; the customer service card is shown. Say in one line that customer service will help them book. Don't call getSupport." }
+                : {}),
+            },
+      }),
     }),
 
     showSafety: tool({

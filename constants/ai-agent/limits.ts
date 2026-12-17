@@ -60,3 +60,27 @@ export const RANKING_WEIGHTS = {
 // rating weighted by reviews count: a consultant's rate counts as this many reviews of the
 // average rate before his own reviews (few reviews pull toward the average)
 export const RATING_PRIOR_REVIEWS = 5;
+
+// ─── booking ──────────────────────────────────────────────────────────────────
+
+// prepareBooking runs at most this many times per request; a further call returns a note
+export const MAX_PREPARE_BOOKING_CALLS = 2;
+
+// a booking draft's life: after it the summary card's confirm is refused (the agent prepares again)
+export const AI_AGENT_DRAFT_MINUTES = 15;
+
+// drafts per client per day (the guest cookie, or the account when signed in), and per ip (a
+// cleared cookie doesn't reset it); payment links per phone per day. over a cap → the support card
+export const AI_AGENT_DRAFTS_PER_GUEST_DAY = 10;
+export const AI_AGENT_DRAFTS_PER_IP_DAY = 30;
+export const AI_AGENT_LINKS_PER_PHONE_DAY = 3;
+
+// confirm requests per ip (the confirm endpoint's burst limit)
+export const AI_AGENT_CONFIRM_BURST: RateLimitConfig = { limit: 10, window: "1 m" };
+
+// free slots offered when the asked one is taken (same consultant, nearest first)
+export const MAX_SLOT_ALTERNATIVES = 3;
+
+// the guest's own cookie (a random id; drafts are bound to its hash), set by the chat endpoint
+export const GUEST_COOKIE = "shwerni_ai_agent_guest";
+export const GUEST_COOKIE_DAYS = 30;

@@ -1,13 +1,14 @@
 import "server-only";
 
 // shwerni ai agent: the conversation the client sends, made safe before the model reads it.
-// step 1 keeps the history in the browser, so nothing in it is trusted:
+// the history lives in the browser, so nothing in it is trusted:
 // - the last MAX_HISTORY_MESSAGES only, starting at a client message
 // - client messages keep their text only; the new one must be text within MAX_MESSAGE_CHARS
 // - assistant messages keep text, step boundaries and completed parts of our own tools whose input
 //   and output pass the tool's schemas (unknown keys dropped); any other tool part is dropped
 // - every other part (files, reasoning, data, sources, dynamic tools) is dropped
-// from step 2 the server loads the history itself (docs/progress.md)
+// saving conversations on the server is its own later step (docs/progress.md). until then a forged
+// booking part can only mislead the model's text: the confirm trusts the server's draft only
 
 // packages
 import { z } from "zod";

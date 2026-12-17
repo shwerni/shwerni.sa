@@ -14,6 +14,7 @@ import {
   MAX_ARTICLE_CARDS,
   MAX_CONSULTANT_CARDS,
   MAX_OFFER_COUPONS,
+  MAX_SLOT_ALTERNATIVES,
 } from "@/constants/ai-agent/limits";
 
 // every tool's name
@@ -25,6 +26,8 @@ export const AGENT_TOOL_NAMES = [
   "getServices",
   "getSupport",
   "showSafety",
+  "getAvailableTimes",
+  "prepareBooking",
 ] as const;
 
 export type AgentToolName = (typeof AGENT_TOOL_NAMES)[number];
@@ -102,6 +105,39 @@ export const getSupportInput = z.object({
 });
 
 export const showSafetyInput = z.object({});
+
+// ─── booking inputs ───────────────────────────────────────────────────────────
+
+// the methods the agent can offer (the website's Pay: card through moyasar, or tabby)
+export const AGENT_PAYMENT_METHODS = ["visaMoyasar", "tabby"] as const;
+export type AgentPaymentMethod = (typeof AGENT_PAYMENT_METHODS)[number];
+
+const dateString = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const timeString = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
+const cidNumber = z.number().int().positive();
+
+export const getAvailableTimesInput = z.object({
+  cid: cidNumber.describe("the consultant's cid from a searchConsultants or getConsultant result"),
+  date: dateString.describe("the day, yyyy-MM-dd (Riyadh), within the next 7 days"),
+  time: timeString
+    .optional()
+    .describe("HH:mm (24h), only when the client asked for a specific time on that day"),
+});
+
+export const prepareBookingInput = z.object({
+  cid: cidNumber,
+  date: dateString.describe("yyyy-MM-dd, copied from a getAvailableTimes result"),
+  time: timeString.describe("HH:mm, copied from a getAvailableTimes result"),
+  duration: z.number().int().positive().max(240).describe("minutes, one of the durations getAvailableTimes returned"),
+  paymentMethod: z.enum(AGENT_PAYMENT_METHODS).describe("one of the methods getAvailableTimes returned"),
+  coupon: z
+    .string()
+    .trim()
+    .min(1)
+    .max(32)
+    .optional()
+    .describe("only when the client gave a coupon code"),
+});
 
 // ─── outputs ──────────────────────────────────────────────────────────────────
 
@@ -218,6 +254,108 @@ export const showSafetyOutput = z.object({
     .max(5),
 });
 
+// ─── booking outputs ──────────────────────────────────────────────────────────
+
+const timeOption = z.object({ time: timeString, label: z.string().max(40) });
+
+export const getAvailableTimesOutput = z.object({
+  consultant: z.object({ cid: cidNumber, name: z.string().max(120) }).nullable(),
+  date: dateString,
+  dayLabel: z.string().max(60),
+  // the free times of the day by day part (the website's date step groups)
+  periods: z.object({
+    late: z.array(timeOption).max(48),
+    day: z.array(timeOption).max(48),
+    noon: z.array(timeOption).max(48),
+    night: z.array(timeOption).max(48),
+  }),
+  // the time the client asked for, and whether it's free
+  requested: z.object({ time: timeString, free: z.boolean() }).nullable(),
+  // the nearest free slots with the same consultant, when the asked time or day has none
+  alternatives: z.array(slot).max(MAX_SLOT_ALTERNATIVES),
+  durations: z.array(z.number().int().positive()).max(6),
+  methods: z.array(z.enum(AGENT_PAYMENT_METHODS)).max(AGENT_PAYMENT_METHODS.length),
+  // not_found: not a bookable consultant; outside_window: the day isn't in the next 7 days;
+  // no_times: nothing free that day
+  note: z.enum(["not_found", "outside_window", "no_times"]).nullable(),
+});
+
+// the booking summary card's data: the server's price (tax included), never the model's
+export const agentBookingDraft = z.object({
+  draftId: z.string().min(1).max(40),
+  consultant: z.object({ cid: cidNumber, name: z.string().max(120) }),
+  date: dateString,
+  time: timeString,
+  dateLabel: z.string().max(60),
+  duration: z.number().int().positive(),
+  method: z.enum(AGENT_PAYMENT_METHODS),
+  prices: z.object({
+    // sar with tax: before the coupon, the coupon's part, and what is charged
+    price: z.number().min(0),
+    discount: z.number().min(0),
+    total: z.number().min(0),
+    couponPercent: z.number().min(0).max(100).nullable(),
+    campaign: z.string().max(120).nullable(),
+  }),
+  // what the card asks for: nothing (signed in), the name only (the account's name doesn't fit
+  // the booking's), or name and phone (a guest)
+  contact: z.enum(["none", "name", "both"]),
+  expiresInMinutes: z.number().int().positive(),
+});
+
+export const PREPARE_BOOKING_REASONS = [
+  "call_limit",
+  "not_found",
+  "outside_window",
+  "slot_taken",
+  "duration",
+  "method",
+  "coupon",
+  "blocked",
+  "limit",
+  "unavailable",
+] as const;
+
+export const prepareBookingOutput = z.object({
+  draft: agentBookingDraft.nullable(),
+  reason: z.enum(PREPARE_BOOKING_REASONS).nullable(),
+  message: z.string().max(200).nullable(),
+  alternatives: z.array(slot).max(MAX_SLOT_ALTERNATIVES),
+});
+
+// ─── the confirm endpoint ─────────────────────────────────────────────────────
+
+// the summary card's confirm: the draft and, for a guest, the name and phone (never a price)
+export const confirmBookingInput = z.object({
+  draftId: z.string().min(1).max(40).regex(/^[a-z0-9]+$/i),
+  name: z.string().max(60).optional(),
+  phone: z.string().max(30).optional(),
+  acceptTerms: z.boolean(),
+});
+
+export const CONFIRM_REASONS = [
+  "invalid_input",
+  "name",
+  "phone",
+  "terms",
+  "expired",
+  "slot_taken",
+  "price_changed",
+  "unavailable",
+  "coupon",
+  "blocked",
+  "method",
+  "gateway",
+  "limit",
+  "rate_limited",
+  "server_error",
+] as const;
+export type ConfirmReason = (typeof CONFIRM_REASONS)[number];
+
+export type ConfirmBookingResult =
+  | { ok: true; url: string; method: AgentPaymentMethod; total: number; holdMinutes: number }
+  | { ok: false; reason: ConfirmReason; message: string; alternatives: z.infer<typeof slot>[] };
+
 // each tool's schemas, by name (the history sanitizer checks old tool parts with them)
 export const AGENT_TOOL_SCHEMAS = {
   searchConsultants: { input: searchConsultantsInput, output: searchConsultantsOutput },
@@ -227,4 +365,6 @@ export const AGENT_TOOL_SCHEMAS = {
   getServices: { input: getServicesInput, output: getServicesOutput },
   getSupport: { input: getSupportInput, output: getSupportOutput },
   showSafety: { input: showSafetyInput, output: showSafetyOutput },
+  getAvailableTimes: { input: getAvailableTimesInput, output: getAvailableTimesOutput },
+  prepareBooking: { input: prepareBookingInput, output: prepareBookingOutput },
 } satisfies Record<AgentToolName, { input: z.ZodTypeAny; output: z.ZodTypeAny }>;

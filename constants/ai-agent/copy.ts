@@ -2,6 +2,7 @@
 
 // customer service on whatsapp (the same number as the current AiBot)
 export const SUPPORT_WHATSAPP = "https://wa.me/966554117879";
+export const SUPPORT_LABEL = "خدمة العملاء على واتساب";
 
 // the empty state
 export const AGENT_TITLE = "مساعد شاورني";
@@ -25,6 +26,8 @@ export const TOOL_STATUS: Record<string, string> = {
   getServices: "أجهّز لك الخدمة المناسبة…",
   getSupport: "أجهّز لك رابط خدمة العملاء…",
   showSafety: "لحظة…",
+  getAvailableTimes: "أشيّك على المواعيد المتاحة…",
+  prepareBooking: "أجهّز لك ملخص الحجز…",
 };
 
 // the message a card's book button sends
@@ -41,3 +44,67 @@ export const AGENT_ERRORS = {
 } as const;
 
 export const RETRY_LABEL = "إعادة المحاولة";
+
+// ─── booking ──────────────────────────────────────────────────────────────────
+
+// the payment choices, by method (the site's own labels: constants/admin.ts paymentMethods)
+export const PAYMENT_METHOD_LABELS = {
+  visaMoyasar: "دفعة وحدة (فيزا، مدى، ماستركارد، Apple Pay)",
+  tabby: "تابي: قسّمها على 4 بدون فوائد",
+} as const;
+
+// the day parts of the time slots card (the website's date step)
+export const PERIOD_LABELS = {
+  late: "منتصف الليل",
+  day: "الصباح",
+  noon: "الظهيرة",
+  night: "المساء",
+} as const;
+
+// the message a time chip sends
+export const slotMessage = (label: string) => `أبغى موعد ${label}`;
+
+// the booking summary card
+export const BOOKING_SUMMARY = {
+  title: "ملخص الحجز",
+  consultant: "المستشار",
+  date: "الموعد",
+  duration: "المدة",
+  method: "طريقة الدفع",
+  price: "سعر الجلسة",
+  coupon: "خصم الكوبون",
+  total: "الإجمالي شامل الضريبة",
+  name: "الاسم",
+  phone: "رقم الجوال",
+  phoneHint: "يجب أن يكون مربوط بالواتس اب",
+  terms: "أوافق على",
+  termsLink: "الشروط والأحكام",
+  confirm: "تأكيد والدفع",
+  confirming: "لحظة…",
+  expiry: (minutes: number) => `الملخص صالح ${minutes} دقيقة`,
+  update: "حدّث الحجز",
+  updateMessage: "أبغى أحدّث الحجز",
+} as const;
+
+// the payment link card
+export const PAYMENT_LINK = {
+  title: "رابط الدفع جاهز",
+  pay: "ادفع الآن",
+  afterPayment: "الحجز يتأكد بعد الدفع فقط",
+  hold: (minutes: number) => `الموعد محجوز لك ${minutes} دقيقة`,
+} as const;
+
+// the confirm endpoint's failures (the card shows them; gateway refusals show their own message)
+export const CONFIRM_ERRORS = {
+  invalid_input: "تأكد من الاسم ورقم الجوال.",
+  name: "الاسم لازم يكون من 3 إلى 15 حرف.",
+  phone: "رقم الجوال غير صحيح.",
+  terms: "لازم توافق على الشروط والأحكام.",
+  expired: "انتهت صلاحية الملخص، اطلب من المساعد يجهّزه من جديد.",
+  slot_taken: "الموعد ما عاد متاح، هذي أقرب مواعيد متاحة مع نفس المستشار.",
+  price_changed: "تغيّر سعر الجلسة، اطلب من المساعد يحدّث الحجز.",
+  unavailable: "المستشار غير متاح حالياً.",
+  limit: "وصلت للحد اليومي لروابط الدفع، تواصل مع خدمة العملاء ونساعدك.",
+  rate_limited: "طلبات كثير بوقت قصير، انتظر دقيقة وجرّب مرة ثانية.",
+  server_error: "صار خطأ بسيط من عندنا، جرّب مرة ثانية.",
+} as const;

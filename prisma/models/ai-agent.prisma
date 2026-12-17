@@ -1,0 +1,38 @@
+// the shwerni ai agent's booking drafts: prepareBooking saves one (the price and slot checked on
+// the server), the summary card's confirm uses it once to create the order and its payment link.
+// no relations, so no existing table changes. the main site owns this model; the admin
+// dashboard keeps a copy so its db push never drops the table
+
+enum AiAgentDraftState {
+  OPEN // saved by prepareBooking, waiting for the client's confirm
+  CONFIRMING // claimed by a confirm (compare-and-set from OPEN), the order is being created
+  LINKED // the order and its payment link exist
+  FAILED // the confirm stopped (slot taken, price changed, gateway refused …)
+}
+
+model AiAgentBookingDraft {
+  id         String            @id @default(cuid()) // the draftId the card sends back
+  userId     String? // the signed-in client (session), null for a guest
+  guestKey   String? // sha256 of the agent's guest cookie, for a guest
+  cid        Int
+  date       String // yyyy-MM-dd (riyadh)
+  time       String // HH:mm
+  duration   Int // minutes
+  method     PaymentMethod
+  name       String? // set at confirm: the card's fields for a guest, the session for a signed-in client
+  phone      String? // set at confirm, as name
+  couponCode String?
+  base       Float // pre-tax, before the coupon
+  cost       Float // pre-tax, after the coupon
+  total      Float // with tax: what is charged
+  state      AiAgentDraftState @default(OPEN)
+  failure    String? // the reason code when FAILED
+  paymentUrl String? // set when LINKED: a second confirm of the same draft gets the same link
+  expiresAt  DateTime
+  linkedAt   DateTime?
+  createdAt  DateTime          @default(now())
+
+  @@index([guestKey, createdAt])
+  @@index([userId, createdAt])
+  @@map("ai_agent_booking_drafts")
+}

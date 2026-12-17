@@ -7,11 +7,14 @@ import type { z } from "zod";
 import type { AgentTools } from "@/lib/ai-agent/tools";
 import type {
   agentArticle,
+  agentBookingDraft,
   agentConsultant,
   agentCoupon,
   agentService,
   getActiveOffersOutput,
+  getAvailableTimesOutput,
   getSupportOutput,
+  prepareBookingOutput,
   showSafetyOutput,
 } from "@/lib/ai-agent/schemas";
 
@@ -28,3 +31,7 @@ export type AgentOffers = z.infer<typeof getActiveOffersOutput>;
 export type AgentService = z.infer<typeof agentService>;
 export type AgentSupport = z.infer<typeof getSupportOutput>;
 export type AgentSafety = z.infer<typeof showSafetyOutput>;
+export type AgentTimes = z.infer<typeof getAvailableTimesOutput>;
+export type AgentBookingDraft = z.infer<typeof agentBookingDraft>;
+export type AgentPrepareBooking = z.infer<typeof prepareBookingOutput>;
+export type AgentSlot = AgentTimes["alternatives"][number];

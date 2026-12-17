@@ -1,0 +1,276 @@
+import "server-only";
+
+// shwerni ai agent: the summary card's "تأكيد والدفع". the card sends the draft id (and a guest's
+// name and phone); everything else comes from the draft and the database. the draft must be this
+// client's, open and unexpired, and is claimed once; the slot and the price are checked again;
+// then the website's Pay handler runs unchanged with the booking built here, and its redirect to
+// the gateway becomes the payment link card. the model is never part of this
+
+// packages
+import { isRedirectError } from "next/dist/client/components/redirect-error";
+import { getURLFromRedirectError } from "next/dist/client/components/redirect";
+
+// schemas
+import { schemas } from "@/schemas/schemas";
+import type { ReservationFormType } from "@/schemas";
+
+// prisma data
+import { isBookableSlot } from "@/data/booking/slots";
+import { getAgentBookableConsultant } from "@/data/ai-agent/consultants";
+import {
+  claimAgentDraft,
+  failAgentDraft,
+  getAgentDraft,
+  linkAgentDraft,
+  ownUnpaidOrders,
+  type AgentDraft,
+} from "@/data/ai-agent/drafts";
+
+// handlers
+import { Pay as PayHandler } from "@/handlers/admin/order/payment";
+import { quoteBooking } from "@/handlers/admin/order/booking-quote";
+
+// prisma types
+import { AiAgentDraftState, OrderType, SessionType } from "@/lib/generated/prisma/enums";
+
+// constants
+import { UNPAID_HOLD_MINUTES } from "@/constants/booking";
+import { CONFIRM_ERRORS } from "@/constants/ai-agent/copy";
+import { AI_AGENT_LINKS_PER_PHONE_DAY } from "@/constants/ai-agent/limits";
+
+// utils
+import { phoneNumber } from "@/utils";
+import { TAX_PERCENT } from "@/utils/tax";
+
+// lib
+import { rateLimit } from "@/lib/rate-limit";
+import { nearestSlots } from "@/lib/ai-agent/booking";
+import {
+  AGENT_PAYMENT_METHODS,
+  confirmBookingInput,
+  type AgentPaymentMethod,
+  type ConfirmBookingResult,
+  type ConfirmReason,
+} from "@/lib/ai-agent/schemas";
+
+// types
+import type { AgentClient } from "@/lib/ai-agent/client";
+
+type Slot = { date: string; time: string; label: string };
+
+// the gateways' hosts: a payment link anywhere else is never handed to the client
+const GATEWAY_HOSTS = ["moyasar.com", "tabby.ai"] as const;
+
+/**
+ * is this a gateway's https page (moyasar's hosted invoice, tabby's checkout)?
+ * @param url the url Pay redirected to
+ */
+export function isGatewayUrl(url: string): boolean {
+  try {
+    const { protocol, hostname } = new URL(url);
+    return protocol === "https:" && GATEWAY_HOSTS.some((h) => hostname === h || hostname.endsWith(`.${h}`));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * run the website's Pay handler and catch where it goes: Pay ends with next's redirect() to the
+ * gateway (a thrown NEXT_REDIRECT), so the url is read from that error; a returned result is a
+ * failure (its step and message). any other error is thrown on
+ * @param form the booking, built on the server
+ */
+export async function payForLink(
+  form: ReservationFormType,
+): Promise<{ url: string } | { failure: { step?: string; message?: string } }> {
+  try {
+    const result = (await PayHandler(form)) as { step?: string; message?: string } | undefined;
+    return { failure: result ?? {} };
+  } catch (error) {
+    if (isRedirectError(error)) return { url: getURLFromRedirectError(error) };
+    throw error;
+  }
+}
+
+const refuse = (reason: ConfirmReason, message?: string, alternatives: Slot[] = []): ConfirmBookingResult => ({
+  ok: false,
+  reason,
+  message: message ?? CONFIRM_ERRORS[reason as keyof typeof CONFIRM_ERRORS] ?? CONFIRM_ERRORS.server_error,
+  alternatives,
+});
+
+// Pay's (and quoteBooking's) failure steps as the card's reasons
+function payReason(step: string | undefined): ConfirmReason {
+  switch (step) {
+    case "conflict":
+      return "slot_taken";
+    case "coupon":
+      return "coupon";
+    case "blocked":
+      return "blocked";
+    case "duration":
+    case "owner_missing":
+    case "pricing":
+      return "unavailable";
+    case "moyasar":
+    case "tabby":
+      return "gateway";
+    default:
+      return "server_error";
+  }
+}
+
+// a message of Pay's that the client may read (the gateway's and the coupon's own wording)
+const PAY_MESSAGE_REASONS: ConfirmReason[] = ["gateway", "coupon", "blocked"];
+
+// is this the draft's owner: the account it was made for, or the guest cookie it was made with
+const ownsDraft = (draft: AgentDraft, client: AgentClient) =>
+  draft.userId ? draft.userId === client.userId : !!client.guestKey && draft.guestKey === client.guestKey;
+
+/**
+ * the contact for the booking: a signed-in client's session values (the card's name only when the
+ * account's name doesn't fit the booking), a guest's card fields, checked with the website's schemas
+ */
+function bookingContact(
+  input: { name?: string; phone?: string },
+  client: AgentClient,
+): { name: string; phone: string } | { error: ConfirmReason } {
+  const nameField = client.userId && client.name ? client.name : input.name;
+  const name = schemas.name.safeParse(nameField ?? "");
+  if (!name.success) return { error: "name" };
+
+  const rawPhone = client.userId ? client.phone : input.phone ? phoneNumber(input.phone) : null;
+  const phone = schemas.phone.safeParse(rawPhone ?? "");
+  if (!phone.success || !/^\d+$/.test(phone.data)) return { error: "phone" };
+
+  return { name: name.data, phone: phone.data };
+}
+
+/**
+ * confirm a draft and get its payment link
+ * @param body the request's json body
+ * @param client the request's client (lib/ai-agent/client.ts)
+ */
+export async function confirmAgentBooking(body: unknown, client: AgentClient): Promise<ConfirmBookingResult> {
+  const parsed = confirmBookingInput.safeParse(body);
+  if (!parsed.success) return refuse("invalid_input");
+  const input = parsed.data;
+  if (input.acceptTerms !== true) return refuse("terms");
+
+  // 1. this client's draft
+  const draft = await getAgentDraft(input.draftId);
+  if (!draft || !ownsDraft(draft, client)) return refuse("expired");
+  const method = draft.method as AgentPaymentMethod;
+  if (!(AGENT_PAYMENT_METHODS as readonly string[]).includes(method)) return refuse("method");
+
+  // a second confirm of a linked draft (a double click, a reload) gets the same link while the
+  // order still holds the slot
+  if (draft.state === AiAgentDraftState.LINKED) {
+    const fresh = draft.linkedAt && Date.now() - draft.linkedAt.getTime() < UNPAID_HOLD_MINUTES * 60_000;
+    return fresh && draft.paymentUrl
+      ? { ok: true, url: draft.paymentUrl, method, total: draft.total, holdMinutes: UNPAID_HOLD_MINUTES }
+      : refuse("expired");
+  }
+  if (draft.state !== AiAgentDraftState.OPEN || draft.expiresAt.getTime() <= Date.now()) return refuse("expired");
+
+  // 2. the contact, then the claim (one confirm per draft)
+  const contact = bookingContact(input, client);
+  if ("error" in contact) return refuse(contact.error);
+  if (!(await claimAgentDraft(draft.id, contact))) return refuse("expired");
+
+  // from here every failure ends the draft (the agent prepares a new one)
+  const fail = async (reason: ConfirmReason, message?: string, alternatives: Slot[] = []) => {
+    await failAgentDraft(draft.id, reason);
+    return refuse(reason, message, alternatives);
+  };
+
+  try {
+    // 3. payment links per phone per day
+    const allowed = await rateLimit(`ai-agent:link:${contact.phone}`, {
+      limit: AI_AGENT_LINKS_PER_PHONE_DAY,
+      window: "1 d",
+    });
+    if (!allowed) return fail("limit");
+
+    // 4. the consultant and the slot, again (the client's own unpaid orders don't hold it)
+    const consultant = await getAgentBookableConsultant(draft.cid);
+    if (!consultant) return fail("unavailable");
+    const own = await ownUnpaidOrders(draft.cid, client.userId, contact.phone);
+    if (!(await isBookableSlot(draft.cid, draft.date, draft.time, own))) {
+      return fail("slot_taken", undefined, await nearestSlots(draft.cid, draft));
+    }
+
+    // 5. the price, again: the same quote Pay runs; any change stops here
+    const quote = await quoteBooking(
+      {
+        order: "consultant",
+        phone: contact.phone,
+        user: client.userId ?? "temp",
+        cid: draft.cid,
+        duration: draft.duration,
+        couponCode: draft.couponCode,
+      },
+      { strictCoupon: true },
+    );
+    if (!quote.state) {
+      const reason = payReason(quote.step);
+      return fail(reason, PAY_MESSAGE_REASONS.includes(reason) ? quote.message : undefined);
+    }
+    if (quote.total !== draft.total) return fail("price_changed");
+    if (!quote.finance.payments.includes(method)) return fail("method");
+
+    // 6. the booking, built on the server, then the website's Pay handler unchanged. the action's
+    //    own first steps ran in the endpoint: the bot check, and the session (client.userId)
+    const form: ReservationFormType = {
+      order: "consultant",
+      user: client.userId ?? "temp",
+      cid: draft.cid,
+      consultant: consultant.name,
+      collaboration: null,
+      unavailable: [],
+      cost: { [String(draft.duration)]: quote.base },
+      scale: null,
+      times: {},
+      finance: {
+        tax: TAX_PERCENT,
+        commission: quote.finance.commission,
+        payments: quote.finance.payments,
+        couponEnabled: quote.finance.couponEnabled,
+      },
+      type: OrderType.SCHEDULED,
+      sessionType: SessionType.ONCE,
+      sessions: 1,
+      package: null,
+      date: new Date(`${draft.date}T00:00:00Z`),
+      time: draft.time,
+      duration: String(draft.duration),
+      name: contact.name,
+      phone: contact.phone,
+      notes: "",
+      hasBeneficiary: false,
+      method,
+      hasCoupon: !!draft.couponCode,
+      couponCode: draft.couponCode ?? undefined,
+      couponPercent: quote.coupon?.percent,
+      acceptTerms: true,
+    };
+
+    const paid = await payForLink(form);
+    if ("failure" in paid) {
+      const reason = payReason(paid.failure.step);
+      const alternatives = reason === "slot_taken" ? await nearestSlots(draft.cid, draft) : [];
+      return fail(reason, PAY_MESSAGE_REASONS.includes(reason) ? paid.failure.message : undefined, alternatives);
+    }
+    if (!isGatewayUrl(paid.url)) {
+      console.error(`[ai-agent] confirm: pay redirected outside the gateways (draft ${draft.id})`);
+      return fail("server_error");
+    }
+
+    // 7. the link
+    await linkAgentDraft(draft.id, paid.url);
+    return { ok: true, url: paid.url, method, total: quote.total, holdMinutes: UNPAID_HOLD_MINUTES };
+  } catch (error) {
+    console.error("[ai-agent] confirm", error);
+    return fail("server_error");
+  }
+}
