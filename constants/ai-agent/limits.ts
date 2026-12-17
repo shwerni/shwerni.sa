@@ -1,0 +1,62 @@
+// shwerni ai agent: the model and every limit of one request. client-safe (the composer and the
+// transport read the length and history caps); the server enforces the same values again
+
+// types
+import type { RateLimitConfig } from "@/lib/rate-limit";
+
+// the openai model behind the agent (the same model as the current AiBot)
+export const AI_AGENT_MODEL = "gpt-4.1-mini";
+
+// sampling and output size of every step
+export const AI_AGENT_TEMPERATURE = 0.3;
+export const MAX_OUTPUT_TOKENS = 600;
+
+// model steps per request (each tool round is one step). the last allowed step runs with tools
+// off, so the request always ends with text
+export const MAX_TOOL_STEPS = 5;
+
+// searchConsultants runs at most this many times per request; a further call returns a note
+export const MAX_SEARCH_CONSULTANTS_CALLS = 2;
+
+// one client message, in characters (the composer stops here; the server refuses longer)
+export const MAX_MESSAGE_CHARS = 1000;
+
+// messages of the conversation sent with each request (the client trims, the server trims again)
+export const MAX_HISTORY_MESSAGES = 12;
+
+// requests per ip (the chat endpoint's burst limit, lib/rate-limit.ts)
+export const AI_AGENT_BURST: RateLimitConfig = { limit: 20, window: "1 m" };
+
+// the preview gate: the cookie set by /shwerni-ai-agent/unlock and its lifetime
+export const PREVIEW_COOKIE = "shwerni_ai_agent_preview";
+export const PREVIEW_COOKIE_DAYS = 30;
+// a shorter AI_AGENT_PREVIEW_KEY counts as unset (the page stays hidden)
+export const PREVIEW_KEY_MIN_LENGTH = 16;
+
+// cards per reply
+export const MAX_CONSULTANT_CARDS = 5;
+export const MAX_ARTICLE_CARDS = 4;
+export const MAX_OFFER_COUPONS = 5;
+
+// searchArticles: keywords taken from the client's query
+export const MAX_ARTICLE_KEYWORDS = 3;
+
+// searchConsultants: consultants read before ranking, and how many of the best get priced (more
+// when the client gave a budget, so a cheaper consultant further down still makes it). pricing
+// runs PRICING_BATCH consultants at a time
+export const CANDIDATE_POOL = 80;
+export const PRICED_POOL = 10;
+export const BUDGET_PRICED_POOL = 24;
+export const PRICING_BATCH = 8;
+
+// searchConsultants ranking weights (sum 1)
+export const RANKING_WEIGHTS = {
+  specialty: 0.4,
+  availability: 0.25,
+  rating: 0.2,
+  price: 0.15,
+} as const;
+
+// rating weighted by reviews count: a consultant's rate counts as this many reviews of the
+// average rate before his own reviews (few reviews pull toward the average)
+export const RATING_PRIOR_REVIEWS = 5;

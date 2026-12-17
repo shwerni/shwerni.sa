@@ -1,0 +1,161 @@
+import "server-only";
+
+// shwerni ai agent: the consultant reads behind searchConsultants. listable platform consultants
+// only, with the same clause as the website's lists (getConsultants): status on, PUBLISHED,
+// APPROVED and no center. raw sql isn't filtered by the safe client, so the clause is written here
+
+// prisma db
+import prisma from "@/lib/database/db";
+import { Prisma } from "@/lib/generated/prisma/client";
+
+// prisma types
+import {
+  ApprovalState,
+  Categories,
+  ConsultantState,
+  Gender,
+  ReviewState,
+  Weekday,
+} from "@/lib/generated/prisma/enums";
+
+// prisma data
+import { getNextSlots, type NextSlot } from "@/data/mobile/next-slots";
+
+// booking
+import { freeSlotWhere } from "@/lib/booking/free-slot-where";
+import { BOOKING_LEAD_MINUTES, BOOKING_WINDOW_DAYS } from "@/constants/booking";
+
+// lib
+import { ARABIC_FOLD_FROM, ARABIC_FOLD_TO, foldArabic } from "@/lib/ai-agent/arabic";
+
+// a candidate's public fields: never phone, commission, notes or bank details
+export type AgentCandidateRow = {
+  cid: number;
+  name: string;
+  title: string;
+  image: string | null;
+  gender: Gender;
+  category: Categories;
+  rate: number | null;
+  years: number;
+  reviews: number;
+  specialties: string[];
+};
+
+export type CandidateFilters = {
+  category?: Categories;
+  gender?: Gender;
+  // part of the consultant's name (folded arabic)
+  name?: string;
+  limit: number;
+};
+
+/**
+ * listable platform consultants for ranking, with their specialties and published reviews count
+ * @param filters category, gender, part of the name, and how many to read
+ */
+export async function getAgentCandidates(filters: CandidateFilters): Promise<AgentCandidateRow[]> {
+  const name = filters.name ? foldArabic(filters.name) : "";
+
+  const categoryWhere = filters.category
+    ? Prisma.sql`AND c."category" = ${filters.category}::"Categories"`
+    : Prisma.empty;
+  const genderWhere = filters.gender
+    ? Prisma.sql`AND c."gender" = ${filters.gender}::"Gender"`
+    : Prisma.empty;
+  const nameWhere = name
+    ? Prisma.sql`AND translate(lower(c."name"), ${ARABIC_FOLD_FROM}, ${ARABIC_FOLD_TO}) LIKE ${`%${name}%`}`
+    : Prisma.empty;
+
+  return prisma.$queryRaw<AgentCandidateRow[]>`
+    SELECT
+      c.cid,
+      c.name,
+      c.title,
+      c.image,
+      c.gender,
+      c.category,
+      c.rate,
+      GREATEST(DATE_PART('year', AGE(NOW(), c.seniority))::int, 1) AS years,
+      (
+        SELECT COUNT(*)::int
+        FROM "reviews" r
+        WHERE r."consultantId" = c.cid
+          AND r.status = ${ReviewState.PUBLISHED}::"ReviewState"
+      ) AS reviews,
+      COALESCE(
+        (
+          SELECT ARRAY_AGG(s.name)
+          FROM "consultant_specialties" cs
+          JOIN "specialties" s ON s.id = cs."specialtyId"
+          WHERE cs."consultantId" = c.cid
+        ),
+        ARRAY[]::text[]
+      ) AS specialties
+    FROM "consultants" c
+    WHERE c.status = true
+      AND c."statusA" = ${ConsultantState.PUBLISHED}::"ConsultantState"
+      AND c.approved = ${ApprovalState.APPROVED}::"ApprovalState"
+      AND c."centerId" IS NULL
+      ${categoryWhere}
+      ${genderWhere}
+      ${nameWhere}
+    ORDER BY c."sort_key" ASC
+    LIMIT ${filters.limit}
+  `;
+}
+
+// the days and hours a client asked for: weekdays, and a start time from (inclusive) to
+// (exclusive), "HH:mm"
+export type SlotWindow = {
+  weekdays?: Weekday[];
+  from?: string | null;
+  to?: string | null;
+};
+
+/**
+ * each consultant's earliest free slot inside the window, over the booking window (riyadh now +
+ * BOOKING_LEAD_MINUTES, BOOKING_WINDOW_DAYS days), by the same free-slot rule as every slot list
+ * (freeSlotWhere). no window: the app's next-slots query as is
+ * @param cids consultants already filtered as listable
+ * @param window the client's days and hours
+ */
+export async function getAgentNextSlots(cids: number[], window: SlotWindow): Promise<NextSlot[]> {
+  if (cids.length === 0) return [];
+  const hasDays = !!window.weekdays && window.weekdays.length > 0;
+  if (!hasDays && !window.from && !window.to) return getNextSlots(cids);
+
+  const dayWhere = hasDays
+    ? Prisma.sql`AND ct."day" IN (${Prisma.join(window.weekdays!.map((d) => Prisma.sql`${d}::"Weekday"`))})`
+    : Prisma.empty;
+  const fromWhere = window.from ? Prisma.sql`AND ct."time"::time >= ${window.from}::time` : Prisma.empty;
+  const toWhere = window.to ? Prisma.sql`AND ct."time"::time < ${window.to}::time` : Prisma.empty;
+
+  return prisma.$queryRaw<NextSlot[]>`
+    WITH lead AS (
+      SELECT (now() AT TIME ZONE 'Asia/Riyadh') + make_interval(mins => ${BOOKING_LEAD_MINUTES}) AS t
+    ),
+    days AS (
+      SELECT (l.t::date + g) AS d, l.t
+      FROM lead l, generate_series(0, ${BOOKING_WINDOW_DAYS - 1}) g
+    )
+    SELECT c.cid, s.date, s.time
+    FROM unnest(${cids}::int[]) AS c(cid)
+    LEFT JOIN LATERAL (
+      SELECT to_char(dd.d, 'YYYY-MM-DD') AS date, ct."time" AS time
+      FROM days dd
+      JOIN "consultant_timings" ct
+        ON ct."consultantId" = c.cid
+        AND ct."day" = to_char(dd.d, 'FMDAY')::"Weekday"
+      WHERE true
+        ${dayWhere}
+        ${fromWhere}
+        ${toWhere}${freeSlotWhere({
+          date: Prisma.sql`to_char(dd.d, 'YYYY-MM-DD')`,
+          after: Prisma.sql`(CASE WHEN dd.d = dd.t::date THEN to_char(dd.t, 'HH24:MI') END)`,
+        })}
+      ORDER BY dd.d, ct."time"::time
+      LIMIT 1
+    ) s ON true
+  `;
+}

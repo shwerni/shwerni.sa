@@ -1,0 +1,130 @@
+import "server-only";
+
+// shwerni ai agent: the conversation the client sends, made safe before the model reads it.
+// step 1 keeps the history in the browser, so nothing in it is trusted:
+// - the last MAX_HISTORY_MESSAGES only, starting at a client message
+// - client messages keep their text only; the new one must be text within MAX_MESSAGE_CHARS
+// - assistant messages keep text, step boundaries and completed parts of our own tools whose input
+//   and output pass the tool's schemas (unknown keys dropped); any other tool part is dropped
+// - every other part (files, reasoning, data, sources, dynamic tools) is dropped
+// from step 2 the server loads the history itself (docs/progress.md)
+
+// packages
+import { z } from "zod";
+import { safeValidateUIMessages } from "ai";
+
+// constants
+import { MAX_HISTORY_MESSAGES, MAX_MESSAGE_CHARS } from "@/constants/ai-agent/limits";
+
+// lib
+import { AGENT_TOOL_NAMES, AGENT_TOOL_SCHEMAS, type AgentToolName } from "@/lib/ai-agent/schemas";
+
+// types
+import type { AgentTools } from "@/lib/ai-agent/tools";
+import type { AgentUIMessage } from "@/types/ai-agent";
+
+export type SanitizeResult =
+  | { ok: true; messages: AgentUIMessage[] }
+  | { ok: false; error: "invalid_input" };
+
+const INVALID = { ok: false, error: "invalid_input" } as const;
+
+// the request body: the transport sends { id, messages } (prepareSendMessagesRequest)
+const bodySchema = z.object({
+  messages: z.array(z.unknown()).min(1).max(MAX_HISTORY_MESSAGES * 4),
+});
+
+const messageSchema = z.object({
+  id: z.string().min(1).max(100),
+  role: z.enum(["user", "assistant"]),
+  parts: z.array(z.unknown()).max(60),
+});
+
+const textPart = z.object({ type: z.literal("text"), text: z.string() });
+
+const toolPart = z.object({
+  type: z.string().startsWith("tool-"),
+  toolCallId: z.string().min(1).max(100),
+  state: z.literal("output-available"),
+  input: z.unknown(),
+  output: z.unknown(),
+});
+
+const isAgentTool = (name: string): name is AgentToolName =>
+  (AGENT_TOOL_NAMES as readonly string[]).includes(name);
+
+// one part of a message, rebuilt from known fields only; null drops it
+function cleanPart(raw: unknown, role: "user" | "assistant"): AgentUIMessage["parts"][number] | null {
+  const text = textPart.safeParse(raw);
+  if (text.success) {
+    const value = text.data.text.slice(0, MAX_MESSAGE_CHARS);
+    return value.trim() ? { type: "text", text: value } : null;
+  }
+  if (role === "user") return null;
+
+  if (typeof raw === "object" && raw !== null && (raw as { type?: unknown }).type === "step-start")
+    return { type: "step-start" };
+
+  const tool = toolPart.safeParse(raw);
+  if (!tool.success) return null;
+  const name = tool.data.type.slice("tool-".length);
+  if (!isAgentTool(name)) return null;
+
+  const schemas = AGENT_TOOL_SCHEMAS[name];
+  const input = schemas.input.safeParse(tool.data.input);
+  const output = schemas.output.safeParse(tool.data.output);
+  if (!input.success || !output.success) return null;
+
+  return {
+    type: `tool-${name}`,
+    toolCallId: tool.data.toolCallId,
+    state: "output-available",
+    input: input.data,
+    output: output.data,
+  } as AgentUIMessage["parts"][number];
+}
+
+// the text of a raw client message (for the new message's length check)
+function rawText(parts: unknown[]): string {
+  return parts
+    .map((p) => {
+      const t = textPart.safeParse(p);
+      return t.success ? t.data.text : "";
+    })
+    .join("");
+}
+
+/**
+ * the request body to the messages the model reads, or invalid_input
+ * @param body the parsed json body
+ * @param tools the request's tools (their schemas validate the kept tool parts again)
+ */
+export async function sanitizeAgentMessages(body: unknown, tools: AgentTools): Promise<SanitizeResult> {
+  const parsed = bodySchema.safeParse(body);
+  if (!parsed.success) return INVALID;
+
+  // the new message: the last one, a client message with text within the limit
+  const lastRaw = messageSchema.safeParse(parsed.data.messages.at(-1));
+  if (!lastRaw.success || lastRaw.data.role !== "user") return INVALID;
+  const newText = rawText(lastRaw.data.parts);
+  if (!newText.trim() || newText.length > MAX_MESSAGE_CHARS) return INVALID;
+
+  const kept: AgentUIMessage[] = [];
+  for (const raw of parsed.data.messages.slice(-MAX_HISTORY_MESSAGES)) {
+    const message = messageSchema.safeParse(raw);
+    if (!message.success) continue;
+    const parts = message.data.parts
+      .map((p) => cleanPart(p, message.data.role))
+      .filter((p): p is AgentUIMessage["parts"][number] => p !== null);
+    // a message left with step boundaries only carries nothing
+    if (!parts.some((p) => p.type !== "step-start")) continue;
+    kept.push({ id: message.data.id, role: message.data.role, parts });
+  }
+
+  // the history starts at a client message
+  while (kept.length > 0 && kept[0].role !== "user") kept.shift();
+  if (kept.length === 0 || kept[kept.length - 1].role !== "user") return INVALID;
+
+  const valid = await safeValidateUIMessages<AgentUIMessage>({ messages: kept, tools });
+  return valid.success ? { ok: true, messages: valid.data } : INVALID;
+}

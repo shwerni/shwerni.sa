@@ -1,0 +1,30 @@
+// shwerni ai agent: the message type shared by the chat endpoint and the page, and each card's
+// data type. type-only imports: nothing of the server tools reaches the client bundle
+
+// types
+import type { InferUITools, UIDataTypes, UIMessage } from "ai";
+import type { z } from "zod";
+import type { AgentTools } from "@/lib/ai-agent/tools";
+import type {
+  agentArticle,
+  agentConsultant,
+  agentCoupon,
+  agentService,
+  getActiveOffersOutput,
+  getSupportOutput,
+  showSafetyOutput,
+} from "@/lib/ai-agent/schemas";
+
+// a chat message: text parts and typed tool parts ("tool-searchConsultants", …)
+export type AgentUITools = InferUITools<AgentTools>;
+export type AgentUIMessage = UIMessage<never, UIDataTypes, AgentUITools>;
+export type AgentMessagePart = AgentUIMessage["parts"][number];
+
+// the cards' data
+export type AgentConsultant = z.infer<typeof agentConsultant>;
+export type AgentArticle = z.infer<typeof agentArticle>;
+export type AgentCoupon = z.infer<typeof agentCoupon>;
+export type AgentOffers = z.infer<typeof getActiveOffersOutput>;
+export type AgentService = z.infer<typeof agentService>;
+export type AgentSupport = z.infer<typeof getSupportOutput>;
+export type AgentSafety = z.infer<typeof showSafetyOutput>;

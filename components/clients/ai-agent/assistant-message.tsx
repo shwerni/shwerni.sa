@@ -1,0 +1,104 @@
+// React & Next
+import Image from "next/image";
+
+// components
+import { ToolStatus } from "@/components/clients/ai-agent/tool-status";
+import { TypingIndicator } from "@/components/clients/ai-agent/typing-indicator";
+import { OfferCard } from "@/components/clients/ai-agent/offer-card";
+import { SafetyCard } from "@/components/clients/ai-agent/safety-card";
+import { SupportCard } from "@/components/clients/ai-agent/support-card";
+import { ServiceCards } from "@/components/clients/ai-agent/service-card";
+import { ArticleCards } from "@/components/clients/ai-agent/article-cards";
+import { ConsultantCards } from "@/components/clients/ai-agent/consultant-cards";
+import { ConsultantCardsSkeleton } from "@/components/clients/ai-agent/cards-skeleton";
+
+// types
+import type { AgentMessagePart, AgentUIMessage } from "@/types/ai-agent";
+
+// props
+interface Props {
+  message: AgentUIMessage;
+  // this message is the one streaming now
+  running: boolean;
+  onSend: (text: string) => void;
+  disabled?: boolean;
+}
+
+// one part of the reply. text is plain text (never markdown or links); every card comes from a
+// tool result, never from the model's text
+function Part({ part, running, onSend, disabled }: Omit<Props, "message"> & { part: AgentMessagePart }) {
+  if (part.type === "text") {
+    if (!part.text.trim()) return null;
+    return (
+      <p className="whitespace-pre-wrap wrap-break-word text-[15px] leading-7 text-slate-800">{part.text}</p>
+    );
+  }
+
+  if (!part.type.startsWith("tool-") || !("state" in part)) return null;
+  const tool = part.type.slice("tool-".length);
+
+  // the tool is still running: its status line (only while this reply streams)
+  if (part.state === "input-streaming" || part.state === "input-available") {
+    if (!running) return null;
+    return (
+      <div className="space-y-3">
+        <ToolStatus tool={tool} />
+        {tool === "searchConsultants" && <ConsultantCardsSkeleton />}
+      </div>
+    );
+  }
+
+  if (part.state !== "output-available") return null;
+
+  switch (part.type) {
+    case "tool-searchConsultants":
+      return <ConsultantCards consultants={part.output.consultants} onSend={onSend} disabled={disabled} />;
+    case "tool-getConsultant":
+      return part.output.consultant ? (
+        <ConsultantCards consultants={[part.output.consultant]} onSend={onSend} disabled={disabled} />
+      ) : null;
+    case "tool-searchArticles":
+      return <ArticleCards articles={part.output.articles} />;
+    case "tool-getActiveOffers":
+      return <OfferCard offers={part.output} />;
+    case "tool-getServices":
+      return <ServiceCards services={part.output.services} />;
+    case "tool-getSupport":
+      return <SupportCard support={part.output} />;
+    case "tool-showSafety":
+      return <SafetyCard safety={part.output} />;
+    default:
+      return null;
+  }
+}
+
+// does the reply show anything yet (text or a tool)?
+export const hasVisibleParts = (message: AgentUIMessage) =>
+  message.parts.some((p) => (p.type === "text" ? p.text.trim().length > 0 : p.type.startsWith("tool-")));
+
+// the assistant's row: the avatar and its content
+export function AssistantShell({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="flex items-start gap-3">
+      <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full bg-slate-50">
+        <Image src="/svg/shwerni-logo-icon.svg" alt="" width={18} height={18} />
+      </span>
+      <div className="min-w-0 flex-1 space-y-3">{children}</div>
+    </div>
+  );
+}
+
+// the assistant's reply: its parts in order; the typing dots until it shows something
+export function AssistantMessage({ message, running, onSend, disabled }: Props) {
+  return (
+    <AssistantShell>
+      {running && !hasVisibleParts(message) ? (
+        <TypingIndicator />
+      ) : (
+        message.parts.map((part, i) => (
+          <Part key={`${message.id}-${i}`} part={part} running={running} onSend={onSend} disabled={disabled} />
+        ))
+      )}
+    </AssistantShell>
+  );
+}

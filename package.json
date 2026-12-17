@@ -13,6 +13,8 @@
     "test": "node --require ./tests/support/setup.cjs --import tsx --test \"tests/**/*.test.ts\""
   },
   "dependencies": {
+    "@ai-sdk/openai": "4.0.138",
+    "@ai-sdk/react": "4.0.206",
     "@auth/prisma-adapter": "2.11.3",
     "@prisma/adapter-pg": "^7.1.0",
     "@radix-ui/react-accordion": "^1.2.12",
@@ -37,6 +39,7 @@
     "@tanstack/react-table": "^8.21.3",
     "@uploadthing/react": "^7.3.3",
     "@vercel/speed-insights": "^2.0.0",
+    "ai": "7.1.10",
     "bcryptjs": "^2.4.3",
     "better-auth": "1.7.27",
     "botid": "^1.5.11",

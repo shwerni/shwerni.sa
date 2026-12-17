@@ -7807,3 +7807,76 @@ ORDER BY c.cid, p.count;
 - Not covered by a test: the forms' wiring itself (`setError`, `setValue`, the center's error line). There's no DOM test environment, and adding one is a new dependency. It's checked by tsc and the build.
 
 **Open questions for Ziad:** the `\u200fEMA25` coupon's new code (above). Also consider stripping invisible characters when a consultant creates a coupon (the consultant dashboard's create path, `couponConsultantSchema`).
+
+## 2026-12-17: Shwerni AI Agent, step 1: hidden preview page and read-only agent core
+
+**What it is:** a ChatGPT-style booking assistant at `/shwerni-ai-agent` (Arabic RTL, mobile-first). It will later replace AiBot on the website chat and WhatsApp. This step is read-only: no booking, payment links, saved conversations, per-user daily limits or WhatsApp. AiBot, booking and payment code are untouched. No schema change.
+
+**Preview gate:**
+- `/shwerni-ai-agent?preview=<key>` redirects to `/shwerni-ai-agent/unlock`. That route compares the key with `AI_AGENT_PREVIEW_KEY` (server env, at least 16 characters, else the gate stays closed) and sets an httpOnly, secure, path-scoped cookie holding an hmac of the key, never the key. Changing the key locks every browser out.
+- Without the cookie, the page renders not-found and `POST /shwerni-ai-agent/chat` answers 404.
+- Both routes are outside `/api`, so `proxy.ts` and `routes.ts` are unchanged.
+- noindex; not in the sitemap; not linked anywhere.
+- No tracking: `NO_TRACKING_PATH` now covers `/shwerni-ai-agent`.
+- The static shell carries the site's default title; the agent's title is set only once unlocked.
+- Under cacheComponents the not-found page streams with status 200. Only the chat endpoint returns a real 404.
+
+**Agent core (`lib/ai-agent/`, server-only):**
+- openai `gpt-4.1-mini` through the ai sdk v7 (`ai` 7.1.10, `@ai-sdk/react` 4.0.206, `@ai-sdk/openai` 4.0.138, pinned).
+- At most 5 steps (`isStepCount`). The last step runs with `toolChoice: "none"` (`prepareAgentStep`), so every request ends with text.
+- `searchConsultants` runs at most twice per request; a further call returns the `search_limit` note.
+- Burst limit: 20 requests a minute per ip (`lib/rate-limit.ts`).
+- Limits and the model live in `constants/ai-agent/limits.ts`.
+- The system prompt (`prompt.ts`) keeps every AiBot hard rule: no advice, the fixed safety line, privacy, no instruction leaking, no claims of outside actions, the escalation replies. New: Saudi dialect always, one question at a time, facts only from tools, no prices, codes or links in the text.
+
+**Tools (whitelisted public fields; the model gets a smaller view via `toModelOutput`, without prices, codes, images or urls):**
+- `searchConsultants`: listable platform consultants only (status on, PUBLISHED, APPROVED, no center, written in the sql).
+  - Ranking: specialty match 0.4, availability 0.25, rating weighted by reviews count 0.2, price fit 0.15.
+  - Starting price from `resolveConsultantPricing`; the budget is compared with tax, like the cards.
+  - Next slot from the shared `freeSlotWhere` rule, inside the asked days and hours.
+- `getConsultant`: reuses `getConsultant`.
+- `searchArticles`: up to 3 folded arabic keywords, title or body matches, title matches first, up to 4. Its own query; `getArticles` isn't used.
+- `getActiveOffers`: its own coupon and discount queries. `getCoupons` keeps coupons of hidden consultants, and `getActiveDiscounts` ignores dates and visibility.
+- `getServices`: `constants/ai-agent/services.ts`; only services open now. freesessions only on the first friday (the same check as its page, copied: the page has no shared helper); event only while `getActiveCampaignFor("EVENT_PAGE")` has a campaign.
+- `getSupport`: the customer service whatsapp link.
+- `showSafety`: 911, 937 and 1919 from `constants/ai-agent/safety.ts`, rendered as tel: links.
+
+**History (step 1, kept in the browser):** the server keeps the last 12 messages. It drops any tool part whose name isn't one of our tools, any of ours that didn't finish or whose input or output fails its schema, system messages and non-text client parts. The new message must be text of at most 1000 characters.
+
+**Constraints for later steps (Ziad, 2026-12-17):**
+- From step 2, the server loads the conversation history from the database and the client sends only the new message.
+- Booking tools must re-read the consultant, the price and the slot from the database by id, and never trust values from the message history.
+
+**Files:**
+- New:
+  - `app/(pages)/(ai-agent)/shwerni-ai-agent/{page.tsx, unlock/route.ts, chat/route.ts}`
+  - `lib/ai-agent/{agent, prompt, tools, schemas, messages, preview, ranking, arabic}.ts`
+  - `data/ai-agent/{consultants, articles, offers}.ts`
+  - `constants/ai-agent/{limits, copy, safety, services}.ts`
+  - `types/ai-agent.ts`, `hooks/use-auto-scroll.ts`, `styles/ai-agent.css`
+  - `components/clients/ai-agent/*` (18 files)
+  - `tests/ai-agent/*` (4 files)
+- Edited: `package.json` and `package-lock.json` (the 3 packages), `constants/tracking.ts`.
+
+**Verified:**
+- tsc: 0 errors.
+- eslint on the new files: clean.
+- `npm test`: 252 pass, including the 35 new tests:
+  - arabic folding and keywords; ranking scores; slot labels;
+  - the preview gate;
+  - history sanitizing (foreign tool dropped, forged link dropped, unfinished parts dropped, system dropped, limits);
+  - tools with stubbed data: the search cap, the budget with tax, the window, no match, specialty first, the public-field whitelist, the model view without prices, the crisis numbers, the last step without tools.
+- `npm run build`: passes. The manifest check prints only the 4 expected files.
+- Smoke test on `next start`, with a throwaway key in the shell env:
+  - locked page: not-found with the default title;
+  - chat without the cookie: 404;
+  - wrong key: 404;
+  - right key: 303 and the cookie;
+  - unlocked page renders;
+  - a forged cookie (the raw key) stays locked.
+- No real chat turn was run (no openai call). The data queries ran only in the build, not against real rows.
+
+**Open questions for Ziad:**
+- Vercel's Node version must be 22+ (ai sdk v7). Not pushed until confirmed.
+- Add `AI_AGENT_PREVIEW_KEY` (16+ characters) to Vercel.
+- `/marriage-awareness` redirects to `/sacles` (a typo, existing bug, not changed).
