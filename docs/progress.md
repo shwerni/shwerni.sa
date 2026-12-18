@@ -8052,3 +8052,36 @@ The main findings:
 **Open questions for Ziad:**
 - The model's fallback fired once on "My boss is killing me". Keep it as defense in depth (recall first), or hide `showSafety` from the model when the pre-check succeeded with "none"? That would mean no false positives from the model, but no second chance if the classifier misses.
 - The abuse card shows 1919 and 911 (the task named numbers for the crisis card only). Keep 911 there?
+
+## 2026-12-18: app handoffs: owner profile status, notification settings, discover
+
+**1. `PATCH /owner/profile` and `status`:** already fixed, no code change.
+- `Consultant.status` is the consultant's own show / hide switch (`PATCH /owner/profile/visibility`, `ownerVisibility`). The admin's review is `approved` (the admin repo); the listing state is `statusA`.
+- Since `97bf9d2` (2026-11-02) the app's PATCH uses `saveConsultantKeepVisibility`: `status` is left as is and `approved` is never written.
+- The edit still sets `statusA` to HOLD for re-review (PUBLISHED when the AI check accepts an approved owner): the website's rule, unchanged.
+- The website's `saveConsultant` still turns `status` back on with every edit. Unchanged (business logic), see the open questions.
+- New test: a pending owner stays pending (and hidden stays hidden) after an app edit.
+
+**2. Notification settings** (the app's `docs/api/notification-settings.md`):
+- Schema (additive): `NotificationSetting` (`notification_settings`) in `prisma/models/notification.prisma` and `User.notificationSetting`. `prisma validate` and `generate` pass. **Not pushed:** Ziad runs `prisma db push`.
+- `GET` / `PATCH /api/mobile/settings/notifications` (`createGetRoute` / `createPatchRoute`, `requireMobileUser`, zod; unknown fields dropped; 400 / 401). The first GET creates the row with the defaults (Ziad's instruction; the app doc said no row on read). Before the db push the table is missing: both routes answer 404, which the app reads as "not deployed".
+- **No row = today's behaviour:** every push, the 5-minute reminder. A row (first GET or PATCH) uses its settings, offers off by default. A failed settings read counts as no row, so a notice is never lost, also before the db push.
+- `sendNotification()`: a kind switched off keeps its bell row and skips the push. Map: CHAT_MESSAGE → messages, SESSION_REMINDER → reminders, NEW_BOOKING → newBookings; MARKETING_CONSULTANTS, COUPON, SEASONAL_OFFER, REVIEW_REMINDER, LINK and campaigns → promotions. Everything else (ORDER_CONFIRMED, INSTANT_BOOKED, …) is always pushed.
+- Campaigns (`fanOutCampaign`): every user keeps the bell row; the push skips users whose row has promotions off.
+- Chat (`notifyChatMessage`): messages off → no push and no WhatsApp.
+- Reminders (`mobileNotifyOrderConfirmed`): each receiver's own lead (client and consultant separately), with the lead's words (خلال ١٥ دقيقة / خلال ساعة / غدًا في نفس الموعد). A lead already past falls back to 5 minutes before, then to the start with the 5-minute words (today's rule). Changing the lead later doesn't move reminders already created.
+- **Not applied (needs approval):** the re-check of the setting when the cron dispatch (`app/api/cron/mobile/notifications/dispatch/route.ts`) pushes a due scheduled row. Until it's applied, a reminder created before the user turned reminders off is still pushed.
+- Android channel ids (`reminders`, `bookings`, `promotions`): not sent yet. The handoff says to wait for the app build that creates them.
+
+**3. Discover:** `GET discover/times`, `GET discover/consultants` (`data/mobile/discover.ts`). The website's reels queries (`data/reels.ts`, unchanged apart from exporting `calcYears`), with the gender / category filters on the times and `freeSlotWhere` for "free". The window and cutoff are the booking's (`isBookableSlot`: 7 days from riyadh now + 25 minutes). Public fields only. The response adds `durations` (the lengths the consultant offers; the website's card shows only those prices).
+
+**Files:**
+- New: `constants/notification-settings.ts`, `data/mobile/{notification-settings, discover}.ts`, `lib/notifications/mobile/push-settings.ts`, `schemas/mobile/{notification-settings, discover}.ts`, `app/api/mobile/settings/notifications/route.ts`, `app/api/mobile/discover/{times, consultants}/route.ts`, `tests/mobile/{owner-profile-status, notification-settings, notification-push, discover}.test.ts`.
+- Edited: `prisma/models/{notification, user}.prisma`, `lib/notifications/mobile/{send-notification, campaign-fanout}.ts`, `lib/notifications/mobile/notify/{chat, reservation}.ts`, `data/reels.ts` (export only).
+
+**Verified:** tsc 0 errors; eslint has no errors in the changed files (the 42 repo-wide errors are older React-hooks errors in website components); `npm test` 361 pass (42 new); `npm run build` passes and the manifest check prints only the 4 expected files.
+
+**Open questions for Ziad:**
+- Run `prisma db push` for `notification_settings`. Until then the settings routes answer 404 and every sender keeps today's behaviour.
+- Approve the dispatch re-check in the cron route (the diff in the report).
+- The website's profile edit turns a hidden profile visible again (`status: true`). Keep it, or make it keep the switch like the app?

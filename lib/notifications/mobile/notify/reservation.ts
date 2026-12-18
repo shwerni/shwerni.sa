@@ -3,8 +3,28 @@ import { sendNotification } from "@/lib/notifications/mobile/send-notification";
 import { Reservation } from "@/types/admin";
 import { meetingDateTime, meetingLabel } from "@/utils/date";
 import { OrderType } from "@/lib/generated/prisma/enums";
+import { reminderLeads } from "@/lib/notifications/mobile/push-settings";
+import {
+  LEGACY_REMINDER_MINUTES,
+  REMINDER_LEAD_LABELS,
+} from "@/constants/notification-settings";
 
-const REMINDER_MINUTES_BEFORE = 5;
+/**
+ * when a reminder goes out and its "تبدأ …" words: the receiver's lead (the app's settings; 5
+ * minutes without a settings row) while that time is still ahead, else 5 minutes before while
+ * that is still ahead, else at the start with the 5-minute words (today's rule). a lead changed
+ * later doesn't move a reminder already created
+ * @param sessionStart the session's start
+ * @param lead the receiver's lead in minutes
+ * @param now the booking time
+ */
+export const reminderPlan = (sessionStart: Date, lead: number, now: Date) => {
+  for (const minutes of [lead, LEGACY_REMINDER_MINUTES]) {
+    const at = new Date(sessionStart.getTime() - minutes * 60_000);
+    if (at > now) return { at, label: REMINDER_LEAD_LABELS[minutes] };
+  }
+  return { at: sessionStart, label: REMINDER_LEAD_LABELS[LEGACY_REMINDER_MINUTES] };
+};
 
 /**
  * all four order-confirmation notifications: an instant + reminder pair
@@ -15,12 +35,18 @@ export async function mobileNotifyOrderConfirmed(order: Reservation) {
   if (!meeting) return;
 
   const sessionStart = meetingDateTime(meeting.date, meeting.time);
-  const reminderAt = new Date(
-    sessionStart.getTime() - REMINDER_MINUTES_BEFORE * 60_000,
-  );
   const now = new Date();
-  const scheduledReminderTime = reminderAt > now ? reminderAt : sessionStart;
   const meetingLine = meetingLabel(meeting.date, meeting.time);
+
+  // each receiver's own lead (client and consultant separately); an INSTANT order has no reminders
+  const leads =
+    order.type !== OrderType.INSTANT
+      ? await reminderLeads(
+          [order.author, order.consultant.userId].filter((id): id is string => !!id),
+        )
+      : new Map<string, number>();
+  const planFor = (userId: string) =>
+    reminderPlan(sessionStart, leads.get(userId) ?? LEGACY_REMINDER_MINUTES, now);
 
   // 1. client — instant confirmation
   await sendNotification({
@@ -36,15 +62,16 @@ export async function mobileNotifyOrderConfirmed(order: Reservation) {
   // 2. client — reminder before session. not for an INSTANT order: its start has already passed
   // the reminder time, so it would fire at once
   if (order.type !== OrderType.INSTANT) {
+    const plan = planFor(order.author);
     await sendNotification({
       userId: order.author,
       type: "scheduled",
       title: "🔔 تذكير بجلستك",
-      description: `جلستك مع المستشار ${order.consultant.name} تبدأ خلال ${REMINDER_MINUTES_BEFORE} دقائق، رقم الطلب #${order.oid}، نتمنى لك حضورًا موفقًا 🌸`,
+      description: `جلستك مع المستشار ${order.consultant.name} تبدأ ${plan.label}، رقم الطلب #${order.oid}، نتمنى لك حضورًا موفقًا 🌸`,
       category: "SESSION_REMINDER",
       targetId: String(order.oid),
       actionCategory: "reservation-reminder",
-      timeToSend: scheduledReminderTime,
+      timeToSend: plan.at,
     });
   }
 
@@ -62,15 +89,16 @@ export async function mobileNotifyOrderConfirmed(order: Reservation) {
     });
 
     // 4. consultant — reminder before session
+    const plan = planFor(order.consultant.userId);
     await sendNotification({
       userId: order.consultant.userId,
       type: "scheduled",
       title: "🔔 تذكير بجلستك القادمة",
-      description: `جلستك مع العميل ${order.name} تبدأ خلال ${REMINDER_MINUTES_BEFORE} دقائق، رقم الطلب #${order.oid}، نتمنى لك جلسة موفقة 🌿`,
+      description: `جلستك مع العميل ${order.name} تبدأ ${plan.label}، رقم الطلب #${order.oid}، نتمنى لك جلسة موفقة 🌿`,
       category: "SESSION_REMINDER",
       targetId: String(order.oid),
       actionCategory: "reservation-reminder",
-      timeToSend: scheduledReminderTime,
+      timeToSend: plan.at,
     });
   }
 }

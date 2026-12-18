@@ -78,3 +78,23 @@ model NotificationCampaign {
   @@index([sent, timeToSend])
   @@map("notification_campaigns")
 }
+
+// which kinds of notifications an account receives (the app's الإعدادات). no row = today's
+// behaviour (every push, the 5-minute reminder); the row is created by the first GET or PATCH
+// of /api/mobile/settings/notifications with the defaults below
+model NotificationSetting {
+  id           String   @id @default(cuid())
+  userId       String   @unique
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages     Boolean  @default(true)
+  reminders    Boolean  @default(true)
+  // minutes before a session: 15, 60 or 1440
+  reminderLead Int      @default(60)
+  promotions   Boolean  @default(false)
+  // owners: a new scheduled booking (NEW_BOOKING)
+  newBookings  Boolean  @default(true)
+  created_at   DateTime @default(now())
+  updated_at   DateTime @updatedAt
+
+  @@map("notification_settings")
+}

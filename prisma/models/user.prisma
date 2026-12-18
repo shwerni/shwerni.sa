@@ -53,6 +53,7 @@ model User {
   mobilePhoneVerified Boolean            @default(false) @map("mobile_phone_verified")
   notifications       Notification[]
   pushTokens          PushToken[]
+  notificationSetting NotificationSetting?
   // customer service shifts
   shiftAgent          ShiftAgent?
 

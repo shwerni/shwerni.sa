@@ -30,7 +30,8 @@ type ReelConsultantRow = {
   seniority: Date;
   review_count: number;
 };
-function calcYears(seniority: Date): number {
+// years of experience from seniority, at least 1 (also the app's discover, data/mobile/discover.ts)
+export function calcYears(seniority: Date): number {
   return Math.max(
     1,
     Math.floor(

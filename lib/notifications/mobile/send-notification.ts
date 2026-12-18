@@ -1,6 +1,7 @@
 // utils
 import prisma from "@/lib/database/db";
 import { pushToUser } from "./mobile-notify";
+import { pushAllowed } from "./push-settings";
 
 interface SendNotificationInput {
   userId: string;
@@ -57,6 +58,10 @@ export async function sendNotification(input: SendNotificationInput) {
     const notification = await prisma.notification.create({
       data: { ...row, timeToSend: new Date(), sent: true, sentAt: new Date() },
     });
+
+    // the receiver's settings (push-settings.ts): a kind they switched off keeps its bell row but
+    // isn't pushed. scheduled rows are checked again by the cron dispatch when they're due
+    if (!(await pushAllowed(input.userId, type))) return notification;
 
     await pushToUser(
       input.userId,

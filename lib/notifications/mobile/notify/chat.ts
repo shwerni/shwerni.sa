@@ -7,6 +7,7 @@ import { after } from "next/server";
 import prisma from "@/lib/database/db";
 import { notificationNewChatMessage } from "@/lib/notifications/site";
 import { sendPushNotificationsDetailed } from "@/lib/notifications/mobile/mobile-push";
+import { pushAllowed } from "@/lib/notifications/mobile/push-settings";
 
 // data
 import { clientLabel } from "@/data/mobile/owner-chats";
@@ -82,6 +83,7 @@ const sendChatWhatsapp = async ({ sender, meeting }: ChatMessageNotice) => {
 /**
  * tell the receiver about a new chat message, by the channel rule (app docs/client/chats/spec.md §4):
  * - a blocked meeting and a client sender: nobody (the consultant can't see the message)
+ * - the receiver turned messages off in the app's settings: nobody (no push, no whatsapp)
  * - the receiver has app tokens seen in the last 30 days: a chat push to each, for every message, no
  *   notification row, no whatsapp. if no token accepted it (all dead, or expo failed), the whatsapp
  *   goes out for this message, whatever the time of day
@@ -105,6 +107,12 @@ export async function notifyChatMessage(
 
   const receiverRole = fromClient ? UserRole.OWNER : UserRole.USER;
   const receiverId = fromClient ? meeting.orders.consultant.userId : meeting.orders.author;
+
+  // the receiver switched messages off in the app's settings: no push and no whatsapp
+  if (receiverId && !(await pushAllowed(receiverId, "CHAT_MESSAGE"))) {
+    logChannel(meeting.mid, "none (messages off in the receiver's settings)");
+    return;
+  }
 
   const tokens = receiverId
     ? await prisma.pushToken.findMany({
