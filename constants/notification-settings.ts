@@ -5,12 +5,13 @@
 export const REMINDER_LEADS = [15, 60, 1440] as const;
 export type ReminderLead = (typeof REMINDER_LEADS)[number];
 
-// an account without a settings row keeps today's reminder: 5 minutes before the start
-export const LEGACY_REMINDER_MINUTES = 5;
+// today's "starting now" notice: a second, fixed reminder this many minutes before the start, for
+// everyone with reminders on, whatever their lead. a lead reminder never lands closer than this
+export const FIXED_REMINDER_MINUTES = 5;
 
-// the reminder text's "تبدأ …" part per lead
+// the reminder text's "تبدأ …" part per lead (and the fixed notice's)
 export const REMINDER_LEAD_LABELS: Record<number, string> = {
-  [LEGACY_REMINDER_MINUTES]: `خلال ${LEGACY_REMINDER_MINUTES} دقائق`,
+  [FIXED_REMINDER_MINUTES]: `خلال ${FIXED_REMINDER_MINUTES} دقائق`,
   15: "خلال ١٥ دقيقة",
   60: "خلال ساعة",
   1440: "غدًا في نفس الموعد",

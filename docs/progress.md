@@ -8099,3 +8099,30 @@ Replaces two points of the entry above (Ziad's review):
 **Tests added:** `pushAllowedMany` for a user with no row (the defaults per type), a user with promotions off, and the instant ring and order confirmations with every setting off, with no row and on a failed read. Also `notifyInstantBooked` with every setting off (the ring and the push go out), the campaign (no row and promotions off not pushed; only promotions counts), and the cron dispatch (no row, promotions off, reminders off, the ring and confirmations with all off, a failed read).
 
 **Open question for Ziad:** the reminder lead without a row is 5 minutes (today's), while GET answers the default 60 and creates the row. Keep 5 for users who never opened the settings, or use 60?
+
+## 2026-12-18: reminders (the lead plus the fixed notice), phone format on change (#27), the phone data fix
+
+Ziad's decisions on the open question above and on the app's website backlog #27.
+
+**1. Session reminders** (`lib/notifications/mobile/notify/reservation.ts`, `push-settings.ts`, `constants/notification-settings.ts`):
+- No settings row: the model's default lead, 60 minutes (the same rule as the other settings).
+- Every receiver (client and consultant separately) gets two SESSION_REMINDER rows: the lead reminder at start − lead, with the lead's words, and today's fixed "starting now" notice ("تبدأ خلال 5 دقائق") 5 minutes before, or at the start when booked later (today's rule), whatever the lead.
+- The lead reminder is left out when its time has already passed at booking, or would land less than 5 minutes before the start. The old fallback (send it 5 minutes before, or at the start) is gone; the fixed notice covers it.
+- Reminders off: both rows are kept for the bell list; the cron dispatch pushes neither.
+- `LEGACY_REMINDER_MINUTES` is now `FIXED_REMINDER_MINUTES`.
+
+**2. #27: phone format on change** (`app/api/mobile/account/profile/phone/route.ts`, `utils/phone.ts`):
+- The route stored `05XXXXXXXX`; sign-in looks up digits-only `9665XXXXXXXX`. It now stores `toAccountPhone()`: a Saudi mobile (05…, 5…, 9665…, +9665…, 009665…, spaces, dashes, Arabic-Indic digits) as `9665XXXXXXXX` (`toSaudiMobile`, the app's rule); another country's number kept as the app sends it (digits-only E.164, 8 to 15 digits). A local number with a 0 that isn't a Saudi mobile, or a 966 non-mobile, is refused (400, the existing message).
+- "The same number" also matches a current phone still stored as 05….
+- Not changed: better-auth's own `updatePhoneNumber` path (older app builds sent 05… through it). Normalizing there means a databaseHooks change in `lib/auth/mobile-auth.ts`, which is auth configuration.
+
+**3. One-off data fix** (`scripts/fix-phone-format.ts`, its plan in `scripts/fix-phone-format-plan.ts`, both listed in `.gitignore`'s kept scripts):
+- Dry run by default: the count of phones starting 05, the fixes, the conflicts (the normalized number already belongs to another account, with both user ids) and the skipped rows (05 but not a 10-digit mobile). Phones masked unless `--show-phones`.
+- `--apply` writes only the fixes without a conflict, each conditional on the same id and the same 05… phone; a unique error while writing is listed as a conflict. Only `User.phone` changes (the verification and cooldown columns stay: it's the same, already verified number).
+- **Not run anywhere** (it reads the DATABASE_URL it's given). Commands:
+  - `DATABASE_URL="<database url>" npx tsx scripts/fix-phone-format.ts` (dry run)
+  - `DATABASE_URL="<database url>" npx tsx scripts/fix-phone-format.ts --apply`
+
+**Files:** `constants/notification-settings.ts`, `lib/notifications/mobile/{push-settings.ts, notify/reservation.ts}`, `utils/phone.ts`, `app/api/mobile/account/profile/phone/route.ts`, `scripts/fix-phone-format{,-plan}.ts`, `.gitignore`, `tests/mobile/{notification-push, phone-format}.test.ts`.
+
+**Tests:** reminders with no row (60 + 5), each lead (15 / 60 / 1440, client and consultant with different leads), reminders off (rows kept, the dispatch pushes neither, the consultant's still go out), a past lead and a booking 3 minutes before. The normalizer (every Saudi form, refusals, other countries), the route (05… → 9665…, +966 and Arabic digits, another country kept, 400, the same number stored as 05…, 409, 429) and the fix plan (fixes, a conflict, the account's own row, skipped).

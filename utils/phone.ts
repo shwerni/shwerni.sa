@@ -39,6 +39,51 @@ function normalizePhone(raw: string): string {
   return p;
 }
 
+/**
+ * arabic-indic (٠-٩) and eastern arabic (۰-۹) digits as latin digits
+ * @param value text that may hold either
+ */
+export const toLatinDigits = (value: string) =>
+  value
+    .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[\u06f0-\u06f9]/g, (d) => String(d.charCodeAt(0) - 0x06f0));
+
+// latin digits, no dots or direction marks, then normalizePhone (spaces, dashes, +, 00)
+const cleanDigits = (raw: string) =>
+  normalizePhone(toLatinDigits(raw).replace(/[.\u200e\u200f\u202a-\u202e]/g, ""));
+
+/**
+ * a saudi mobile in the exact format sign-in looks up (9665XXXXXXXX), or null when it isn't a
+ * valid saudi mobile. accepts 05XXXXXXXX, 5XXXXXXXX, 9665…, +9665…, 009665… (and +966 05…),
+ * with spaces, dashes, dots, parentheses or direction marks, in latin or arabic-indic digits.
+ * the same rule as the app's utils/phone.ts toSaudiMobile
+ * @param raw the phone as typed or stored
+ */
+export function toSaudiMobile(raw: string): string | null {
+  const digits = cleanDigits(raw);
+  if (!/^\d+$/.test(digits)) return null;
+
+  const national = digits.startsWith("966") ? digits.slice(3) : digits;
+  const local = national.startsWith("0") ? national.slice(1) : national;
+  return /^5\d{8}$/.test(local) ? `966${local}` : null;
+}
+
+/**
+ * a phone as an account stores it, the format sign-in looks up: a saudi mobile as 9665XXXXXXXX;
+ * another country's number kept as the app sends it (digits-only e164: the country code and the
+ * number, 8 to 15 digits). null when it's neither (a local number with a leading 0 that isn't a
+ * saudi mobile, a 966 number that isn't a mobile, letters)
+ * @param raw the phone as typed or sent
+ */
+export function toAccountPhone(raw: string): string | null {
+  const saudi = toSaudiMobile(raw);
+  if (saudi) return saudi;
+
+  const digits = cleanDigits(raw);
+  if (!/^[1-9]\d{7,14}$/.test(digits) || digits.startsWith("966")) return null;
+  return digits;
+}
+
 type PhoneCheck = {
   valid: boolean;
   normalized: string;

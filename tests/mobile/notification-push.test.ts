@@ -282,39 +282,65 @@ describe("the booking reminders", () => {
     oid: 55, author: "client-1", name: "عميل", type, meeting: [meeting],
     consultant: { name: "مستشار", userId: "owner-1" },
   });
-  const reminders = () => world.notifications.filter((n) => n.type === "SESSION_REMINDER");
-
-  test("each receiver's own lead: the client's 60 minutes, the consultant without a row 5 minutes", async () => {
-    world.settings.set("client-1", row("client-1", { reminderLead: 60 }));
-    const meeting = meetingIn(3 * 24 * 60);
-    await mobileNotifyOrderConfirmed(order(meeting));
+  const reminders = (userId?: string) =>
+    world.notifications.filter((n) => n.type === "SESSION_REMINDER" && (!userId || n.userId === userId));
+  // each reminder as [minutes before the start, its "تبدأ …" words]
+  const summary = (userId: string, meeting: { date: string; time: string }) => {
     const start = meetingDateTime(meeting.date, meeting.time).getTime();
+    return reminders(userId).map((n) => [
+      (start - n.timeToSend.getTime()) / 60_000,
+      /تبدأ (.+?)، رقم الطلب/.exec(n.message)?.[1],
+    ]);
+  };
+  const threeDaysAhead = () => meetingIn(3 * 24 * 60);
 
-    const [client, owner] = reminders();
-    assert.equal(client.userId, "client-1");
-    assert.equal(client.timeToSend.getTime(), start - 60 * 60_000);
-    assert.match(client.message, /تبدأ خلال ساعة،/);
-    assert.equal(owner.userId, "owner-1");
-    assert.equal(owner.timeToSend.getTime(), start - 5 * 60_000);
-    assert.match(owner.message, /تبدأ خلال 5 دقائق،/);
+  test("no settings row: the default 60-minute lead and the fixed 5-minute notice", async () => {
+    const meeting = threeDaysAhead();
+    await mobileNotifyOrderConfirmed(order(meeting));
+    assert.deepEqual(summary("client-1", meeting), [[60, "خلال ساعة"], [5, "خلال 5 دقائق"]]);
+    assert.deepEqual(summary("owner-1", meeting), [[60, "خلال ساعة"], [5, "خلال 5 دقائق"]]);
   });
 
-  test("15 minutes and a day have their own words", async () => {
-    world.settings.set("client-1", row("client-1", { reminderLead: 1440 }));
-    world.settings.set("owner-1", row("owner-1", { reminderLead: 15 }));
-    await mobileNotifyOrderConfirmed(order(meetingIn(3 * 24 * 60)));
-    const [client, owner] = reminders();
-    assert.match(client.message, /تبدأ غدًا في نفس الموعد،/);
-    assert.match(owner.message, /تبدأ خلال ١٥ دقيقة،/);
+  test("each lead (15 minutes, an hour, a day) plus the fixed notice, per receiver", async () => {
+    for (const [lead, words] of [[15, "خلال ١٥ دقيقة"], [60, "خلال ساعة"], [1440, "غدًا في نفس الموعد"]] as const) {
+      world.notifications = [];
+      world.settings.set("client-1", row("client-1", { reminderLead: lead }));
+      // the consultant's own lead, different from the client's
+      world.settings.set("owner-1", row("owner-1", { reminderLead: lead === 15 ? 1440 : 15 }));
+      const meeting = threeDaysAhead();
+      await mobileNotifyOrderConfirmed(order(meeting));
+      assert.deepEqual(summary("client-1", meeting), [[lead, words], [5, "خلال 5 دقائق"]], String(lead));
+      assert.deepEqual(summary("owner-1", meeting)[0][0], lead === 15 ? 1440 : 15);
+    }
   });
 
-  test("a lead already past: 5 minutes before while that's ahead, else at the start (today's rule)", () => {
+  test("reminders off: the rows are kept for the bell list, the cron pushes neither", async () => {
+    world.settings.set("client-1", row("client-1", { reminders: false, reminderLead: 15 }));
+    const meeting = threeDaysAhead();
+    await mobileNotifyOrderConfirmed(order(meeting));
+    assert.equal(reminders("client-1").length, 2);
+
+    // the client's confirmation was pushed at booking; now the reminders come due
+    world.pushes = [];
+    world.due = reminders();
+    await dispatchRoute.GET(new Request("https://shwerni.test/api/cron/mobile/notifications/dispatch"));
+    const pushedTo = world.pushes.map((p) => p.to);
+    assert.equal(pushedTo.includes("token-client-1"), false);
+    // the consultant (no row: reminders on) gets both
+    assert.deepEqual(pushedTo, ["token-owner-1", "token-owner-1"]);
+  });
+
+  test("a lead already past at booking is left out; the fixed notice keeps today's rule", () => {
     const now = new Date("2026-12-18T10:00:00Z");
     const inTwoHours = new Date("2026-12-18T12:00:00Z");
-    assert.deepEqual(reminderPlan(inTwoHours, 1440, now), { at: new Date("2026-12-18T11:55:00Z"), label: "خلال 5 دقائق" });
-    assert.deepEqual(reminderPlan(inTwoHours, 60, now), { at: new Date("2026-12-18T11:00:00Z"), label: "خلال ساعة" });
+    assert.deepEqual(reminderPlan(inTwoHours, 1440, now), [{ at: new Date("2026-12-18T11:55:00Z"), label: "خلال 5 دقائق" }]);
+    assert.deepEqual(reminderPlan(inTwoHours, 60, now), [
+      { at: new Date("2026-12-18T11:00:00Z"), label: "خلال ساعة" },
+      { at: new Date("2026-12-18T11:55:00Z"), label: "خلال 5 دقائق" },
+    ]);
+    // booked 3 minutes before the start: only the fixed notice, at the start
     const inThree = new Date("2026-12-18T10:03:00Z");
-    assert.deepEqual(reminderPlan(inThree, 60, now), { at: inThree, label: "خلال 5 دقائق" });
+    assert.deepEqual(reminderPlan(inThree, 15, now), [{ at: inThree, label: "خلال 5 دقائق" }]);
   });
 
   test("an instant order reads no settings and has no reminders", async () => {

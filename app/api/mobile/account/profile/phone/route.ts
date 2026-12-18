@@ -7,22 +7,23 @@ import { createPostRoute } from "@/lib/api/routes/route-factory";
 import { requireMobileUser } from "@/lib/auth/require-mobile-user";
 import prisma from "@/lib/database/db";
 import { cooldownDays, cooldownMessage, cooldownThreshold } from "@/utils/user";
+import { toAccountPhone } from "@/utils/phone";
 
-// convert arabic-indic and persian digits to latin, drop everything else
-const toDigits = (text: string) =>
-  text
-    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 1632))
-    .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 1776))
-    .replace(/\D/g, "");
-
+// stored as sign-in looks it up: a saudi mobile (05…, 5…, 9665…, +9665…) as 9665XXXXXXXX; another
+// country's number kept as sent, digits only (as the app sends it). it was stored as 05XXXXXXXX,
+// which sign-in never matched (scripts/fix-phone-format.ts fixes those rows)
 const schema = z.object({
   phone: z
     .string()
-    .transform(toDigits)
-    .pipe(z.string().regex(/^05\d{8}$/)),
+    .transform((raw, ctx) => {
+      const phone = toAccountPhone(raw);
+      if (!phone) {
+        ctx.addIssue({ code: "custom", message: "invalid phone" });
+        return z.NEVER;
+      }
+      return phone;
+    }),
 });
-
-
 
 // update phone, allowed once every 10 days
 export const POST = createPostRoute(async (request) => {
@@ -38,7 +39,8 @@ export const POST = createPostRoute(async (request) => {
     where: { id },
     select: { phone: true },
   });
-  if (current?.phone === phone)
+  // the same number, also when the current one is still stored in another format (05…)
+  if (current?.phone && (current.phone === phone || toAccountPhone(current.phone) === phone))
     throw new HttpError("الرقم الجديد مطابق للرقم الحالي", 400);
 
   try {

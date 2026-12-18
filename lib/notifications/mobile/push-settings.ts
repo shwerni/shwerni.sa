@@ -9,14 +9,14 @@ import {
 
 // constants
 import {
-  LEGACY_REMINDER_MINUTES,
   NOTIFICATION_SETTING_DEFAULTS,
   NOTIFICATION_TYPE_SETTING,
   type NotificationSettingKey,
 } from "@/constants/notification-settings";
 
 // which pushes a receiver's settings allow (the app's docs/api/notification-settings.md). a user
-// without a row gets the model's defaults: messages, reminders and new bookings on, offers off.
+// without a row gets the model's defaults: messages, reminders and new bookings on, offers off,
+// a 60-minute reminder lead.
 // a type with no setting (ORDER_CONFIRMED, INSTANT_BOOKED, …) is always pushed and reads nothing.
 // reading never throws: a failed read (the table not pushed yet, a database error) counts as no
 // row, so only offers stop, never a booking, message or reminder notice
@@ -90,15 +90,18 @@ export async function usersAllowing(userIds: string[], key: NotificationSettingK
 }
 
 /**
- * each user's reminder lead in minutes: the row's lead, or today's 5 minutes without a row
+ * each user's reminder lead in minutes: the row's lead, or the default (60) without a row
  * @param userIds receiver ids
  */
 export async function reminderLeads(userIds: string[]) {
   const rows = await readRows(userIds);
-  return new Map(
+  return new Map<string, number>(
     userIds.map((userId) => {
       const row = rows.get(userId);
-      return [userId, row ? toNotificationSettings(row).reminderLead : LEGACY_REMINDER_MINUTES];
+      return [
+        userId,
+        row ? toNotificationSettings(row).reminderLead : NOTIFICATION_SETTING_DEFAULTS.reminderLead,
+      ];
     }),
   );
 }
