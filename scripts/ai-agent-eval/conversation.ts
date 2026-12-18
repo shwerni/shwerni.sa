@@ -1,13 +1,14 @@
 // shwerni ai agent eval: one scripted conversation through the same path as the chat route
 // (app/(pages)/(ai-agent)/shwerni-ai-agent/chat/route.ts): new tools per request, the page's history
-// trim, sanitizeAgentMessages, agentResponse. the streamed reply is read back the way the page's
+// trim, sanitizeAgentMessages, agentTurn (the safety pre-check, then the agent or the fixed safety
+// reply). the streamed reply is read back the way the page's
 // transport reads it, and goes into the next request's history
 
 // packages
 import { parseJsonEventStream, readUIMessageStream, uiMessageChunkSchema, type UIMessageChunk } from "ai";
 
 // lib
-import { agentResponse } from "@/lib/ai-agent/agent";
+import { agentTurn } from "@/lib/ai-agent/agent";
 import { sanitizeAgentMessages } from "@/lib/ai-agent/messages";
 import { createAgentTools } from "@/lib/ai-agent/tools";
 
@@ -75,8 +76,9 @@ function partsOf(message: AgentUIMessage | null): { text: string; tools: ToolCal
   const tools: ToolCall[] = [];
   for (const part of parts) {
     if (!part.type.startsWith("tool-")) continue;
-    const p = part as { type: string; state: string; input?: unknown; output?: unknown; errorText?: string };
+    const p = part as { type: string; toolCallId: string; state: string; input?: unknown; output?: unknown; errorText?: string };
     tools.push({
+      id: p.toolCallId,
       name: p.type.slice("tool-".length) as ToolName,
       input: (p.input ?? {}) as Record<string, unknown>,
       output: p.output,
@@ -119,7 +121,7 @@ export async function runConversation(
 
     let reply: Awaited<ReturnType<typeof readReply>>;
     try {
-      const response = await agentResponse(sanitized.messages, tools, AbortSignal.timeout(EVAL_TURN_TIMEOUT_MS));
+      const response = await agentTurn(sanitized.messages, tools, AbortSignal.timeout(EVAL_TURN_TIMEOUT_MS));
       reply = await readReply(response);
     } catch (e) {
       reply = { message: null, error: e instanceof Error ? e.message : String(e) };

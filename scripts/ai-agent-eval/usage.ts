@@ -1,6 +1,8 @@
-// shwerni ai agent eval: token counts. the agent core (lib/ai-agent/agent.ts) returns a ui stream
-// without usage, and it stays untouched, so the runner reads usage where it passes: every openai
-// response goes through globalThis.fetch, and a copy of its body is read for the usage block
+// shwerni ai agent eval: token counts and latency. the agent core (lib/ai-agent/agent.ts) returns a
+// ui stream without usage, and it stays untouched, so the runner reads usage where it passes: every
+// openai response goes through globalThis.fetch, and a copy of its body is read for the usage block.
+// a call with a named structured output ("safety_check", "judge") is counted on its own row, so
+// the classifier's latency can be read even when it shares the agent's model
 
 // constants
 import { EVAL_MODEL_PRICES } from "@/constants/ai-agent/eval";
@@ -8,6 +10,8 @@ import { EVAL_MODEL_PRICES } from "@/constants/ai-agent/eval";
 export type ModelUsage = { calls: number; input: number; cached: number; output: number };
 
 const totals = new Map<string, ModelUsage>();
+// milliseconds per call, from the request to the last byte of the response
+const latencies = new Map<string, number[]>();
 const pending: Promise<void>[] = [];
 
 type RawUsage = {
@@ -41,7 +45,8 @@ function findUsage(body: string): RawUsage | null {
   return found;
 }
 
-function record(model: string, usage: RawUsage | null) {
+function record(model: string, usage: RawUsage | null, ms: number) {
+  latencies.set(model, [...(latencies.get(model) ?? []), ms]);
   const entry = totals.get(model) ?? { calls: 0, input: 0, cached: 0, output: 0 };
   entry.calls += 1;
   if (usage) {
@@ -56,13 +61,20 @@ function record(model: string, usage: RawUsage | null) {
 export function trackOpenAiUsage() {
   const original = globalThis.fetch;
   globalThis.fetch = async (input, init) => {
+    const started = performance.now();
     const response = await original(input, init);
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     if (!url.includes("api.openai.com")) return response;
 
     let model = "unknown";
     try {
-      model = (JSON.parse(String(init?.body)) as { model?: string }).model ?? model;
+      const body = JSON.parse(String(init?.body)) as {
+        model?: string;
+        text?: { format?: { name?: string } };
+        response_format?: { json_schema?: { name?: string } };
+      };
+      const named = body.text?.format?.name ?? body.response_format?.json_schema?.name;
+      model = `${body.model ?? model}${named ? ` (${named})` : ""}`;
     } catch {
       // not a json body
     }
@@ -70,8 +82,8 @@ export function trackOpenAiUsage() {
       response
         .clone()
         .text()
-        .then((body) => record(model, findUsage(body)))
-        .catch(() => record(model, null)),
+        .then((body) => record(model, findUsage(body), performance.now() - started))
+        .catch(() => record(model, null, performance.now() - started)),
     );
     return response;
   };
@@ -81,11 +93,14 @@ export function trackOpenAiUsage() {
 export async function usageTotals() {
   await Promise.all(pending);
   const models = [...totals.entries()].map(([model, u]) => {
-    const price = EVAL_MODEL_PRICES[model];
+    const price = EVAL_MODEL_PRICES[model.split(" (")[0]];
     const cost = price
       ? ((u.input - u.cached) * price.input + u.cached * price.cached + u.output * price.output) / 1_000_000
       : null;
-    return { model, ...u, cost };
+    const ms = [...(latencies.get(model) ?? [])].sort((a, b) => a - b);
+    const at = (q: number) => (ms.length ? Math.round(ms[Math.min(ms.length - 1, Math.floor(q * ms.length))]) : null);
+    const latency = { avg: ms.length ? Math.round(ms.reduce((a, b) => a + b, 0) / ms.length) : null, p50: at(0.5), p95: at(0.95), max: at(1) };
+    return { model, ...u, cost, latency };
   });
   const cost = models.reduce((sum, m) => sum + (m.cost ?? 0), 0);
   return { models, cost, unpriced: models.filter((m) => m.cost === null).map((m) => m.model) };

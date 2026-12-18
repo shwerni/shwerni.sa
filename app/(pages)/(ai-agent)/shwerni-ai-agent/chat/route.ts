@@ -3,7 +3,7 @@ import { cookies } from "next/headers";
 import { NextResponse, type NextRequest } from "next/server";
 
 // lib
-import { agentResponse } from "@/lib/ai-agent/agent";
+import { agentTurn } from "@/lib/ai-agent/agent";
 import { getAgentClient, guestCookieOptions, isGuestId, newGuestId } from "@/lib/ai-agent/client";
 import { sanitizeAgentMessages } from "@/lib/ai-agent/messages";
 import { hasPreviewAccess } from "@/lib/ai-agent/preview";
@@ -49,7 +49,8 @@ export async function POST(request: NextRequest) {
   if (!sanitized.ok) return fail(sanitized.error, 400);
 
   try {
-    return await agentResponse(sanitized.messages, tools, request.signal);
+    // the safety pre-check, then the agent (or the fixed safety reply)
+    return await agentTurn(sanitized.messages, tools, request.signal);
   } catch (error) {
     console.error("[ai-agent]", error);
     return fail("server_error", 500);

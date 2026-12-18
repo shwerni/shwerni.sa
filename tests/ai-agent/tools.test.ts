@@ -165,9 +165,25 @@ describe("searchConsultants", () => {
 });
 
 describe("showSafety", () => {
-  test("returns the crisis numbers 911, 937 and 1919", async () => {
-    const result = await run(createAgentTools(), "showSafety", {});
-    assert.deepEqual(result.numbers.map((n: any) => n.number), ["911", "937", "1919"]);
+  test("crisis: the card's kind with 911 and 937", async () => {
+    const result = await run(createAgentTools(), "showSafety", { kind: "crisis" });
+    assert.equal(result.kind, "crisis");
+    assert.deepEqual(result.numbers.map((n: any) => n.number), ["911", "937"]);
+  });
+
+  test("abuse: the card's kind with 1919 and 911", async () => {
+    const result = await run(createAgentTools(), "showSafety", { kind: "abuse" });
+    assert.equal(result.kind, "abuse");
+    assert.deepEqual(result.numbers.map((n: any) => n.number), ["1919", "911"]);
+  });
+
+  test("the model reads no safety text, only that the card is shown and to write nothing", async () => {
+    const tools = createAgentTools();
+    const output = await run(tools, "showSafety", { kind: "crisis" });
+    const view = tools.showSafety.toModelOutput({ toolCallId: "t1", input: { kind: "crisis" }, output });
+    const text = JSON.stringify(view);
+    assert.ok(!text.includes("911") && !text.includes("سلامتك"));
+    assert.ok(text.includes("Write nothing"));
   });
 });
 

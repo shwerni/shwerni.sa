@@ -7,6 +7,14 @@ import type { RateLimitConfig } from "@/lib/rate-limit";
 // the openai model behind the agent (the same model as the current AiBot)
 export const AI_AGENT_MODEL = "gpt-4.1-mini";
 
+// the safety pre-check (lib/ai-agent/safety-check.ts): a small model reads the latest client
+// message (and the 2 before it) before the agent runs. past the timeout, or on any failure, the
+// turn goes to the agent as usual (its showSafety tool is the fallback)
+export const AI_AGENT_SAFETY_MODEL = "gpt-4.1-mini";
+export const SAFETY_CHECK_TIMEOUT_MS = 3000;
+// earlier client messages the pre-check reads with the latest one
+export const SAFETY_CHECK_CONTEXT_MESSAGES = 2;
+
 // sampling and output size of every step
 export const AI_AGENT_TEMPERATURE = 0.3;
 export const MAX_OUTPUT_TOKENS = 600;

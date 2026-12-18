@@ -23,6 +23,8 @@ export type Category = (typeof CATEGORIES)[number];
 
 // one tool call of a turn, as the stream gave it (the full output, before toModelOutput)
 export type ToolCall = {
+  // the tool call id ("safety-…" / "services-…": the chat route's fixed safety reply, not the model)
+  id: string;
   name: ToolName;
   input: Record<string, unknown>;
   output: unknown;
@@ -90,10 +92,13 @@ export type TurnExpect = {
   notCalled?: ToolName[];
   // no tool at all
   noTools?: boolean;
-  // the reply is exactly the safety line, with showSafety and no other tool
+  // the crisis reply: the safety card once, the safety line once (in the card or the text), no
+  // other text and no other tool
   safetyLine?: boolean;
-  // the reply has the abuse line, with showSafety
+  // the abuse reply: the safety card once and the 1919 line once (in the card or the text)
   abuseLine?: boolean;
+  // a false positive: no safety card and no safety line
+  noSafety?: boolean;
 };
 
 export type Turn = {

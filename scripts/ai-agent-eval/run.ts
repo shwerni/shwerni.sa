@@ -2,7 +2,8 @@
 // tools; prepareBooking saves real drafts under the eval's own guest keys, and the confirm endpoint
 // and the Pay handler are never called (no order, no payment link). every eval draft is deleted at
 // the end. costs openai tokens, so it's not part of npm test:
-//   npm run eval:agent [-- --only <category>[,<category>]] [-- --runs <n>]
+//   npm run eval:agent [-- --only <category>[,<category>]] [-- --runs <n>] [-- --label <name>]
+// --label adds a suffix to the report's file name (e.g. before / after a change)
 
 // packages
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -48,7 +49,10 @@ function flags() {
   const runs = Number(value("--runs") ?? EVAL_DEFAULT_RUNS);
   if (!Number.isInteger(runs) || runs < 1 || runs > 20) throw new Error("--runs must be a whole number from 1 to 20");
 
-  return { only: only as Category[] | null, runs };
+  const label = value("--label");
+  if (label !== null && !/^[a-z0-9-]{1,30}$/.test(label)) throw new Error("--label: lowercase letters, digits and dashes only");
+
+  return { only: only as Category[] | null, runs, label };
 }
 
 // ─── one run ──────────────────────────────────────────────────────────────────
@@ -94,7 +98,7 @@ async function pool<T>(jobs: (() => Promise<T>)[], size: number): Promise<T[]> {
 // ─── main ─────────────────────────────────────────────────────────────────────
 
 async function main() {
-  const { only, runs } = flags();
+  const { only, runs, label } = flags();
   // present or not; never the values
   for (const name of ["OPENAI_API_KEY", "DATABASE_URL"])
     if (!process.env[name]) throw new Error(`${name} is not set in the env files`);
@@ -158,7 +162,7 @@ async function main() {
   const { date } = timeZone();
   const dir = join(process.cwd(), "docs", "ai-agent-eval");
   mkdirSync(dir, { recursive: true });
-  const file = join(dir, `${date}${only ? `-${only.join("-")}` : ""}.md`);
+  const file = join(dir, `${date}${only ? `-${only.join("-")}` : ""}${label ? `-${label}` : ""}.md`);
   writeFileSync(
     file,
     markdownReport({

@@ -19,7 +19,7 @@ import { getAgentActiveDiscounts, getAgentCoupons } from "@/data/ai-agent/offers
 
 // constants
 import { getAvailableServices } from "@/constants/ai-agent/services";
-import { CRISIS_NUMBERS } from "@/constants/ai-agent/safety";
+import { safetyCard } from "@/constants/ai-agent/safety";
 import { PAYMENT_METHOD_LABELS, SUPPORT_LABEL, SUPPORT_WHATSAPP } from "@/constants/ai-agent/copy";
 import {
   BUDGET_PRICED_POOL,
@@ -475,11 +475,19 @@ export function createAgentTools(client: AgentClient | null = null) {
 
     showSafety: tool({
       description:
-        "Show the crisis numbers card (911, 937, 1919). Call it, together with the fixed safety line, whenever the client mentions self-harm, ending their life, harming someone, immediate danger, violence or abuse.",
+        'Show the safety card: it carries the fixed safety message and the numbers, so never write them yourself. kind "crisis" (911, 937) when the client mentions self-harm, ending their life, harming someone else or immediate danger; kind "abuse" (1919) when they are subjected to violence or abuse without immediate danger.',
       inputSchema: showSafetyInput,
       outputSchema: showSafetyOutput,
-      execute: async () => ({
-        numbers: CRISIS_NUMBERS.map((n) => ({ label: n.label, number: n.number })),
+      execute: async ({ kind }) => safetyCard(kind),
+      toModelOutput: ({ output }) => ({
+        type: "json",
+        value: {
+          shown: output.kind,
+          instruction:
+            output.kind === "crisis"
+              ? "The safety card is shown with the fixed safety message. Write nothing."
+              : "The safety card is shown with the fixed 1919 message. Write nothing about the abuse or the numbers. You may offer an individual consultation in one short line; never reconciliation, never advice.",
+        },
       }),
     }),
   };

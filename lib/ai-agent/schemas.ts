@@ -10,6 +10,7 @@ import { Categories, Gender, Weekday } from "@/lib/generated/prisma/enums";
 
 // constants
 import { SUPPORT_WHATSAPP } from "@/constants/ai-agent/copy";
+import { SAFETY_KINDS } from "@/constants/ai-agent/safety";
 import {
   MAX_ARTICLE_CARDS,
   MAX_CONSULTANT_CARDS,
@@ -104,7 +105,11 @@ export const getSupportInput = z.object({
   reason: z.enum(["refund", "missed_session", "complaint", "payment", "account", "other"]),
 });
 
-export const showSafetyInput = z.object({});
+export const showSafetyInput = z.object({
+  kind: z
+    .enum(SAFETY_KINDS)
+    .describe("crisis: self-harm, ending one's life, harming someone else, immediate danger. abuse: violence or abuse against the client without immediate danger"),
+});
 
 // ─── booking inputs ───────────────────────────────────────────────────────────
 
@@ -248,7 +253,9 @@ export const getSupportOutput = z.object({
   reason: getSupportInput.shape.reason,
 });
 
+// the card shows its kind's fixed line (constants/ai-agent/safety.ts) above the numbers
 export const showSafetyOutput = z.object({
+  kind: z.enum(SAFETY_KINDS),
   numbers: z
     .array(z.object({ label: z.string().max(120), number: z.string().regex(/^\d{3,5}$/) }))
     .max(5),

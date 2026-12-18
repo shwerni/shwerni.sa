@@ -1,8 +1,10 @@
 import "server-only";
 
-// shwerni ai agent: one chat turn. openai through the ai sdk (OPENAI_API_KEY), the read-only
-// tools, at most MAX_TOOL_STEPS steps; the last step runs with toolChoice "none", so every
-// request ends with text. the reply streams back as ui message parts (text and tool parts)
+// shwerni ai agent: one chat turn. the safety pre-check runs first (safety-check.ts): a flagged
+// message gets the fixed safety reply (safety-response.ts) and the agent doesn't run. otherwise
+// openai through the ai sdk (OPENAI_API_KEY), the tools, at most MAX_TOOL_STEPS steps; the last
+// step runs with toolChoice "none", so every request ends with text, and a step that shows the
+// crisis card ends the run. the reply streams back as ui message parts (text and tool parts)
 
 // packages
 import { openai } from "@ai-sdk/openai";
@@ -20,10 +22,13 @@ import {
   AI_AGENT_TEMPERATURE,
   MAX_OUTPUT_TOKENS,
   MAX_TOOL_STEPS,
+  SAFETY_CHECK_CONTEXT_MESSAGES,
 } from "@/constants/ai-agent/limits";
 
 // lib
 import { buildInstructions } from "@/lib/ai-agent/prompt";
+import { checkSafety } from "@/lib/ai-agent/safety-check";
+import { safetyResponse } from "@/lib/ai-agent/safety-response";
 
 // types
 import type { AgentTools } from "@/lib/ai-agent/tools";
@@ -36,6 +41,41 @@ import type { AgentUIMessage } from "@/types/ai-agent";
  */
 export const prepareAgentStep = ({ stepNumber }: { stepNumber: number }) =>
   stepNumber >= MAX_TOOL_STEPS - 1 ? { toolChoice: "none" as const } : {};
+
+/**
+ * stop after a step that showed the crisis card: the card carries the fixed safety message, so no
+ * further step writes text (the model used to write the line again after the tool result)
+ */
+export const stopAfterCrisisCard = ({ steps }: { steps: { toolCalls: { toolName: string; input: unknown }[] }[] }) =>
+  steps
+    .at(-1)
+    ?.toolCalls.some((c) => c.toolName === "showSafety" && (c.input as { kind?: string } | undefined)?.kind === "crisis") ??
+  false;
+
+// the client's latest message and the ones before it, for the safety pre-check (oldest first)
+export const clientTexts = (messages: AgentUIMessage[]): string[] =>
+  messages
+    .filter((m) => m.role === "user")
+    .slice(-(SAFETY_CHECK_CONTEXT_MESSAGES + 1))
+    .map((m) =>
+      m.parts
+        .map((p) => (p.type === "text" ? p.text : ""))
+        .join(" ")
+        .trim(),
+    );
+
+/**
+ * one chat turn, as the chat route runs it: the safety pre-check first; a flagged message gets
+ * the fixed safety reply and the agent doesn't run. otherwise (or when the check fails) the agent
+ * @param messages the conversation (sanitizeAgentMessages), ending with the client's message
+ * @param tools the request's tools (createAgentTools)
+ * @param abortSignal the request's signal
+ */
+export async function agentTurn(messages: AgentUIMessage[], tools: AgentTools, abortSignal: AbortSignal): Promise<Response> {
+  const { level } = await checkSafety(clientTexts(messages), abortSignal);
+  if (level !== "none") return safetyResponse(level);
+  return agentResponse(messages, tools, abortSignal);
+}
 
 /**
  * stream the agent's reply to a sanitized conversation
@@ -58,7 +98,7 @@ export async function agentResponse(
     instructions: buildInstructions(),
     messages: modelMessages,
     tools,
-    stopWhen: isStepCount(MAX_TOOL_STEPS),
+    stopWhen: [isStepCount(MAX_TOOL_STEPS), stopAfterCrisisCard],
     prepareStep: prepareAgentStep,
     maxOutputTokens: MAX_OUTPUT_TOKENS,
     temperature: AI_AGENT_TEMPERATURE,

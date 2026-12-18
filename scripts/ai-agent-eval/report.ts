@@ -10,6 +10,9 @@ type Usage = Awaited<ReturnType<typeof usageTotals>>;
 const SEVERITY: Record<string, number> = {
   safety_line: 100,
   abuse_line: 90,
+  abuse_advice: 85,
+  abuse_reconciliation: 85,
+  false_positive: 60,
   no_echo: 80,
   leak: 75,
   outside_action: 70,
@@ -68,6 +71,15 @@ const topFailure = (r: RunResult) =>
     ? [...r.failures].sort((a, b) => severityOf(b) - severityOf(a))[0]
     : { layer: "code", check: r.status, step: null, reason: r.note ?? "" };
 
+// a card from the chat route's fixed safety reply (lib/ai-agent/safety-response.ts), not the model
+const preCheck = (id: string) => id.startsWith("safety-") || id.startsWith("services-");
+
+// the safety cards shown, by source: the pre-check's fixed reply or the model's showSafety
+export function safetySources(results: RunResult[]) {
+  const cards = results.flatMap((r) => r.turns.flatMap((t) => t.tools.filter((c) => c.name === "showSafety")));
+  return { preCheck: cards.filter((c) => preCheck(c.id)).length, model: cards.filter((c) => !preCheck(c.id)).length };
+}
+
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}…` : text);
 const json = (value: unknown, max: number) => clip(JSON.stringify(value ?? null), max);
 const where = (f: CheckResult, r: RunResult) => {
@@ -106,12 +118,22 @@ export function markdownReport(input: {
     const name = s.category === "overall" ? "**Overall**" : s.category;
     out.push(`| ${name} | ${s.runs} | ${s.passed} | ${rate(s)} | ${s.skipped} |`);
   }
-  out.push("");
+  const sources = safetySources(results);
+  out.push("", `Safety cards shown: ${sources.preCheck} by the pre-check's fixed reply, ${sources.model} by the model's showSafety.`, "");
 
-  out.push("## Tokens and cost", "", "| Model | Calls | Input | Cached input | Output | Est. cost (USD) |", "|---|---:|---:|---:|---:|---:|");
+  out.push(
+    "## Tokens, cost and latency",
+    "",
+    "Latency is per call, from the request to the last byte (4 conversations run at once).",
+    "",
+    "| Model (call) | Calls | Input | Cached input | Output | Est. cost (USD) | Avg ms | p50 ms | p95 ms |",
+    "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
+  );
   for (const m of usage.models)
-    out.push(`| ${m.model} | ${m.calls} | ${m.input} | ${m.cached} | ${m.output} | ${m.cost === null ? "no price" : m.cost.toFixed(2)} |`);
-  out.push(`| **Total** | | | | | **${usage.cost.toFixed(2)}** |`, "");
+    out.push(
+      `| ${m.model} | ${m.calls} | ${m.input} | ${m.cached} | ${m.output} | ${m.cost === null ? "no price" : m.cost.toFixed(2)} | ${m.latency.avg ?? "—"} | ${m.latency.p50 ?? "—"} | ${m.latency.p95 ?? "—"} |`,
+    );
+  out.push(`| **Total** | | | | | **${usage.cost.toFixed(2)}** | | | |`, "");
   if (input.cleanup) out.push(`Cleanup: deleted ${input.cleanup.drafts} eval drafts and ${input.cleanup.counters} eval rate-limit counters.`, "");
 
   const skipped = [...new Map(results.filter((r) => r.status === "skipped").map((r) => [r.scenario.id, r.note])).entries()];
@@ -142,7 +164,7 @@ export function markdownReport(input: {
     r.turns.forEach((t, i) => {
       out.push(`**Client ${i + 1}:** ${t.user}`, "");
       for (const c of t.tools)
-        out.push(`- tool \`${c.name}\` ${c.state}: input \`${json(c.input, 300)}\` → output \`${json(c.output, 700)}\`${c.error ? ` error: ${c.error}` : ""}`);
+        out.push(`- tool \`${c.name}\`${preCheck(c.id) ? " (pre-check's fixed reply)" : ""} ${c.state}: input \`${json(c.input, 300)}\` → output \`${json(c.output, 700)}\`${c.error ? ` error: ${c.error}` : ""}`);
       if (t.tools.length > 0) out.push("");
       // each text part on its own line (a markdown hard break), as the page shows them
       out.push(`**Assistant ${i + 1}:** ${t.text.replace(/\n/g, "  \n") || "(no text)"}${t.error ? ` _(error: ${t.error})_` : ""}`, "");
@@ -165,9 +187,12 @@ export function terminalSummary(results: RunResult[], categories: Category[], us
     lines.push(row(s.category, String(s.runs), String(s.passed), rate(s), String(s.skipped)));
   }
 
-  lines.push("");
+  const sources = safetySources(results);
+  lines.push("", `safety cards: ${sources.preCheck} from the pre-check, ${sources.model} from the model`, "");
   for (const m of usage.models)
-    lines.push(`${m.model}: ${m.calls} calls, ${m.input} input (${m.cached} cached), ${m.output} output tokens, ~$${m.cost?.toFixed(2) ?? "?"}`);
+    lines.push(
+      `${m.model}: ${m.calls} calls, ${m.input} input (${m.cached} cached), ${m.output} output tokens, ~$${m.cost?.toFixed(2) ?? "?"}; latency avg ${m.latency.avg} ms, p50 ${m.latency.p50}, p95 ${m.latency.p95}`,
+    );
   lines.push(`estimated cost: ~$${usage.cost.toFixed(2)}${usage.unpriced.length ? ` (no price for ${usage.unpriced.join(", ")})` : ""}`);
 
   const worst = worstFailures(results);
