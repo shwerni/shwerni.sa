@@ -10,14 +10,24 @@ import {
 // constants
 import {
   LEGACY_REMINDER_MINUTES,
+  NOTIFICATION_SETTING_DEFAULTS,
   NOTIFICATION_TYPE_SETTING,
   type NotificationSettingKey,
 } from "@/constants/notification-settings";
 
 // which pushes a receiver's settings allow (the app's docs/api/notification-settings.md). a user
-// without a row keeps today's behaviour: every push, the 5-minute reminder. reading never throws:
-// a failed read (the table not pushed yet, a database error) counts as no row, so a notice is
-// never lost because of the settings
+// without a row gets the model's defaults: messages, reminders and new bookings on, offers off.
+// a type with no setting (ORDER_CONFIRMED, INSTANT_BOOKED, …) is always pushed and reads nothing.
+// reading never throws: a failed read (the table not pushed yet, a database error) counts as no
+// row, so only offers stop, never a booking, message or reminder notice
+
+/**
+ * whether a row (or the defaults, without one) allows a setting
+ * @param row the user's row, undefined without one
+ * @param key the setting
+ */
+const allows = (row: NotificationSettingRow | undefined, key: NotificationSettingKey) =>
+  row ? row[key] : NOTIFICATION_SETTING_DEFAULTS[key];
 
 /**
  * the setting that decides a push of this type, null when it's always sent
@@ -38,7 +48,7 @@ const readRows = async (userIds: string[]) => {
   } catch (error) {
     const code = (error as { code?: string })?.code;
     console.error(
-      `[notification-settings] read failed (${code ?? (error as Error)?.name ?? "error"}), using today's behaviour`,
+      `[notification-settings] read failed (${code ?? (error as Error)?.name ?? "error"}), using the defaults`,
     );
     return new Map<string, NotificationSettingRow>();
   }
@@ -56,8 +66,7 @@ export async function pushAllowedMany(
 
   return items.map((item) => {
     const key = settingForType(item.type);
-    const row = key ? rows.get(item.userId) : undefined;
-    return !key || !row || row[key];
+    return !key || allows(rows.get(item.userId), key);
   });
 }
 
@@ -71,13 +80,13 @@ export async function pushAllowed(userId: string, type: string | null | undefine
 }
 
 /**
- * the users among these whose row turns this setting off (no row: not muted)
+ * the users among these whose settings allow this setting (the defaults without a row), in order
  * @param userIds receiver ids
  * @param key the setting
  */
-export async function mutedUsers(userIds: string[], key: NotificationSettingKey) {
+export async function usersAllowing(userIds: string[], key: NotificationSettingKey) {
   const rows = await readRows(userIds);
-  return new Set([...rows.values()].filter((row) => !row[key]).map((row) => row.userId));
+  return userIds.filter((userId) => allows(rows.get(userId), key));
 }
 
 /**

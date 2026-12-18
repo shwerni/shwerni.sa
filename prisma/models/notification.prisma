@@ -79,9 +79,9 @@ model NotificationCampaign {
   @@map("notification_campaigns")
 }
 
-// which kinds of notifications an account receives (the app's الإعدادات). no row = today's
-// behaviour (every push, the 5-minute reminder); the row is created by the first GET or PATCH
-// of /api/mobile/settings/notifications with the defaults below
+// which kinds of notifications an account receives (the app's الإعدادات). no row = the defaults
+// below for the switches (offers off) and today's 5-minute reminder; the row is created by the
+// first GET or PATCH of /api/mobile/settings/notifications
 model NotificationSetting {
   id           String   @id @default(cuid())
   userId       String   @unique

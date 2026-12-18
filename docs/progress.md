@@ -8085,3 +8085,17 @@ The main findings:
 - Run `prisma db push` for `notification_settings`. Until then the settings routes answer 404 and every sender keeps today's behaviour.
 - Approve the dispatch re-check in the cron route (the diff in the report).
 - The website's profile edit turns a hidden profile visible again (`status: true`). Keep it, or make it keep the switch like the app?
+
+## 2026-12-18: notification settings follow-up: no row = the defaults, the cron dispatch re-check
+
+Replaces two points of the entry above (Ziad's review):
+- **No settings row = the model's defaults**, not today's behaviour: messages, reminders and new bookings on, offers off. Offers (the promotion categories and campaigns) are now pushed only to users who turned them on. A failed settings read also counts as no row, so only offers stop, never a booking, message or reminder notice. The reminder lead without a row is still today's 5 minutes (unchanged).
+- **The cron dispatch re-check is applied** (`app/api/cron/mobile/notifications/dispatch/route.ts`, approved by Ziad): a due scheduled row is pushed only when the receiver's settings allow its kind. The row stays claimed (sent) for the bell list.
+- Campaign fan-out: `usersAllowing(userIds, "promotions")`, so only `promotions` is checked.
+- Never filtered, whatever the settings: the instant-session voip ring (`dispatchIncomingCall`, and the room ring in `lib/api/room/ring-participant.ts`, which doesn't read the settings), `INSTANT_BOOKED` and `ORDER_CONFIRMED` (no setting in the map: always allowed, no settings read).
+
+**Files:** `lib/notifications/mobile/{push-settings, campaign-fanout}.ts`, `app/api/cron/mobile/notifications/dispatch/route.ts`, `app/api/mobile/settings/notifications/route.ts` and `prisma/models/notification.prisma` (comments only), `tests/mobile/notification-push.test.ts`.
+
+**Tests added:** `pushAllowedMany` for a user with no row (the defaults per type), a user with promotions off, and the instant ring and order confirmations with every setting off, with no row and on a failed read. Also `notifyInstantBooked` with every setting off (the ring and the push go out), the campaign (no row and promotions off not pushed; only promotions counts), and the cron dispatch (no row, promotions off, reminders off, the ring and confirmations with all off, a failed read).
+
+**Open question for Ziad:** the reminder lead without a row is 5 minutes (today's), while GET answers the default 60 and creates the row. Keep 5 for users who never opened the settings, or use 60?

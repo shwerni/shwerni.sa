@@ -21,8 +21,8 @@ import { notificationSettingsPatchSchema } from "@/schemas/mobile/notification-s
 import type { NotificationSettings } from "@/constants/notification-settings";
 
 // the app's الإعدادات (docs/api/notification-settings.md). the user comes from the session only.
-// an account without a row keeps today's behaviour; the first GET creates the row with the
-// defaults (offers off), so what the screen shows is what the senders apply from then on
+// the senders treat an account without a row as the defaults (offers off); the first GET
+// creates the row with those defaults, so the screen and the senders read the same row
 
 /**
  * run a settings read or write; before the schema push the table doesn't exist: 404, which the

@@ -1,7 +1,8 @@
 /* eslint-disable @typescript-eslint/no-require-imports, @typescript-eslint/no-explicit-any */
 // the senders and the app's notification settings: sendNotification, the campaign fan-out, the chat
-// notice and the booking reminders, with the real push-settings rules. a user without a settings row
-// keeps today's behaviour. the database, expo and the whatsapp sender are recorders
+// notice, the booking reminders, the instant ring and the cron dispatch, with the real push-settings
+// rules. a user without a settings row gets the model's defaults (offers off). the database, expo,
+// the voip ring and the whatsapp sender are recorders
 import { beforeEach, describe, test } from "node:test";
 import assert from "node:assert/strict";
 
@@ -14,6 +15,9 @@ const world = {
   pushes: [] as any[],
   whatsapps: [] as any[],
   logs: [] as string[],
+  rings: [] as any[],
+  // the cron dispatch: the due rows, with their receivers' tokens
+  due: [] as any[],
 };
 
 const row = (userId: string, over: Record<string, unknown> = {}) => ({
@@ -37,7 +41,14 @@ const db: any = {
       world.bulk.push(...data);
       return { count: data.length };
     },
+    // the cron: the due ids first, then the claimed rows with their users' tokens
+    findMany: async ({ include }: any) =>
+      include
+        ? world.due.map((n) => ({ ...n, user: { pushTokens: [{ token: `token-${n.userId}` }] } }))
+        : world.due.map((n) => ({ id: n.id })),
+    updateMany: async () => ({ count: world.due.length }),
   },
+  notificationCampaign: { findMany: async () => [] },
   pushToken: {
     findMany: async ({ where }: any) => {
       world.tokenQueries.push(where);
@@ -66,13 +77,27 @@ stubModule("@/lib/notifications/site", {
   },
 });
 stubModule("@/data/mobile/owner-chats", { clientLabel: (name: string) => name });
+stubModule("@/lib/api/room/dispatch", {
+  dispatchIncomingCall: async (...args: unknown[]) => {
+    world.rings.push(args);
+  },
+});
+stubModule("@/lib/api/realtime/consultant-busy", {
+  consultantBusyPayload: (order: any) => ({ consultantId: order.consultant.userId, meetingId: "mid-9" }),
+});
+stubModule("@/lib/api/routes/cron-auth", { isCronRequest: () => true });
 
 const { sendNotification } = require("@/lib/notifications/mobile/send-notification");
 const { fanOutCampaign } = require("@/lib/notifications/mobile/campaign-fanout");
 const { notifyChatMessage } = require("@/lib/notifications/mobile/notify/chat");
 const { mobileNotifyOrderConfirmed, reminderPlan } = require("@/lib/notifications/mobile/notify/reservation");
 const { settingForType, pushAllowedMany } = require("@/lib/notifications/mobile/push-settings");
+const { notifyInstantBooked } = require("@/lib/notifications/mobile/notify/instant");
+const dispatchRoute = require("@/app/api/cron/mobile/notifications/dispatch/route");
 const { meetingDateTime } = require("@/utils/date");
+
+// every switchable setting off
+const allOff = { messages: false, reminders: false, newBookings: false, promotions: false };
 
 const originalError = console.error;
 const originalInfo = console.info;
@@ -85,6 +110,8 @@ beforeEach(() => {
   world.pushes = [];
   world.whatsapps = [];
   world.logs = [];
+  world.rings = [];
+  world.due = [];
   console.error = (...args: unknown[]) => world.logs.push(args.map(String).join(" "));
   console.info = (...args: unknown[]) => world.logs.push(args.map(String).join(" "));
 });
@@ -114,14 +141,40 @@ describe("which setting decides a type", () => {
     assert.deepEqual(await pushAllowedMany([{ userId: "u1", type: "ORDER_CONFIRMED" }]), [true]);
     assert.deepEqual(world.logs, []);
   });
+
+  test("a user with no row gets the model's defaults: messages, reminders, bookings on; offers off", async () => {
+    const types = ["CHAT_MESSAGE", "SESSION_REMINDER", "NEW_BOOKING", "MARKETING_CONSULTANTS", "COUPON", "SEASONAL_OFFER", "REVIEW_REMINDER", "LINK"];
+    assert.deepEqual(
+      await pushAllowedMany(types.map((type) => ({ userId: "no-row", type }))),
+      [true, true, true, false, false, false, false, false],
+    );
+  });
+
+  test("a user with promotions off: only the offers are blocked", async () => {
+    world.settings.set("u2", row("u2", { promotions: false }));
+    assert.deepEqual(
+      await pushAllowedMany(["CHAT_MESSAGE", "SESSION_REMINDER", "NEW_BOOKING", "COUPON", "LINK"].map((type) => ({ userId: "u2", type }))),
+      [true, true, true, false, false],
+    );
+  });
+
+  test("the instant ring and order confirmations pass with every setting off, with no row and on a failed read", async () => {
+    world.settings.set("off", row("off", allOff));
+    const items = ["off", "no-row"].flatMap((userId) =>
+      ["INSTANT_BOOKED", "ORDER_CONFIRMED"].map((type) => ({ userId, type })),
+    );
+    assert.deepEqual(await pushAllowedMany(items), [true, true, true, true]);
+    world.settingsFail = true;
+    assert.deepEqual(await pushAllowedMany(items), [true, true, true, true]);
+  });
 });
 
 describe("sendNotification", () => {
-  test("no settings row: pushed as today, offers included", async () => {
+  test("no settings row: the defaults (a booking is pushed, an offer isn't, both keep the bell row)", async () => {
     await instant("u1", "COUPON");
     await instant("u1", "NEW_BOOKING");
     assert.equal(world.notifications.length, 2);
-    assert.equal(world.pushes.length, 2);
+    assert.deepEqual(world.pushes.map((p) => p.data.type), ["NEW_BOOKING"]);
   });
 
   test("a kind switched off keeps its bell row but isn't pushed", async () => {
@@ -142,13 +195,13 @@ describe("sendNotification", () => {
   });
 
   test("order confirmations and the instant ring are always pushed", async () => {
-    world.settings.set("u1", row("u1", { messages: false, reminders: false, newBookings: false, promotions: false }));
+    world.settings.set("u1", row("u1", allOff));
     await instant("u1", "ORDER_CONFIRMED");
     await instant("u1", "INSTANT_BOOKED");
     assert.equal(world.pushes.length, 2);
   });
 
-  test("a failed settings read pushes as today and logs no user id", async () => {
+  test("a failed settings read uses the defaults (a booking is still pushed) and logs no user id", async () => {
     world.settingsFail = true;
     world.settings.set("u1", row("u1", { newBookings: false }));
     await instant("u1", "NEW_BOOKING");
@@ -166,7 +219,8 @@ describe("sendNotification", () => {
 });
 
 describe("campaigns", () => {
-  test("every user gets the bell row; the push skips users whose row turns offers off", async () => {
+  test("every user gets the bell row; the push goes only to users with promotions on", async () => {
+    // u1: no row (offers off by default), u2: promotions off, u3: promotions on
     world.settings.set("u2", row("u2", { promotions: false }));
     world.settings.set("u3", row("u3", { promotions: true }));
     const reached = await fanOutCampaign({
@@ -174,11 +228,18 @@ describe("campaigns", () => {
     });
     assert.equal(reached, 3);
     assert.deepEqual(world.bulk.map((n) => n.userId), ["u1", "u2", "u3"]);
-    assert.deepEqual(world.pushes.map((p) => p.to), ["token-u1", "token-u3"]);
+    assert.deepEqual(world.tokenQueries, [{ userId: { in: ["u3"] } }]);
+    assert.deepEqual(world.pushes.map((p) => p.to), ["token-u3"]);
+  });
+
+  test("only promotions counts: every other setting off still gets the offer", async () => {
+    world.settings.set("u1", row("u1", { ...allOff, promotions: true }));
+    await fanOutCampaign({ id: "c3", title: "عرض", message: "خصم", audience: "ALL", type: null, targetId: null, actionCategory: null });
+    assert.deepEqual(world.pushes.map((p) => p.to), ["token-u1"]);
   });
 
   test("nobody to push: no token query and no push", async () => {
-    for (const id of ["u1", "u2", "u3"]) world.settings.set(id, row(id));
+    world.settings.set("u1", row("u1"));
     await fanOutCampaign({ id: "c2", title: "عرض", message: "خصم", audience: "ALL", type: null, targetId: null, actionCategory: null });
     assert.equal(world.bulk.length, 3);
     assert.deepEqual(world.tokenQueries, []);
@@ -261,5 +322,58 @@ describe("the booking reminders", () => {
     await mobileNotifyOrderConfirmed(order(meetingIn(0), "INSTANT"));
     assert.equal(reminders().length, 0);
     assert.deepEqual(world.logs, []);
+  });
+});
+
+describe("the instant ring", () => {
+  const instantOrder = {
+    oid: 77, author: "client-1", name: "عميل", type: "INSTANT", meeting: [{ date: "2026-12-18", time: "10:00" }],
+    consultant: { name: "مستشار", userId: "owner-1" },
+  };
+
+  test("a consultant with every setting off still gets the voip ring and the INSTANT_BOOKED push", async () => {
+    world.settings.set("owner-1", row("owner-1", allOff));
+    await notifyInstantBooked(instantOrder);
+    assert.equal(world.rings.length, 1);
+    assert.equal(world.rings[0][0], "owner-1");
+    assert.deepEqual(world.pushes.map((p) => [p.to, p.data.type]), [["token-owner-1", "INSTANT_BOOKED"]]);
+  });
+});
+
+describe("the cron dispatch", () => {
+  const dueRow = (id: string, userId: string, type: string) => ({
+    id, userId, type, title: "ت", message: "ن", targetId: null, actionCategory: null,
+  });
+  const run = async () => {
+    const res = await dispatchRoute.GET(new Request("https://shwerni.test/api/cron/mobile/notifications/dispatch"));
+    return res.json();
+  };
+
+  test("a due row is pushed only when its receiver's settings allow it; every row stays claimed", async () => {
+    world.settings.set("promo-off", row("promo-off", { promotions: false }));
+    world.settings.set("reminders-off", row("reminders-off", { reminders: false }));
+    world.settings.set("all-off", row("all-off", allOff));
+    world.due = [
+      dueRow("1", "no-row", "SESSION_REMINDER"),
+      dueRow("2", "no-row", "COUPON"),
+      dueRow("3", "promo-off", "LINK"),
+      dueRow("4", "promo-off", "SESSION_REMINDER"),
+      dueRow("5", "reminders-off", "SESSION_REMINDER"),
+      dueRow("6", "all-off", "INSTANT_BOOKED"),
+      dueRow("7", "all-off", "ORDER_CONFIRMED"),
+    ];
+    const body = await run();
+    assert.equal(body.dispatched, 7);
+    assert.deepEqual(
+      world.pushes.map((p) => p.data.notificationId),
+      ["1", "4", "6", "7"],
+    );
+  });
+
+  test("a failed settings read: the defaults (reminders and the ring pushed, offers not)", async () => {
+    world.settingsFail = true;
+    world.due = [dueRow("1", "u1", "SESSION_REMINDER"), dueRow("2", "u1", "SEASONAL_OFFER"), dueRow("3", "u1", "INSTANT_BOOKED")];
+    await run();
+    assert.deepEqual(world.pushes.map((p) => p.data.notificationId), ["1", "3"]);
   });
 });

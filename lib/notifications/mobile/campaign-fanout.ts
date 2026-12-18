@@ -4,7 +4,7 @@ import {
   sendPushNotifications,
   type PushMessage,
 } from "@/lib/notifications/mobile/mobile-push";
-import { mutedUsers } from "@/lib/notifications/mobile/push-settings";
+import { usersAllowing } from "@/lib/notifications/mobile/push-settings";
 
 interface CampaignInput {
   id: string;
@@ -61,10 +61,9 @@ export async function fanOutCampaign(campaign: CampaignInput) {
     })),
   });
 
-  // every user keeps the in-app row; the push skips the users whose settings turn offers off
-  // (users without a settings row are pushed as before)
-  const muted = await mutedUsers(userIds, "promotions");
-  const pushed = muted.size ? userIds.filter((userId) => !muted.has(userId)) : userIds;
+  // every user keeps the in-app row; the push goes only to users whose offers setting is on
+  // (offers are opt-in: off without a settings row). only "promotions" is checked
+  const pushed = await usersAllowing(userIds, "promotions");
 
   const tokens = pushed.length
     ? await prisma.pushToken.findMany({
