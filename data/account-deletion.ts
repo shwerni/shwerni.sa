@@ -8,6 +8,7 @@ import prisma from "@/lib/database/db";
 
 // prisma types
 import { PaymentState, UserRole } from "@/lib/generated/prisma/enums";
+import type { DbTx } from "@/lib/database/tx";
 
 // lib
 import { rateLimit } from "@/lib/rate-limit";
@@ -201,9 +202,19 @@ export async function liveUserIdByPhone(phone: string): Promise<string | null> {
  *   notifications), signed pleading documents, daftra clients, the blocked list, whatsapp bot rows
  */
 export async function anonymizeAccount(userId: string): Promise<void> {
+  await prisma.$transaction((tx) => anonymizeUserInTx(tx, userId),
+  // about 20 statements over the network: more room than prisma's 5 second default, all or nothing
+  { maxWait: 10_000, timeout: 30_000 });
+}
+
+/**
+ * anonymizeAccount's statements, in the caller's transaction (a consultant's closure runs them with
+ * its own, all or nothing)
+ */
+export async function anonymizeUserInTx(tx: DbTx, userId: string): Promise<void> {
   const label = DELETED_USER_LABEL;
 
-  await prisma.$transaction(async (tx) => {
+  {
     const user = await tx.user.findUniqueOrThrow({
       where: { id: userId },
       select: { phone: true },
@@ -278,7 +289,5 @@ export async function anonymizeAccount(userId: string): Promise<void> {
       },
     });
     if (user.phone) await tx.verificationToken.deleteMany({ where: { phone: user.phone } });
-  },
-  // about 20 statements over the network: more room than prisma's 5 second default, all or nothing
-  { maxWait: 10_000, timeout: 30_000 });
+  }
 }

@@ -42,6 +42,14 @@ export const POST = createPostRoute(async (request: NextRequest) => {
           where: { token: voipToken, userId: user.id },
         })
       : null,
+    // the voip token register-token stored on a device row (that row's notification token may
+    // stay, when only voipToken is sent)
+    hasVoip
+      ? prisma.pushToken.updateMany({
+          where: { voipToken, userId: user.id },
+          data: { voipToken: null, voipType: null },
+        })
+      : null,
   ]);
 
   return { success: true };

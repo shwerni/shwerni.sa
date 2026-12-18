@@ -17,3 +17,15 @@ export const DELETION_BLOCKERS = {
 } as const;
 
 export type DeletionBlockerCode = keyof typeof DELETION_BLOCKERS;
+
+// a consultant's account closure (POST /owner/account/closure): the blocker, in the clients' style
+export const CLOSURE_BLOCKERS = {
+  upcoming_sessions:
+    "لديك جلسات قادمة مدفوعة مع عملائك. أكملها أو تواصل مع الدعم لإلغائها قبل إغلاق الحساب.",
+} as const;
+
+export type ClosureBlockerCode = keyof typeof CLOSURE_BLOCKERS;
+
+// the closure's 409 (with the blockers), and the answer to a profile edit once it's asked
+export const CLOSURE_BLOCKED = "لا يمكن إغلاق الحساب الآن";
+export const CLOSURE_REQUESTED = "تم طلب إغلاق هذا الحساب، لا يمكن تعديل الملف";

@@ -38,6 +38,14 @@
     {
       "path": "/api/cron/mobile/room/call",
       "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/api/cron/mobile/room/rings",
+      "schedule": "* * * * *"
+    },
+    {
+      "path": "/api/cron/consultants/closures",
+      "schedule": "0 2 * * *"
     }
   ],
   "functions": {

@@ -21,6 +21,10 @@ import { getOwnerbyAuthor } from "@/data/consultant";
 import { getTaxCommission } from "@/data/admin/settings/finance";
 import { getPricingSettings } from "@/data/admin/settings/pricing";
 import { consultantPriceData } from "@/data/consultant-prices";
+import { isClosingConsultant } from "@/data/consultant-closure";
+
+// constants
+import { CLOSURE_REQUESTED } from "@/constants/account";
 
 // utils
 import {
@@ -85,6 +89,10 @@ const saveConsultantProfile = async (
   try {
     // get consultant if exist
     const consultant = await getOwnerbyAuthor(author);
+
+    // a closure was asked: the profile stays hidden, no edit can publish it again
+    if (consultant && (await isClosingConsultant(consultant.cid)))
+      return { state: false, message: CLOSURE_REQUESTED };
 
     // prices: the consultant's own lengths (their override from the database, never the client's)
     // against the cached settings. a new or changed price must meet its minimum; a stored price
@@ -252,6 +260,10 @@ export const ownerVisibility = async (author: string, state: boolean) => {
         state: false,
         message: "حدث حطأ ما برجاء المحاولة مرة اخري",
       };
+
+    // a closure was asked: the profile stays hidden
+    if (state && (await isClosingConsultant(consultant.cid)))
+      return { state: false, message: CLOSURE_REQUESTED };
 
     // update current owner
     await prisma.consultant.update({

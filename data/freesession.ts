@@ -5,6 +5,7 @@ import prisma from "@/lib/database/db";
 // prisma data
 import { checkMeetingTimeConflict } from "./order/reserveation";
 import { lockConsultantBookings } from "./booking/lock";
+import { isClosingConsultant } from "./consultant-closure";
 
 // lib
 import { dateTimeToString, getWeekStartSaturday, riyadhDateString, timeZone } from "@/utils/date";
@@ -79,6 +80,9 @@ export const reserveFreeSession = async (formdata: freeSessionSchemaType) => {
 
     // data
     const data = parsed.data;
+
+    // a consultant who asked to close the account takes no new booking
+    if (await isClosingConsultant(data.cid)) return null;
 
     // this phone number or user
     // const user = await prisma.freeSession.findMany({

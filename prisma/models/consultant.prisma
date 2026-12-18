@@ -224,3 +224,20 @@ model BankAccount {
   @@index([iban])
   @@map("bank_accounts")
 }
+
+// a consultant's account closure, asked from the app (POST /owner/account/closure). from the
+// request on, the profile is hidden and no new booking is taken; the admin dashboard sets
+// earningsPaidAt once the pending earnings are paid out, then the daily closure cron anonymizes
+// the account and sets closedAt. no relation: the row outlives the anonymized consultant as is
+model ConsultantClosure {
+  id             String    @id @default(cuid())
+  consultantId   Int       @unique
+  userId         String
+  requestedAt    DateTime  @default(now())
+  // set by the admin dashboard after paying the consultant's pending earnings
+  earningsPaidAt DateTime?
+  closedAt       DateTime?
+
+  @@index([closedAt, earningsPaidAt])
+  @@map("consultant_closures")
+}

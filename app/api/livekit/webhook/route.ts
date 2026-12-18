@@ -7,6 +7,9 @@ import prisma from "@/lib/database/db";
 // prisma data
 import { writeMeetingLog } from "@/data/meeting-log";
 
+// lib
+import { cancelCallerRings } from "@/lib/api/room/call-ring";
+
 // ten minutes present marks a participant as attended
 const ATTENDANCE_THRESHOLD_SECONDS = 600;
 
@@ -89,6 +92,15 @@ export const POST = async (request: Request) => {
           },
         }),
       ]);
+
+      // the caller left before the callee answered: end their still-active rings (callEnded +
+      // the missed call). it never throws into the webhook
+      await cancelCallerRings(meetingId, participant).catch((error: unknown) =>
+        console.error(
+          "[call-ring] cancel failed",
+          error instanceof Error ? error.message : "unknown error",
+        ),
+      );
 
       // meeting log, only when attended flipped (system). last step, and it never throws
       if (record.attended !== attended)

@@ -6,6 +6,7 @@ import prisma from "@/lib/database/db";
 import { logBookedMeeting } from "@/data/meeting-log";
 import { lockConsultantBookings } from "@/data/booking/lock";
 import { checkMeetingTimeConflict } from "@/data/order/reserveation";
+import { isClosingConsultant } from "@/data/consultant-closure";
 
 // prisma types
 import {
@@ -55,6 +56,15 @@ export const reserveProgram = async (
         state: false,
         code: "info",
         message: "بيانات النموذج غير صالحة، برجاء مراجعتها والمحاولة مرة أخرى",
+      } satisfies ReserveResult<never>;
+    }
+
+    // a consultant who asked to close the account takes no new booking
+    if (await isClosingConsultant(data.cid)) {
+      return {
+        state: false,
+        code: "info",
+        message: "هذا المستشار غير متاح حالياً",
       } satisfies ReserveResult<never>;
     }
 

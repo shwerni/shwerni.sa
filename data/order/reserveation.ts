@@ -47,6 +47,7 @@ import {
 } from "@/lib/generated/prisma/enums";
 import { Prisma } from "@/lib/generated/prisma/client";
 import { holdInstantPaymentIfTaken } from "@/data/instant-payment";
+import { isClosingConsultant } from "@/data/consultant-closure";
 
 // constants
 import { UNPAID_HOLD_MINUTES } from "@/constants/booking";
@@ -123,6 +124,14 @@ export const reserveConsultant = async (
 
     // a center consultant is bookable only while the center is published (no preview exception)
     if (owner.center && owner.center.status !== CenterState.PUBLISHED)
+      return {
+        state: false,
+        code: "owner_missing",
+        message: "هذا المستشار غير متاح حالياً",
+      };
+
+    // a consultant who asked to close the account takes no new booking
+    if (await isClosingConsultant(data.cid))
       return {
         state: false,
         code: "owner_missing",

@@ -53,9 +53,35 @@ model PushToken {
   createdAt  DateTime @default(now())
   // the app last registered this token (every open / sign-in); not seen for 30 days = inactive
   lastSeenAt DateTime @default(now())
+  // this device's voip token, sent with register-token (APNS_VOIP on ios, FCM on android). only
+  // app builds that end a ring from callEnded send it, so an ios token here gets callEnded; ios
+  // tokens only in voip_push_tokens (room/token, older builds) never do
+  voipToken  String?
+  voipType   VoipTokenType?
 
   @@index([userId])
+  @@index([voipToken])
   @@map("push-tokens")
+}
+
+// one voip ring (dispatchIncomingCall) to one callee, kept to send callEnded only while the ring
+// is active (under 45s, not answered, nothing sent yet) and the missed call once
+model CallRing {
+  id         String    @id @default(cuid())
+  // the meeting mid (the ring's serverCallId)
+  meetingId  String
+  calleeId   String
+  callerId   String
+  // from the meeting (the client's or the consultant's name), never from the request
+  callerName String
+  ringedAt   DateTime  @default(now())
+  endedAt    DateTime?
+  // answered | cancelled | unanswered | superseded | expired
+  endReason  String?
+
+  @@index([meetingId, calleeId, endedAt])
+  @@index([endedAt, ringedAt])
+  @@map("call_rings")
 }
 
 model NotificationCampaign {

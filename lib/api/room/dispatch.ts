@@ -1,11 +1,18 @@
 // packages
+import { randomUUID } from "node:crypto";
 import http2 from "node:http2";
 import jwt from "jsonwebtoken";
 
 // utils
 import { HttpError } from "@/lib/api/http-error";
-import prisma from "@/lib/database/db";
 import { messaging } from "@/lib/api/room/firebase-admin";
+
+// data
+import { recordRing } from "@/data/mobile/call-rings";
+import { dropVoipToken, voipDevices, type VoipDevice } from "@/data/mobile/voip-devices";
+
+// prisma types
+import { VoipTokenType } from "@/lib/generated/prisma/enums";
 
 // shape expected by expo-callkit-telecom's native voip push parsing
 interface IncomingCallEvent {
@@ -19,6 +26,23 @@ interface IncomingCallEvent {
     avatarUrl?: string;
   };
 }
+
+// ends a ringing call on the device (the app's callEnded contract): eventId a new uuid per push,
+// serverCallId the meeting id as on the ring
+interface CallEndedPush {
+  eventId: string;
+  serverCallId: string;
+  reason?: "remoteEnded" | "unanswered";
+}
+
+// the apns provider settings; without any of them apns is skipped quietly (fcm still goes out)
+const apnsConfigured = () =>
+  !!(
+    process.env.APNS_AUTH_KEY &&
+    process.env.APNS_KEY_ID &&
+    process.env.APNS_TEAM_ID &&
+    process.env.APNS_BUNDLE_ID
+  );
 
 // apns requires a fresh es256 jwt signed with the .p8 auth key, valid up
 // to 1hr — cached so we don't resign on every single push
@@ -59,7 +83,7 @@ interface ApnsResult {
 const sendApnsVoipPush = (
   env: ApnsEnv,
   deviceToken: string,
-  event: IncomingCallEvent,
+  payload: { incomingCall: IncomingCallEvent } | { callEnded: CallEndedPush },
 ) =>
   new Promise<ApnsResult>((resolve, reject) => {
     const client = http2.connect(APNS_HOSTS[env]);
@@ -99,45 +123,50 @@ const sendApnsVoipPush = (
       reject(err);
     });
 
-    req.end(JSON.stringify({ incomingCall: event }));
+    req.end(JSON.stringify(payload));
   });
 
+const isBadDeviceToken = (result: ApnsResult) =>
+  result.status === 400 && result.reason === "BadDeviceToken";
+
+// what one device push came to: delivered, the token removed (apple refused it), or not sent
+// (apns isn't configured)
+type PushOutcome = "sent" | "gone" | "skipped";
+
 /**
- * send a voip push through the configured apns environment; development builds register
- * sandbox tokens, so a BadDeviceToken from production is retried once on sandbox
- * @returns false when apple reports the token unregistered (410), after deleting it
+ * send a voip push through the configured apns environment (APNS_ENV, sandbox by default). a
+ * token of the other environment (development builds register sandbox tokens) answers
+ * BadDeviceToken, so that's retried once on the other one; a 410, or BadDeviceToken on both,
+ * removes the token. errors carry the status and apple's reason only, never the token or the key
  */
 const sendApnsVoipWithFallback = async (
   userId: string,
   deviceToken: string,
-  event: IncomingCallEvent,
-): Promise<boolean> => {
+  payload: { incomingCall: IncomingCallEvent } | { callEnded: CallEndedPush },
+): Promise<PushOutcome> => {
+  if (!apnsConfigured()) return "skipped";
+
   const primary: ApnsEnv =
     process.env.APNS_ENV === "production" ? "production" : "sandbox";
 
-  let result = await sendApnsVoipPush(primary, deviceToken, event);
+  let result = await sendApnsVoipPush(primary, deviceToken, payload);
 
-  if (
-    primary === "production" &&
-    result.status === 400 &&
-    result.reason === "BadDeviceToken"
-  ) {
-    result = await sendApnsVoipPush("sandbox", deviceToken, event);
+  if (isBadDeviceToken(result)) {
+    const other: ApnsEnv = primary === "production" ? "sandbox" : "production";
+    result = await sendApnsVoipPush(other, deviceToken, payload);
   }
 
   // token no longer active for this app: drop it so we stop ringing a dead device
-  if (result.status === 410) {
-    await prisma.voipPushToken.deleteMany({
-      where: { userId, token: deviceToken },
-    });
-    return false;
+  if (result.status === 410 || isBadDeviceToken(result)) {
+    await dropVoipToken(userId, deviceToken);
+    return "gone";
   }
 
   if (result.status < 200 || result.status >= 300) {
     throw new Error(`apns voip push failed: ${result.status} ${result.reason ?? ""}`);
   }
 
-  return true;
+  return "sent";
 };
 
 // fcm data message — no "notification" key, so it's delivered as a plain
@@ -148,39 +177,114 @@ const sendApnsVoipWithFallback = async (
 // own serverless invocation
 const sendFcmVoipPush = async (
   deviceToken: string,
-  event: IncomingCallEvent,
-) => {
+  payload: { incomingCall: IncomingCallEvent } | { callEnded: CallEndedPush },
+): Promise<PushOutcome> => {
+  const messageType = "incomingCall" in payload ? "incomingCall" : "callEnded";
   await messaging().send({
     token: deviceToken,
-    data: {
-      messageType: "incomingCall",
-      incomingCall: JSON.stringify(event),
-    },
+    data:
+      "incomingCall" in payload
+        ? { messageType, incomingCall: JSON.stringify(payload.incomingCall) }
+        : { messageType, callEnded: JSON.stringify(payload.callEnded) },
     android: { priority: "high" },
   });
+  return "sent";
 };
 
-// looks up the callee's latest voip token and sends through whichever
-// transport they're registered on — returns false if they have no token
-// on file (never opened the app / never granted push) or apple reports it
-// unregistered (the row is deleted), rather than throwing,
-// since a caller not being reachable isn't itself an error
+// one device, through its transport
+const pushToDevice = (
+  userId: string,
+  device: VoipDevice,
+  payload: { incomingCall: IncomingCallEvent } | { callEnded: CallEndedPush },
+) =>
+  device.type === VoipTokenType.APNS_VOIP
+    ? sendApnsVoipWithFallback(userId, device.token, payload)
+    : sendFcmVoipPush(device.token, payload);
+
+// a failed device push in the logs: the transport and the error's message, never the token
+const logPushFailure = (label: string, device: VoipDevice, reason: unknown) =>
+  console.error(
+    `[${label}] ${device.type}`,
+    reason instanceof Error ? reason.message : "unknown error",
+  );
+
+// rings every voip device of the callee (each device's register-token token and the room/token
+// one) — returns false if there's no device on file (never opened the app / never granted push)
+// or none was reached (apple refused the token, which is removed, or apns isn't configured),
+// rather than throwing, since a caller not being reachable isn't itself an error. throws only
+// when nothing was reached and a push failed. a reached ring is kept (call-rings) for the
+// cancel and the missed call
 export const dispatchIncomingCall = async (
   userId: string,
   event: IncomingCallEvent,
 ): Promise<boolean> => {
-  const push = await prisma.voipPushToken.findUnique({ where: { userId } });
-  if (!push) return false;
+  const devices = await voipDevices(userId);
+  if (devices.length === 0) return false;
 
-  try {
-    if (push.type === "APNS_VOIP") {
-      return await sendApnsVoipWithFallback(userId, push.token, event);
+  const results = await Promise.allSettled(
+    devices.map((device) => pushToDevice(userId, device, { incomingCall: event })),
+  );
+
+  let failed = false;
+  results.forEach((result, i) => {
+    if (result.status === "rejected") {
+      failed = true;
+      logPushFailure("voip-push-error", devices[i], result.reason);
     }
+  });
 
-    await sendFcmVoipPush(push.token, event);
-    return true;
-  } catch (error) {
-    console.error("[voip-push-error]", error);
-    throw new HttpError("failed to ring the other participant", 502);
+  const rung = results.some((result) => result.status === "fulfilled" && result.value === "sent");
+  if (!rung) {
+    if (failed) throw new HttpError("failed to ring the other participant", 502);
+    return false;
   }
+
+  // the ring's record never fails the ring (e.g. the table isn't there yet)
+  await recordRing({
+    meetingId: event.serverCallId,
+    calleeId: userId,
+    callerId: event.caller.id,
+    callerName: event.caller.displayName,
+  }).catch((error: unknown) =>
+    console.error(
+      "[call-ring] record failed",
+      error instanceof Error ? error.message : "unknown error",
+    ),
+  );
+
+  return true;
+};
+
+// the devices a callEnded may go to: every android (fcm) device, and an ios device only when its
+// token came through register-token's voipToken (app builds with the ios cancel patch). an ios
+// token only from room/token (older builds) never gets it: there it shows "Invalid Call"
+export const endsRingOnDevice = (device: VoipDevice) =>
+  device.type === VoipTokenType.FCM || device.source === "device";
+
+/**
+ * end a still-ringing call on the callee's devices (the same channel as the ring). the caller
+ * (call-ring.ts) checks first that the ring is active. failures are logged, never thrown
+ * @returns how many devices it reached
+ */
+export const dispatchCallEnded = async (
+  userId: string,
+  serverCallId: string,
+  reason: CallEndedPush["reason"] = "remoteEnded",
+): Promise<number> => {
+  const devices = (await voipDevices(userId)).filter(endsRingOnDevice);
+
+  const results = await Promise.allSettled(
+    devices.map((device) =>
+      pushToDevice(userId, device, {
+        callEnded: { eventId: randomUUID(), serverCallId, reason },
+      }),
+    ),
+  );
+
+  let sent = 0;
+  results.forEach((result, i) => {
+    if (result.status === "rejected") logPushFailure("call-ended-error", devices[i], result.reason);
+    else if (result.value === "sent") sent++;
+  });
+  return sent;
 };
