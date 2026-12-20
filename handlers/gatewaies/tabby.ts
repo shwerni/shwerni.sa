@@ -12,6 +12,7 @@ import {
 import { PaymentState } from "@/lib/generated/prisma/enums";
 import { telegramAdmin } from "@/lib/api/telegram/telegram";
 import {  getOrderForRefund, getWebhookActor, recordRefund } from "@/data/gatewaies/webhook";
+import { scheduleInstantRingCancel } from "@/lib/api/room/call-ring";
 
 // utils
 import { acceptedChargeAmounts, withTax } from "@/utils/tax";
@@ -149,6 +150,14 @@ export async function tabbyRefundWebhook(pid: string): Promise<boolean> {
     // Tabby's own status stays "closed" regardless, this is our own signal
     if (totalRefundedSar >= Number(payment.amount)) {
       await updateOrderStatus(pid, PaymentState.REFUND);
+
+      // an instant order still ringing the consultant: cancel the ring, after the response.
+      // never fails or slows the refund
+      try {
+        scheduleInstantRingCancel(order.oid);
+      } catch {
+        // nothing: the ring runs out on its own
+      }
     }
 
     return true;

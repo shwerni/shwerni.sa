@@ -8,6 +8,7 @@ import { telegramAdmin } from "@/lib/api/telegram/telegram";
 
 // data
 import { updateOrderStatus } from "@/data/order/reserveation";
+import { scheduleInstantRingCancel } from "@/lib/api/room/call-ring";
 
 import { UTApi } from "uploadthing/server";
 import {
@@ -154,6 +155,14 @@ export async function moyasarRefundWebhook(
     // refund leaves the invoice (and our PaymentState) at "paid"
     if (invoice.status === "refunded") {
       await updateOrderStatus(payment.invoice_id, PaymentState.REFUND);
+
+      // an instant order still ringing the consultant: cancel the ring, after the response.
+      // never fails or slows the refund
+      try {
+        scheduleInstantRingCancel(order.oid);
+      } catch {
+        // nothing: the ring runs out on its own
+      }
     }
 
     return true;

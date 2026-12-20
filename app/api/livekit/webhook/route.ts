@@ -8,7 +8,7 @@ import prisma from "@/lib/database/db";
 import { writeMeetingLog } from "@/data/meeting-log";
 
 // lib
-import { cancelCallerRings } from "@/lib/api/room/call-ring";
+import { answerRingsOnJoin, cancelCallerRings } from "@/lib/api/room/call-ring";
 
 // ten minutes present marks a participant as attended
 const ATTENDANCE_THRESHOLD_SECONDS = 600;
@@ -45,6 +45,15 @@ export const POST = async (request: Request) => {
           },
         },
       });
+
+      // a callee joining (the app or the website's link) answers their open ring: no callEnded,
+      // no missed call. it never throws into the webhook
+      await answerRingsOnJoin(meetingId, participant).catch((error: unknown) =>
+        console.error(
+          "[call-ring] answer failed",
+          error instanceof Error ? error.message : "unknown error",
+        ),
+      );
       break;
     }
 

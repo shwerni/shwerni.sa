@@ -18,7 +18,8 @@ export const GET = createGetRoute<OwnerClosureStatus>(async (request: NextReques
   return ownerClosureStatus(user.id);
 });
 
-// ask to close the account: 409 with the blockers while paid sessions are ahead; otherwise the
+// ask to close the account: 409 with the blockers while paid sessions are ahead or the wallet has a
+// balance; otherwise the
 // profile is hidden and new bookings stop at once, and the account closes once the pending
 // earnings are paid out
 export const POST = createPostRoute<OwnerClosureStatus>(async (request: NextRequest) => {

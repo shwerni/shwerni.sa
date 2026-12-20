@@ -3,6 +3,9 @@ import "server-only";
 // prisma db
 import prisma from "@/lib/database/db";
 
+// prisma types
+import { OrderType } from "@/lib/generated/prisma/enums";
+
 // constants
 import { RING_ACTIVE_MS, RING_SWEEP_LIMIT_MS } from "@/constants/calls";
 
@@ -89,15 +92,73 @@ export async function claimRing(id: string, reason: RingEndReason): Promise<bool
   return count === 1;
 }
 
-// the callee answered: in the room now, or joined it since the ring (the app joins with the user id)
+// an instant order's meeting and its client (the instant ring's caller); null for any other order
+export async function instantRingCaller(
+  oid: number,
+): Promise<{ meetingId: string; callerId: string } | null> {
+  const order = await prisma.order.findUnique({
+    where: { oid },
+    select: { type: true, author: true, meeting: { select: { mid: true }, take: 1 } },
+  });
+  const meetingId = order?.meeting[0]?.mid;
+  if (!order || order.type !== OrderType.INSTANT || !meetingId) return null;
+  return { meetingId, callerId: order.author };
+}
+
+type MeetingRole = "USER" | "OWNER";
+
+// the meeting's two sides: the client's user id (USER) and the consultant's (OWNER)
+async function meetingSides(meetingId: string): Promise<Record<MeetingRole, string | null> | null> {
+  const meeting = await prisma.meeting.findUnique({
+    where: { mid: meetingId },
+    select: { orders: { select: { author: true, consultant: { select: { userId: true } } } } },
+  });
+  if (!meeting?.orders) return null;
+  return { USER: meeting.orders.author, OWNER: meeting.orders.consultant?.userId ?? null };
+}
+
+/**
+ * the user a livekit identity in this meeting stands for. the app joins with the user id, the
+ * website's link with the meeting's participant token; both are the meeting's participant rows,
+ * whose role says the side (USER the client, OWNER the consultant)
+ */
+export async function participantUser(meetingId: string, identity: string): Promise<string | null> {
+  const row = await prisma.participant.findUnique({
+    where: { meetingId_participant: { meetingId, participant: identity } },
+    select: { role: true },
+  });
+  if (row?.role !== "USER" && row?.role !== "OWNER") return null;
+  const sides = await meetingSides(meetingId);
+  return sides?.[row.role] ?? null;
+}
+
+// the callee joined (any source): their open rings in this meeting end as answered, nothing sent
+export async function answerOpenRings(meetingId: string, calleeId: string): Promise<number> {
+  const { count } = await prisma.callRing.updateMany({
+    where: { meetingId, calleeId, endedAt: null },
+    data: { endedAt: new Date(), endReason: "answered" },
+  });
+  return count;
+}
+
+/**
+ * the callee answered: in the room now, or joined it since the ring, from the app (identity = the
+ * user id) or the website's link (identity = the participant token of the callee's side)
+ */
 export async function calleeJoinedSince(
   meetingId: string,
   calleeId: string,
   since: Date,
 ): Promise<boolean> {
+  const sides = await meetingSides(meetingId);
+  const role: MeetingRole | null =
+    sides?.OWNER === calleeId ? "OWNER" : sides?.USER === calleeId ? "USER" : null;
+
   const session = await prisma.participantSession.findFirst({
     where: {
-      participant: { meetingId, participant: calleeId },
+      participant: role
+        ? { meetingId, OR: [{ participant: calleeId }, { role }] }
+        : { meetingId, participant: calleeId },
       OR: [{ leftAt: null }, { joinedAt: { gte: since } }],
     },
     select: { id: true },

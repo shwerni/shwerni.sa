@@ -37,9 +37,10 @@ async function closeAccounts(req: Request) {
   for (const closure of closures) {
     const cid = closure.consultantId;
     try {
-      if ((await closureBlockers(cid)).length > 0) {
+      const blockers = await closureBlockers(cid, closure.userId);
+      if (blockers.length > 0) {
         blocked++;
-        console.log(`[cron-closures] cid=${cid} waits: paid sessions ahead`);
+        console.log(`[cron-closures] cid=${cid} waits: ${blockers.map((b) => b.code).join(", ")}`);
         continue;
       }
       await closeConsultantAccount(closure);

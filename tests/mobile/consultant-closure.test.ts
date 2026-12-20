@@ -16,6 +16,8 @@ const world = {
   // a request at the same moment: the create fails as a duplicate and this row is there
   raceRow: null as any,
   upcoming: false,
+  // the account's own client wallet balance
+  wallet: 0,
   due: [] as any[],
   calls: [] as { model: string; method: string; args: any }[],
   tags: [] as string[],
@@ -41,6 +43,7 @@ const handlers: Record<string, Record<string, (args: any) => any>> = {
     findFirst: () => ({ name: "مستشار", commission: null, centerId: null, center: null }),
   },
   user: { findUniqueOrThrow: () => ({ phone: "966500000000" }) },
+  wallet: { findUnique: ({ where }: any) => (where.userId === "u-owner" ? { credit: world.wallet } : null) },
   participant: { findMany: () => [] },
 };
 
@@ -136,6 +139,7 @@ beforeEach(() => {
   world.closure = null;
   world.raceRow = null;
   world.upcoming = false;
+  world.wallet = 0;
   world.due = [];
   world.calls = [];
   world.tags = [];
@@ -172,6 +176,29 @@ describe("GET / POST owner/account/closure", () => {
     assert.deepEqual(body.blockers.map((b: any) => b.code), ["upcoming_sessions"]);
     assert.equal(writes("consultantClosure", "create").length, 0);
     assert.equal(writes("consultant", "update").length, 0);
+  });
+
+  test("a balance in the account's wallet blocks it, with the clients' deletion message", async () => {
+    world.wallet = 25;
+    const check = await (await call("GET")).json();
+    assert.deepEqual(check.blockers, [
+      { code: "wallet_balance", message: "لديك رصيد في المحفظة. استخدمه في حجز أو تواصل مع الدعم لاسترداده قبل حذف الحساب." },
+    ]);
+    // the wallet read is the session user's own
+    assert.deepEqual(writes("wallet", "findUnique")[0].args.where, { userId: "u-owner" });
+
+    const res = await call("POST");
+    assert.equal(res.status, 409);
+    assert.deepEqual((await res.json()).blockers.map((b: any) => b.code), ["wallet_balance"]);
+    assert.equal(writes("consultantClosure", "create").length, 0);
+    assert.equal(writes("consultant", "update").length, 0);
+  });
+
+  test("both blockers at once", async () => {
+    world.upcoming = true;
+    world.wallet = 10;
+    const body = await (await call("POST")).json();
+    assert.deepEqual(body.blockers.map((b: any) => b.code), ["upcoming_sessions", "wallet_balance"]);
   });
 
   test("POST otherwise: the request kept and the profile hidden at once", async () => {
@@ -333,6 +360,15 @@ describe("the daily closing (cron), after the admin's payout mark", () => {
     due();
     world.upcoming = true;
     assert.deepEqual(await run(), { closed: 0, blocked: 1, failed: 0 });
+    assert.equal(writes("consultant", "update").length, 0);
+    assert.equal(writes("consultantClosure", "update").length, 0);
+  });
+
+  test("a wallet balance at closing time: waits for the next run", async () => {
+    due();
+    world.wallet = 5;
+    assert.deepEqual(await run(), { closed: 0, blocked: 1, failed: 0 });
+    assert.deepEqual(writes("wallet", "findUnique")[0].args.where, { userId: "u-owner" });
     assert.equal(writes("consultant", "update").length, 0);
     assert.equal(writes("consultantClosure", "update").length, 0);
   });

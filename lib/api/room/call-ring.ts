@@ -1,5 +1,8 @@
 import "server-only";
 
+// React & Next
+import { after } from "next/server";
+
 // lib
 import { dispatchCallEnded } from "@/lib/api/room/dispatch";
 import { sendNotification } from "@/lib/notifications/mobile/send-notification";
@@ -7,10 +10,13 @@ import { sendNotification } from "@/lib/notifications/mobile/send-notification";
 // data
 import {
   activeRingsByCaller,
+  answerOpenRings,
   calleeJoinedSince,
   claimRing,
   closeStaleRings,
   expiredRings,
+  instantRingCaller,
+  participantUser,
   type CallRingRow,
 } from "@/data/mobile/call-rings";
 
@@ -67,6 +73,40 @@ export async function cancelCallerRings(meetingId: string, callerId: string): Pr
     cancelled++;
   }
   return cancelled;
+}
+
+/**
+ * someone joined the meeting's room (the livekit webhook's participant_joined): when it's a callee
+ * of an open ring, from the app or the website's link, the ring is answered (no callEnded, no
+ * missed call)
+ * @returns how many rings were answered
+ */
+export async function answerRingsOnJoin(meetingId: string, identity: string): Promise<number> {
+  const userId = await participantUser(meetingId, identity);
+  return userId ? answerOpenRings(meetingId, userId) : 0;
+}
+
+/**
+ * an instant order was refunded (or cancelled) while it may still be ringing the consultant: the
+ * client's rings for its meeting are cancelled (callEnded + the missed call, when still active).
+ * runs after the response (next's after(); outside a request in the background), so it never
+ * slows the payment flow, and never throws into it
+ * @param oid the order whose status just changed
+ */
+export function scheduleInstantRingCancel(oid: number): void {
+  const task = async () => {
+    try {
+      const ring = await instantRingCaller(oid);
+      if (ring) await cancelCallerRings(ring.meetingId, ring.callerId);
+    } catch (error) {
+      console.error(`[call-ring] oid=${oid} instant cancel failed`, errorText(error));
+    }
+  };
+  try {
+    after(task);
+  } catch {
+    void task();
+  }
 }
 
 /**

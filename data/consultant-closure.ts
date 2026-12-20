@@ -62,11 +62,15 @@ export async function isClosingConsultant(cid: number): Promise<boolean> {
 
 /**
  * what stops the closure: a PAID order with this consultant whose meeting hasn't ended, or with
- * sessions still to be booked (a package or a program). the clients' deletion rule
- * (deletionBlockers), by the consultant's orders. checked on the request and again at closing
+ * sessions still to be booked (a package or a program), the clients' deletion rule
+ * (deletionBlockers) by the consultant's orders; and a balance in the account's own client wallet
+ * (the clients' rule and message). checked on the request and again at closing
+ * @param cid the consultant
+ * @param userId the consultant's user (the wallet's owner)
  */
-export async function closureBlockers(cid: number): Promise<ClosureBlocker[]> {
-  const [sessions] = await prisma.$queryRaw<{ upcoming: boolean }[]>`
+export async function closureBlockers(cid: number, userId: string): Promise<ClosureBlocker[]> {
+  const [[sessions], wallet] = await Promise.all([
+    prisma.$queryRaw<{ upcoming: boolean }[]>`
     SELECT EXISTS (
       SELECT 1
       FROM orders o
@@ -89,11 +93,18 @@ export async function closureBlockers(cid: number): Promise<ClosureBlocker[]> {
           OR o."sessionCount" > (SELECT count(*) FROM meetings m WHERE m."orderId" = o.oid)
         )
     ) AS upcoming
-  `;
+  `,
+    prisma.wallet.findUnique({ where: { userId }, select: { credit: true } }),
+  ]);
 
-  return sessions?.upcoming
-    ? [{ code: "upcoming_sessions", message: CLOSURE_BLOCKERS.upcoming_sessions }]
-    : [];
+  const blockers: ClosureBlocker[] = [];
+  if (sessions?.upcoming) {
+    blockers.push({ code: "upcoming_sessions", message: CLOSURE_BLOCKERS.upcoming_sessions });
+  }
+  if ((wallet?.credit ?? 0) > 0) {
+    blockers.push({ code: "wallet_balance", message: CLOSURE_BLOCKERS.wallet_balance });
+  }
+  return blockers;
 }
 
 /**

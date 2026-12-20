@@ -61,12 +61,13 @@ export async function ownerClosureStatus(userId: string): Promise<OwnerClosureSt
     requestedAt: null,
     earningsPaidAt: null,
     closedAt: null,
-    blockers: await closureBlockers(cid),
+    blockers: await closureBlockers(cid, userId),
   };
 }
 
 /**
- * POST owner/account/closure: 409 with the blockers while paid sessions are still ahead;
+ * POST owner/account/closure: 409 with the blockers while paid sessions are still ahead or the
+ * account's wallet has a balance;
  * otherwise the request is kept and the profile hidden at once (no listing, no new booking).
  * asking again answers the same request
  */
@@ -76,7 +77,7 @@ export async function requestOwnerClosure(userId: string): Promise<OwnerClosureS
   const existing = await getConsultantClosure(cid);
   if (existing) return asStatus(existing);
 
-  const blockers = await closureBlockers(cid);
+  const blockers = await closureBlockers(cid, userId);
   if (blockers.length > 0) throw new HttpError(CLOSURE_BLOCKED, 409, { blockers });
 
   const created = await createConsultantClosure(cid, userId);

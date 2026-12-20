@@ -8163,3 +8163,23 @@ The app's handoff "Calls" (`docs/api/handoff.md`, `endpoints.md`) and Ziad's con
 - "Answered" is read under the callee's user id (the app's identity). A client who answers on the website's link joins under the link's token, so that ring can still send a missed call.
 - A consultant with a client wallet balance isn't blocked from closing (the task named only paid sessions); the balance stays on the anonymized wallet. Add the clients' wallet blocker?
 - The visibility route maps a refused switch to a 500 (its existing `throw new Error`); the app's disabled switch never sends it after a request.
+
+## 2026-12-20: calls and closure follow-up: the instant refund cancel, website answers, the wallet blocker
+
+Ziad's decisions on the open questions above.
+
+1. **The instant order's ring cancel, applied.** In this repo a paid order leaves PAID only through a refund: `updateOrderStatus(pid, REFUND)` in the Moyasar refund webhook (`handlers/gatewaies/moyasar-webhook.ts`) and the Tabby one (`handlers/gatewaies/tabby.ts`). Right after that status change each calls `scheduleInstantRingCancel(order.oid)` inside a try/catch with no rethrow. It only schedules: after the response (next's `after()`; outside a request, in the background), it looks the order up and, for an INSTANT order, runs `cancelCallerRings(meetingId, order.author)` (the client is the instant ring's caller); any failure is logged. So it never fails or slows the refund. `updateOrderStatus` is untouched. The cancel paths here (`reservations/{oid}/cancel`, the unpaid cancels) only touch NEW / PROCESSING orders, which never ring; the admin dashboard repo's own refund / cancel doesn't cancel the ring.
+2. **The webhook change and both crons stay.** Both new cron routes check CRON_SECRET exactly like the existing ones: the same `isCronRequest` (`lib/api/routes/cron-auth.ts`: `Authorization: Bearer <CRON_SECRET>`, timing-safe, an unset or empty secret refuses everything) and the same 401 `{ error: "unauthorized" }`, before any database read. Every cron in `app/api/cron` uses `isCronRequest`.
+3. **A brief caller disconnect** (LiveKit's `participant_left` during a reconnect) inside the 45s ends the ring (callEnded + the missed call). Kept as is (decided).
+4. **Answered from any source.** The website's link joins LiveKit with the meeting's participant token (`?participant=`), not the user id; the webhook links that session to the token's participant row, whose role is the side (USER the client, OWNER the consultant). Now:
+   - the webhook's `participant_joined` maps the identity to the user (the participant row's role → the meeting's author or the consultant's user) and ends that user's open rings in the meeting as answered (`answerRingsOnJoin`, never throws into the webhook);
+   - the cancel's and the sweep's "joined since the ring" check matches the callee's user id or their side's participant row, so a website session the webhook missed counts too.
+5. **The closure's wallet blocker.** `closureBlockers(cid, userId)` also blocks while the account's own client wallet has a balance (`wallet_balance`, the clients' deletion message as is), on GET, POST and again in the daily cron.
+
+**Files:** `lib/api/room/call-ring.ts`, `data/mobile/call-rings.ts`, `app/api/livekit/webhook/route.ts`, `handlers/gatewaies/{moyasar-webhook, tabby}.ts`, `constants/account.ts`, `data/consultant-closure.ts`, `handlers/conusltant/owner/closure.ts`, `app/api/mobile/owner/account/closure/route.ts`, `app/api/cron/consultants/closures/route.ts`, `tests/mobile/{calls, consultant-closure, call-cron-auth}.test.ts`. The app's contract (`shwerni-app/docs/api/endpoints.md`) updated, uncommitted in the app repo.
+
+**Verified:** tsc 0 errors; ESLint clean on the changed files; `npm test` 457/457 (32 new); `npm run build` passes; the manifest check prints only the four `"use cache"` files. No schema change.
+
+**Tests added:** the instant cancel (callEnded + the missed call; not for a non-instant order; a failed lookup only logs), through the Moyasar and Tabby refund webhooks (the status changes first, then the cancel; a failing cancel still answers true); answered on `participant_joined` from the app, the consultant's website token and a client's website token, the caller's own joins don't answer, and a website session at the sweep; the wallet blocker (GET, POST 409 with the clients' message, both blockers together, the cron waits); both new crons and the room call cron with no header, a wrong secret, no `Bearer`, CRON_SECRET unset or empty → 401 with no database read, and the right secret gets past the check.
+
+**Open:** the admin repo's refund / cancel of an instant order would need the same `scheduleInstantRingCancel` call (or the ring runs out on its own at 45s).

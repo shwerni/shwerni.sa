@@ -18,7 +18,15 @@ const world = {
   pushRows: [] as any[],
   legacy: new Map<string, { userId: string; token: string; type: string }>(),
   rings: [] as Ring[],
-  sessions: [] as { meetingId: string; participant: string; joinedAt: Date; leftAt: Date | null }[],
+  sessions: [] as { meetingId: string; participant: string; joinedAt: Date; leftAt: Date | null; role?: string }[],
+  // the meeting's sides (the order's author and the consultant's user) and the website's
+  // participant tokens (identity → role); the app's identity is the user id
+  sides: { USER: "u-caller", OWNER: "u-callee" } as Record<string, string>,
+  tokens: new Map<string, string>(),
+  // orders by oid (the instant cancel's lookup), and the refund handlers' status changes
+  orders: new Map<number, any>(),
+  orderFail: false,
+  statusChanges: [] as any[],
   apns: [] as { host: string; token: string; headers: any; body: any }[],
   apnsReplies: new Map<string, { status: number; reason?: string }>(),
   fcm: [] as any[],
@@ -26,6 +34,10 @@ const world = {
   notifications: [] as any[],
   logs: [] as string[],
 };
+
+// a meeting identity's side: a website token's own role, else the user id's side
+const roleOf = (identity: string) =>
+  world.tokens.get(identity) ?? (identity === world.sides.OWNER ? "OWNER" : "USER");
 
 // a field filter like prisma's, for the fields these queries use
 const matches = (row: any, where: any): boolean =>
@@ -84,25 +96,47 @@ const db: any = {
     findMany: async ({ where }: any) => world.rings.filter((r) => matches(r, where)).map((r) => ({ ...r })),
   },
   participantSession: {
-    findFirst: async ({ where }: any) =>
-      world.sessions.find(
-        (s) =>
-          s.meetingId === where.participant.meetingId &&
-          s.participant === where.participant.participant &&
-          matches(s, { OR: where.OR }),
-      ) ?? null,
+    findFirst: async ({ where }: any) => {
+      const p = where.participant;
+      return (
+        world.sessions.find(
+          (s) =>
+            s.meetingId === p.meetingId &&
+            (p.OR
+              ? p.OR.some((c: any) => ("participant" in c ? s.participant === c.participant : s.role === c.role))
+              : s.participant === p.participant) &&
+            matches(s, { OR: where.OR }),
+        ) ?? null
+      );
+    },
+    create: async ({ data }: any) => {
+      const { meetingId, participant } = data.participant.connect.meetingId_participant;
+      world.sessions.push({ meetingId, participant, joinedAt: data.joinedAt, leftAt: null, role: roleOf(participant) });
+      return {};
+    },
     update: async () => ({}),
   },
   participant: {
     findUnique: async ({ where }: any) => ({
       id: `p-${where.meetingId_participant.participant}`,
       duration: 0,
-      role: "USER",
+      role: roleOf(where.meetingId_participant.participant),
       attended: false,
       meeting: { orderId: 1, session: 1 },
       logs: [{ id: "open-1", joinedAt: new Date(Date.now() - 20_000) }],
     }),
     update: async () => ({}),
+  },
+  meeting: {
+    findUnique: async () => ({
+      orders: { author: world.sides.USER, consultant: { userId: world.sides.OWNER } },
+    }),
+  },
+  order: {
+    findUnique: async ({ where }: any) => {
+      if (world.orderFail) throw new Error("database unavailable");
+      return world.orders.get(where.oid) ?? null;
+    },
   },
   $transaction: async (arg: any) => (Array.isArray(arg) ? Promise.all(arg) : arg(db)),
 };
@@ -159,9 +193,35 @@ stubModule("livekit-server-sdk", {
 });
 stubModule("@/data/meeting-log", { writeMeetingLog: async () => undefined });
 stubModule("@/lib/api/routes/cron-auth", { isCronRequest: () => true });
+// the refund webhooks' neighbours: a verified full refund of order 9 (pid "pid-9")
+stubModule("@/lib/api/gatewaies/moyasar", {
+  moyasarSettlementDetails: async () => null,
+  moyasarInvoiceDetails: async () => ({ status: "refunded", payments: [{ id: "pay-9", refunded: 10_000 }] }),
+});
+stubModule("@/lib/api/gatewaies/tabby", {
+  capturePayment: async () => null,
+  tabbyPaymentDetails: async () => ({ amount: "100.00", refunds: [{ amount: "100.00" }] }),
+});
+stubModule("@/data/gatewaies/webhook", {
+  getOrderForRefund: async () => ({ oid: 9, payment: { id: "p9", pid: "pid-9", total: 100, paid: 100 }, refundRequests: [] }),
+  getWebhookActor: async () => ({ id: "admin", name: "admin", role: "ADMIN" }),
+  recordRefund: async () => undefined,
+  recordMoyasarSettlement: async () => undefined,
+});
+stubModule("@/data/order/reserveation", {
+  updateOrderStatus: async (pid: string, status: string) => {
+    world.statusChanges.push({ pid, status, rings: world.rings.map((r) => r.endReason) });
+    return true;
+  },
+  getReservationPaymentByPid: async () => null,
+});
+stubModule("@/lib/api/telegram/telegram", { telegramAdmin: async () => undefined });
+stubModule("uploadthing/server", { UTApi: class {} });
 
 const { dispatchIncomingCall, dispatchCallEnded } = require("@/lib/api/room/dispatch");
-const { cancelCallerRings, sweepExpiredRings } = require("@/lib/api/room/call-ring");
+const { cancelCallerRings, scheduleInstantRingCancel, sweepExpiredRings } = require("@/lib/api/room/call-ring");
+const { moyasarRefundWebhook } = require("@/handlers/gatewaies/moyasar-webhook");
+const { tabbyRefundWebhook } = require("@/handlers/gatewaies/tabby");
 const { voipPair } = require("@/lib/api/room/voip-pair");
 const registerRoute = require("@/app/api/mobile/notifications/register-token/route");
 const webhookRoute = require("@/app/api/livekit/webhook/route");
@@ -206,6 +266,11 @@ beforeEach(() => {
   world.fcmFail = false;
   world.notifications = [];
   world.logs = [];
+  world.sides = { USER: "u-caller", OWNER: "u-callee" };
+  world.tokens = new Map();
+  world.orders = new Map();
+  world.orderFail = false;
+  world.statusChanges = [];
   configureApns();
   console.error = (...args: unknown[]) => world.logs.push(args.map(String).join(" "));
   console.log = originalLog;
@@ -543,5 +608,136 @@ describe("the timeout: the ring sweep (cron, every minute)", () => {
     assert.deepEqual(await sweepExpiredRings(), { missed: 0, answered: 0, stale: 1 });
     assert.equal(world.rings[0].endReason, "expired");
     assert.equal(world.notifications.length, 0);
+  });
+});
+
+// someone joining the room (the livekit webhook)
+const joins = (identity: string, mid = "mid-1") =>
+  webhookRoute.POST(
+    new Request("https://shwerni.test/api/livekit/webhook", {
+      method: "POST",
+      headers: { Authorization: "signed" },
+      body: JSON.stringify({ event: "participant_joined", room: { name: mid }, participant: { identity } }),
+    }),
+  );
+
+describe("answered from any source: the callee's participant_joined", () => {
+  test("the app (identity = the user id): the ring is answered, the caller leaving sends nothing", async () => {
+    device("ExponentPushToken[d]", "fcm-d", "FCM");
+    await dispatchIncomingCall("u-callee", event());
+    world.fcm = [];
+    assert.equal((await joins("u-callee")).status, 200);
+    assert.equal(world.rings[0].endReason, "answered");
+    await callerLeaves();
+    assert.equal(world.fcm.length, 0);
+    assert.equal(world.notifications.length, 0);
+  });
+
+  test("the website's link (identity = the consultant's participant token): answered, no missed call", async () => {
+    world.tokens.set("web-owner-token", "OWNER");
+    device("ExponentPushToken[d]", "fcm-d", "FCM");
+    await dispatchIncomingCall("u-callee", event());
+    world.fcm = [];
+    await joins("web-owner-token");
+    assert.equal(world.rings[0].endReason, "answered");
+    await callerLeaves();
+    assert.equal(world.fcm.length, 0);
+    assert.equal(world.notifications.length, 0);
+  });
+
+  test("a client callee answering on the website's link (the client's token)", async () => {
+    world.tokens.set("web-client-token", "USER");
+    device("ExponentPushToken[d]", "fcm-d", "FCM", "u-caller");
+    // the consultant rings the client
+    await dispatchIncomingCall("u-caller", { ...event(), caller: { id: "u-callee", displayName: "المستشار" } });
+    await joins("web-client-token");
+    assert.equal(world.rings[0].endReason, "answered");
+  });
+
+  test("the caller's own join (app or website) doesn't answer the ring", async () => {
+    world.tokens.set("web-client-token", "USER");
+    device("ExponentPushToken[d]", "fcm-d", "FCM");
+    await dispatchIncomingCall("u-callee", event());
+    await joins("u-caller");
+    await joins("web-client-token");
+    assert.equal(world.rings[0].endedAt, null);
+  });
+
+  test("a website session the webhook missed still counts at the sweep", async () => {
+    world.rings.push({
+      id: "r1", meetingId: "mid-1", calleeId: "u-callee", callerId: "u-caller", callerName: "سارة",
+      ringedAt: new Date(Date.now() - 50_000), endedAt: null, endReason: null,
+    });
+    world.sessions.push({ meetingId: "mid-1", participant: "web-owner-token", role: "OWNER", joinedAt: new Date(Date.now() - 40_000), leftAt: new Date() });
+    assert.deepEqual(await sweepExpiredRings(), { missed: 0, answered: 1, stale: 0 });
+    assert.equal(world.notifications.length, 0);
+  });
+});
+
+// the scheduled task runs after the call returns (outside a request: in the background)
+const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
+
+describe("an instant order refunded while ringing", () => {
+  const instantRinging = async () => {
+    world.orders.set(9, { type: "INSTANT", author: "u-caller", meeting: [{ mid: "mid-9" }] });
+    device("ExponentPushToken[d]", "fcm-d", "FCM");
+    await dispatchIncomingCall("u-callee", { ...event("mid-9"), caller: { id: "u-caller", displayName: "أحمد" } });
+    world.fcm = [];
+  };
+
+  test("the client's ring is cancelled: callEnded and the missed call", async () => {
+    await instantRinging();
+    scheduleInstantRingCancel(9);
+    await settle();
+    assert.equal(world.fcm.length, 1);
+    assert.equal(world.fcm[0].data.messageType, "callEnded");
+    assert.equal(world.notifications.length, 1);
+    assert.equal(world.notifications[0].targetId, "mid-9");
+    assert.equal(world.rings[0].endReason, "cancelled");
+  });
+
+  test("not an instant order: nothing", async () => {
+    world.orders.set(9, { type: "SCHEDULED", author: "u-caller", meeting: [{ mid: "mid-9" }] });
+    device("ExponentPushToken[d]", "fcm-d", "FCM");
+    await dispatchIncomingCall("u-callee", event("mid-9"));
+    world.fcm = [];
+    scheduleInstantRingCancel(9);
+    await settle();
+    assert.equal(world.fcm.length, 0);
+    assert.equal(world.rings[0].endedAt, null);
+  });
+
+  test("a failed lookup never throws: logged only", async () => {
+    world.orderFail = true;
+    assert.doesNotThrow(() => scheduleInstantRingCancel(9));
+    await settle();
+    assert.ok(world.logs.some((line) => line.includes("instant cancel failed")));
+  });
+
+  test("the moyasar refund webhook: the status changes first, the cancel follows, the refund succeeds", async () => {
+    await instantRinging();
+    const ok = await moyasarRefundWebhook({ id: "pay-9", invoice_id: "pid-9", status: "refunded", amount: 10_000, currency: "SAR", refunded: 10_000, refunded_at: null });
+    assert.equal(ok, true);
+    assert.deepEqual(world.statusChanges, [{ pid: "pid-9", status: "REFUND", rings: [null] }]);
+    await settle();
+    assert.equal(world.rings[0].endReason, "cancelled");
+    assert.equal(world.fcm[0].data.messageType, "callEnded");
+  });
+
+  test("the tabby refund webhook: the same", async () => {
+    await instantRinging();
+    assert.equal(await tabbyRefundWebhook("pid-9"), true);
+    assert.equal(world.statusChanges[0].status, "REFUND");
+    await settle();
+    assert.equal(world.rings[0].endReason, "cancelled");
+  });
+
+  test("the cancel failing never fails the refund", async () => {
+    await instantRinging();
+    world.orderFail = true;
+    assert.equal(await moyasarRefundWebhook({ id: "pay-9", invoice_id: "pid-9", status: "refunded", amount: 10_000, currency: "SAR", refunded: 10_000, refunded_at: null }), true);
+    assert.equal(await tabbyRefundWebhook("pid-9"), true);
+    await settle();
+    assert.equal(world.rings[0].endedAt, null);
   });
 });

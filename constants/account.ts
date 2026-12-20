@@ -18,10 +18,12 @@ export const DELETION_BLOCKERS = {
 
 export type DeletionBlockerCode = keyof typeof DELETION_BLOCKERS;
 
-// a consultant's account closure (POST /owner/account/closure): the blocker, in the clients' style
+// a consultant's account closure (POST /owner/account/closure): the blockers, in the clients' style;
+// the wallet's is the clients' own message
 export const CLOSURE_BLOCKERS = {
   upcoming_sessions:
     "لديك جلسات قادمة مدفوعة مع عملائك. أكملها أو تواصل مع الدعم لإلغائها قبل إغلاق الحساب.",
+  wallet_balance: DELETION_BLOCKERS.wallet_balance,
 } as const;
 
 export type ClosureBlockerCode = keyof typeof CLOSURE_BLOCKERS;
