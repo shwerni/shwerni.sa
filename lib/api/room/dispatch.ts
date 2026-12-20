@@ -25,6 +25,8 @@ interface IncomingCallEvent {
     displayName: string;
     avatarUrl?: string;
   };
+  // the ios call screen's keypad: always off (dispatchIncomingCall sets it on every ring)
+  supportsDTMF?: boolean;
 }
 
 // ends a ringing call on the device (the app's callEnded contract): eventId a new uuid per push,
@@ -221,8 +223,10 @@ export const dispatchIncomingCall = async (
   const devices = await voipDevices(userId);
   if (devices.length === 0) return false;
 
+  // no keypad on the call screen (expo-callkit-telecom 1.0.1 defaults it to true), both transports
+  const incomingCall: IncomingCallEvent = { ...event, supportsDTMF: false };
   const results = await Promise.allSettled(
-    devices.map((device) => pushToDevice(userId, device, { incomingCall: event })),
+    devices.map((device) => pushToDevice(userId, device, { incomingCall })),
   );
 
   let failed = false;

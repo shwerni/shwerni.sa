@@ -348,6 +348,10 @@ describe("dispatchIncomingCall: every device", () => {
     assert.deepEqual(Object.keys(world.apns[0].body), ["incomingCall"]);
     assert.equal(world.fcm.length, 1);
     assert.equal(world.fcm[0].data.messageType, "incomingCall");
+    // no keypad on the call screen, on both transports
+    assert.equal(world.apns[0].body.incomingCall.supportsDTMF, false);
+    assert.equal(JSON.parse(world.fcm[0].data.incomingCall).supportsDTMF, false);
+    assert.equal(world.apns[0].body.incomingCall.serverCallId, "mid-1");
 
     assert.equal(world.rings.length, 1);
     assert.equal(world.rings[0].meetingId, "mid-1");

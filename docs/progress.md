@@ -8183,3 +8183,16 @@ Ziad's decisions on the open questions above.
 **Tests added:** the instant cancel (callEnded + the missed call; not for a non-instant order; a failed lookup only logs), through the Moyasar and Tabby refund webhooks (the status changes first, then the cancel; a failing cancel still answers true); answered on `participant_joined` from the app, the consultant's website token and a client's website token, the caller's own joins don't answer, and a website session at the sweep; the wallet blocker (GET, POST 409 with the clients' message, both blockers together, the cron waits); both new crons and the room call cron with no header, a wrong secret, no `Bearer`, CRON_SECRET unset or empty → 401 with no database read, and the right secret gets past the check.
 
 **Open:** the admin repo's refund / cancel of an instant order would need the same `scheduleInstantRingCancel` call (or the ring runs out on its own at 45s).
+
+## 2026-12-20: the closure's phone code, supportsDTMF on the ring
+
+1. **POST /owner/account/closure needs the phone code** (Ziad). The clients' deletion code is reused as is (`sendDeletionCode` / `consumeDeletionCode` in `data/account-deletion.ts`: 5 digits, 5 minutes, at most 3 sends per 10 minutes, 5 wrong tries, the sign-in codes' WhatsApp template, the same `account-delete:<userId>` row and rate limit key; a consultant can't reach the clients' code route, which answers 403).
+   - New `POST /owner/account/closure/code` (`requireMobileOwner`): 409 with the blockers before a request (no code sent), 429, 400 without a phone; else `{ sentTo, expiresIn }`.
+   - `POST /owner/account/closure` takes `{ code }`: a missing or malformed code is a 400 before anything is read; the blockers come next (409, the code kept, as for clients); then the code is used up, and a wrong or expired one is a 400. Nothing changes on any 400 or 409. The texts are the clients' (`constants/account.ts` now holds them for the closure; the clients' handler keeps its own copies, unchanged).
+2. **supportsDTMF.** It was not in the ring yet (the optional point of the handoff was left out on 2026-12-18). Now `dispatchIncomingCall` sends every ring's event with `supportsDTMF: false`, on APNs and FCM.
+
+**Files:** `handlers/conusltant/owner/closure.ts`, `app/api/mobile/owner/account/closure/{route, code/route}.ts`, `constants/account.ts`, `lib/api/room/dispatch.ts`, `tests/mobile/{consultant-closure, calls}.test.ts`. The app's contract (`shwerni-app/docs/api/endpoints.md`) updated, uncommitted in the app repo.
+
+**Verified:** tsc 0 errors; ESLint clean on the changed files; `npm test` 466/466; `npm run build` passes; the manifest check prints only the four `"use cache"` files.
+
+**Tests:** POST without a code (no body, `{}`, empty, 4 digits, letters, a number) → 400, nothing changed, the sent code still good; a wrong code → 400, nothing changed, then the right one works; a wrong code with none sent → 400; a valid code → 200 and used up (the same code again → 400); an expired code → 400; 5 wrong tries end it; a blocked try keeps the code; the code route (the own phone, masked, 300 seconds, the clients' row), 409 with no code sent, 429, 400 without a phone, 403 / 404. The ring carries `supportsDTMF: false` on APNs and FCM.

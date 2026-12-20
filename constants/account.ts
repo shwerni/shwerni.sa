@@ -28,6 +28,11 @@ export const CLOSURE_BLOCKERS = {
 
 export type ClosureBlockerCode = keyof typeof CLOSURE_BLOCKERS;
 
+// the closure's phone code: the clients' deletion code and texts (handlers/clients/account-deletion.ts)
+export const DELETION_CODE_INVALID = "رمز التحقق غير صحيح أو منتهي الصلاحية";
+export const DELETION_CODE_RATE_LIMITED = "عدد كبير من المحاولات، حاول لاحقاً";
+export const DELETION_NO_PHONE = "لا يوجد رقم جوال لهذا الحساب، تواصل مع الدعم";
+
 // the closure's 409 (with the blockers), and the answer to a profile edit once it's asked
 export const CLOSURE_BLOCKED = "لا يمكن إغلاق الحساب الآن";
 export const CLOSURE_REQUESTED = "تم طلب إغلاق هذا الحساب، لا يمكن تعديل الملف";
