@@ -46,8 +46,12 @@ export const notificationSecurityOtp = async (
   });
 };
 
-// new order notification
-export const notificationNewOrder = async (order: Reservation) => {
+// new order notification. to: which sides get it (both by default, the website's orders); an app
+// order sends it only to a side without the app
+export const notificationNewOrder = async (
+  order: Reservation,
+  to: { client: boolean; owner: boolean } = { client: true, owner: true },
+) => {
   // meeting
   const meeting = order.meeting;
   // payment
@@ -71,7 +75,7 @@ export const notificationNewOrder = async (order: Reservation) => {
     // if program or single
     if (isProgram) {
       // owner
-      await sendWhatsappTemplate(
+      if (to.owner) await sendWhatsappTemplate(
         cophone,
         "program_owner_new",
         {
@@ -88,7 +92,7 @@ export const notificationNewOrder = async (order: Reservation) => {
         "en_us",
       );
       // client
-      await sendWhatsappTemplate(
+      if (to.client) await sendWhatsappTemplate(
         order.phone,
         "program_session_confirm",
         {
@@ -111,7 +115,7 @@ export const notificationNewOrder = async (order: Reservation) => {
     }
 
     // scale
-    if (order.scaleId) {
+    if (order.scaleId && to.client) {
       // scale url
       const scale = encryptionDigitsToUrl(order.oid);
 
@@ -124,12 +128,12 @@ export const notificationNewOrder = async (order: Reservation) => {
     // if order instant
     if (order.type === OrderType.INSTANT) {
       // owner
-      await sendWhatsappTemplate(cophone, "order_new_instant_owner", {
+      if (to.owner) await sendWhatsappTemplate(cophone, "order_new_instant_owner", {
         text: [coname, order.name, order.oid, meeting[0].duration, label],
         quick_reply: [`meeting-url:${meeting[0].mid}`],
       });
       // client
-      await sendWhatsappTemplate(order.phone, "order_new_instant_client", {
+      if (to.client) await sendWhatsappTemplate(order.phone, "order_new_instant_client", {
         text: [
           order.name,
           order.oid,
@@ -146,10 +150,12 @@ export const notificationNewOrder = async (order: Reservation) => {
     // if gifted
     if (order.guest && order.gift) {
       // owner
-      await sendWhatsappTemplate(cophone, "order_new_owner", {
+      if (to.owner) await sendWhatsappTemplate(cophone, "order_new_owner", {
         text: [coname, order.name, order.oid, meeting[0].duration, label],
         quick_reply: [`meeting-url:${meeting[0].mid}`],
       });
+      // the client side: the gifted client and the payer
+      if (!to.client) return;
       // send to the client gifted to (the one will take the session)
       await sendWhatsappTemplate(
         order.phone,
@@ -184,12 +190,12 @@ export const notificationNewOrder = async (order: Reservation) => {
 
     // ordinary order
     // owner
-    await sendWhatsappTemplate(cophone, "order_new_owner", {
+    if (to.owner) await sendWhatsappTemplate(cophone, "order_new_owner", {
       text: [coname, order.name, order.oid, meeting[0].duration, label],
       quick_reply: [`meeting-url:${meeting[0].mid}`],
     });
     // client
-    await sendWhatsappTemplate(order.phone, "order_new_client", {
+    if (to.client) await sendWhatsappTemplate(order.phone, "order_new_client", {
       text: [
         order.name,
         order.oid,

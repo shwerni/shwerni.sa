@@ -9,8 +9,10 @@ const world = {
   // notification rows
   rows: [] as any[],
   settings: new Map<string, any>(),
-  // users with an app push token
+  // users with an app push token; stale: their tokens weren't seen in the last 30 days
   apps: new Set<string>(),
+  stale: new Set<string>(),
+  tokensFail: false,
   pushes: [] as any[],
   whatsapps: [] as { phone: string; template: string }[],
   // the meeting the reschedule reads and writes, with its order
@@ -54,6 +56,12 @@ const db: any = {
   pushToken: {
     findMany: async ({ where }: any) => {
       const ids: string[] = typeof where.userId === "string" ? [where.userId] : where.userId.in;
+      // the active-app check (a lastSeenAt window)
+      if (where.lastSeenAt) {
+        if (world.tokensFail) throw new Error("database unavailable");
+        assert.ok(Date.now() - where.lastSeenAt.gte.getTime() >= 30 * 86_400_000 - 1_000);
+        ids.splice(0, ids.length, ...ids.filter((id) => !world.stale.has(id)));
+      }
       return ids.filter((id) => world.apps.has(id)).map((userId) => ({ userId, token: `token-${userId}` }));
     },
   },
@@ -112,7 +120,7 @@ stubModule("@/lib/api/realtime/consultant-busy", { scheduleConsultantBusy: () =>
 stubModule("@/lib/notifications/mobile/notify/instant", { scheduleInstantBooked: () => undefined });
 
 const { rescheduleMeetingLocked, afterReschedule } = require("@/data/reschedule");
-const { onPaymentRefund } = require("@/handlers/admin/order/payment");
+const { onPaymentRefund, onPaymentSuccess } = require("@/handlers/admin/order/payment");
 const { meetingDateTime } = require("@/utils/date");
 
 // riyadh wall-clock (utc+3, no dst) n minutes from now
@@ -165,6 +173,8 @@ beforeEach(() => {
   world.rows = [];
   world.settings = new Map();
   world.apps = new Set(["client-1", "owner-1"]);
+  world.stale = new Set();
+  world.tokensFail = false;
   world.pushes = [];
   world.whatsapps = [];
   world.meetingUpdates = [];
@@ -253,6 +263,74 @@ describe("the reschedule", () => {
     await reschedule(3 * 24 * 60);
     assert.ok(world.logs.some((line) => line.includes("[reschedule] mid=mid-1 app notices failed")));
     assert.equal(world.meeting.ringedAt, null);
+  });
+});
+
+describe("an app order's confirmation to a side without the app", () => {
+  // a paid order as onPaymentSuccess gets it
+  const paid = (over: Record<string, unknown> = {}) => ({
+    oid: 41, author: "client-1", name: "عميل", phone: "966500000001", type: "SCHEDULED", origin: "APP",
+    session: "SINGLE", scaleId: null, guest: null, gift: false, program: null, sessionCount: 1,
+    consultant: { name: "مستشار", phone: "966500000002", userId: "owner-1" },
+    meeting: [{ mid: "mid-1", ...riyadh(3 * 24 * 60), duration: "60", session: 1 }],
+    payment: { total: 100 },
+    ...over,
+  });
+  const whatsappTo = () => world.whatsapps.map((w) => [w.phone, w.template]);
+
+  test("both sides with the app: pushes only, no whatsapp", async () => {
+    await onPaymentSuccess(paid());
+    assert.deepEqual(whatsappTo(), []);
+    assert.ok(world.pushes.some((p) => p.data.type === "ORDER_CONFIRMED"));
+    assert.ok(world.pushes.some((p) => p.data.type === "NEW_BOOKING"));
+  });
+
+  test("a consultant without the app: his new-order whatsapp; the client stays on the app", async () => {
+    world.apps.delete("owner-1");
+    await onPaymentSuccess(paid());
+    assert.deepEqual(whatsappTo(), [["966500000002", "order_new_owner"]]);
+  });
+
+  test("a client whose tokens weren't seen in 30 days: the client's whatsapp", async () => {
+    world.stale.add("client-1");
+    await onPaymentSuccess(paid());
+    assert.deepEqual(whatsappTo(), [["966500000001", "order_new_client"]]);
+  });
+
+  test("a center consultant (no user): the consultant's whatsapp", async () => {
+    await onPaymentSuccess(paid({ consultant: { name: "مركز", phone: "966500000003", userId: null } }));
+    assert.deepEqual(whatsappTo(), [["966500000003", "order_new_owner"]]);
+  });
+
+  test("an instant order and a package follow the same rule with their own templates", async () => {
+    world.apps.clear();
+    await onPaymentSuccess(paid({ type: "INSTANT" }));
+    assert.deepEqual(whatsappTo(), [
+      ["966500000002", "order_new_instant_owner"],
+      ["966500000001", "order_new_instant_client"],
+    ]);
+    world.whatsapps = [];
+    world.apps.add("client-1");
+    await onPaymentSuccess(paid({ session: "MULTIPLE", sessionCount: 4 }));
+    assert.deepEqual(whatsappTo(), [["966500000002", "program_owner_new"]]);
+  });
+
+  test("a failed token read counts as no app: both get the whatsapp", async () => {
+    world.tokensFail = true;
+    await onPaymentSuccess(paid());
+    assert.deepEqual(whatsappTo(), [
+      ["966500000002", "order_new_owner"],
+      ["966500000001", "order_new_client"],
+    ]);
+  });
+
+  test("a website order: unchanged, the whatsapp to both whatever the app", async () => {
+    await onPaymentSuccess(paid({ origin: "WEB" }));
+    assert.deepEqual(whatsappTo(), [
+      ["966500000002", "order_new_owner"],
+      ["966500000001", "order_new_client"],
+    ]);
+    assert.equal(world.pushes.length, 0);
   });
 });
 

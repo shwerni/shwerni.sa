@@ -50,6 +50,7 @@ import {
   mobileNotifyRefunded,
 } from "@/lib/notifications/mobile/notify/reservation";
 import { scheduleInstantBooked } from "@/lib/notifications/mobile/notify/instant";
+import { usersWithActiveApp } from "@/data/mobile/active-push-tokens";
 import {
   getFinanceConfig,
   getPleadingCommission,
@@ -106,6 +107,25 @@ export type PaidOptions = {
   daftra?: boolean;
 };
 
+/**
+ * an app order's new-order whatsapp (notificationNewOrder) to each side that has no active app push
+ * token: the client, and the consultant (always, when a center consultant has no user). a failed
+ * token read counts as no app, so a side is never left without a notice
+ * @param order the paid app order
+ */
+const notifyAppOrderSidesWithoutApp = async (order: Reservation) => {
+  const ownerId = order.consultant.userId;
+  const withApp = await usersWithActiveApp(
+    [order.author, ...(ownerId ? [ownerId] : [])],
+  ).catch(() => new Set<string>());
+
+  const to = {
+    client: !withApp.has(order.author),
+    owner: !ownerId || !withApp.has(ownerId),
+  };
+  if (to.client || to.owner) await notificationNewOrder(order, to);
+};
+
 // on payment success
 export const onPaymentSuccess = async (
   order: Reservation,
@@ -139,8 +159,9 @@ export const onPaymentSuccess = async (
       // send order notify
       if (order.origin === OrderOrigin.APP) {
         await mobileNotifyOrderConfirmed(order);
-        // could remove later keep only app
-        // await notificationNewOrder(order);
+        // a side without the app (no active push token, or a center consultant with no user)
+        // gets the website's whatsapp instead
+        await notifyAppOrderSidesWithoutApp(order);
       } else {
         await notificationNewOrder(order);
       }
