@@ -211,6 +211,38 @@ export async function mobileNotifySessionConfirmed(
 }
 
 /**
+ * a paid order was refunded: the client is told the amount came back; for a scheduled order the
+ * consultant is told the session is off (an instant one's ring is cancelled instead). both are
+ * transactional (no setting decides them) and land on the default channel
+ * @param order the refunded order, with its meetings
+ */
+export async function mobileNotifyRefunded(
+  order: SessionNoticeOrder & { meeting?: SessionNoticeMeeting[] },
+) {
+  await sendNotification({
+    userId: order.author,
+    type: "instant",
+    title: "تم استرداد مبلغ جلستك",
+    description: `تم استرداد مبلغ جلستك مع المستشار ${order.consultant.name}، رقم الطلب #${order.oid}`,
+    category: "ORDER_REFUNDED",
+    targetId: String(order.oid),
+  });
+
+  if (order.type === OrderType.INSTANT || !order.consultant.userId) return;
+
+  // a single session's time; a package's sessions are the order's
+  const meeting = order.meeting?.length === 1 ? order.meeting[0] : null;
+  await sendNotification({
+    userId: order.consultant.userId,
+    type: "instant",
+    title: "أُلغيت جلسة",
+    description: `أُلغيت جلسة العميل ${order.name}${meeting ? ` (${meetingLabel(meeting.date, meeting.time)})` : ""}، رقم الطلب #${order.oid}`,
+    category: "SESSION_CANCELLED",
+    targetId: String(order.oid),
+  });
+}
+
+/**
  * a session moved (the reschedule link): its reminders not sent yet are deleted and, for a
  * scheduled app order, made again for the new time (each side's own lead). both sides get the new
  * time: transactional (no setting decides it), opening the session (SESSION_RESCHEDULED, the

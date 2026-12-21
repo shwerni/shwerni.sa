@@ -16,6 +16,9 @@ import {
 // lib
 import { isCronRequest } from "@/lib/api/routes/cron-auth";
 
+// data
+import { deleteNotifications, droppedReminders } from "@/data/mobile/session-reminders";
+
 // caps how many notifications one cron tick claims, so a large backlog
 // spreads across runs instead of one oversized batch
 const DISPATCH_BATCH_SIZE = 500;
@@ -111,11 +114,24 @@ async function dispatchDueNotifications(req: Request) {
     notifications.map((n) => ({ userId: n.userId, type: n.type })),
   );
 
+  // a session reminder whose session is gone (refunded or cancelled, here or in the dashboard;
+  // done, blocked) is dropped: deleted, never pushed. a failed check drops nothing (logged)
+  const dropped = new Set(
+    await droppedReminders(notifications).catch((error: unknown) => {
+      console.error(
+        "[dispatch] reminder check failed",
+        error instanceof Error ? error.message : "unknown error",
+      );
+      return [] as string[];
+    }),
+  );
+  if (dropped.size) await deleteNotifications([...dropped]);
+
   const messages: PushMessage[] = notifications.flatMap((n, index) => {
     // android: the type's channel (reminders, bookings, promotions), else the app's default
     const channelId = channelForType(n.type);
 
-    return (allowed[index] ? n.user.pushTokens : []).map((t) => ({
+    return (allowed[index] && !dropped.has(n.id) ? n.user.pushTokens : []).map((t) => ({
       to: t.token,
       title: n.title,
       body: n.message,

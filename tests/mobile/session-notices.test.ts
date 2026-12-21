@@ -96,8 +96,23 @@ stubModule("@/data/meeting-log", {
 });
 stubModule("@/data/programs", { checkProgramNextSession: async () => undefined });
 stubModule("@/handlers/clients/order", { reviewReminder: async () => undefined });
+// the payment handlers' neighbours
+stubModule("@/lib/api/telegram/telegram", {
+  telegram: async () => undefined,
+  telegramAdmin: async () => undefined,
+  telegramRefund: async () => undefined,
+  newOrdertelegram: async () => undefined,
+});
+stubModule("@/lib/api/gatewaies/tabby", { createTabbyCheckout: async () => null });
+stubModule("@/lib/api/gatewaies/moyasar", { createMoyasarCheckout: async () => null });
+stubModule("@/data/rooms", { createNewMeeting: async () => null });
+stubModule("@/data/pleading", { linkPaidPleading: async () => null });
+stubModule("@/lib/daftra/auto", { queueOrderInvoice: () => undefined });
+stubModule("@/lib/api/realtime/consultant-busy", { scheduleConsultantBusy: () => undefined });
+stubModule("@/lib/notifications/mobile/notify/instant", { scheduleInstantBooked: () => undefined });
 
 const { rescheduleMeetingLocked, afterReschedule } = require("@/data/reschedule");
+const { onPaymentRefund } = require("@/handlers/admin/order/payment");
 const { meetingDateTime } = require("@/utils/date");
 
 // riyadh wall-clock (utc+3, no dst) n minutes from now
@@ -238,5 +253,60 @@ describe("the reschedule", () => {
     await reschedule(3 * 24 * 60);
     assert.ok(world.logs.some((line) => line.includes("[reschedule] mid=mid-1 app notices failed")));
     assert.equal(world.meeting.ringedAt, null);
+  });
+});
+
+describe("the refund", () => {
+  // a refunded order as orderStatusRefund reads it
+  const refunded = (over: Record<string, unknown> = {}) => ({
+    oid: 41, author: "client-1", name: "عميل", phone: "966500000001", type: "SCHEDULED", origin: "APP",
+    consultant: { name: "مستشار", phone: "966500000002", userId: "owner-1" },
+    meeting: [{ mid: "mid-1", ...riyadh(24 * 60), session: 1, participants: [] }],
+    payment: { wallet: null },
+    ...over,
+  });
+  const notice = (type: string) => world.pushes.filter((p) => p.data.type === type);
+
+  test("the client: the amount came back; the consultant: the session is off. both whatever the settings", async () => {
+    world.settings.set("client-1", row("client-1", allOff));
+    world.settings.set("owner-1", row("owner-1", allOff));
+    await onPaymentRefund(refunded(), 0);
+
+    const client = notice("ORDER_REFUNDED");
+    assert.deepEqual(client.map((p) => [p.to, p.title, p.data.targetId]), [["token-client-1", "تم استرداد مبلغ جلستك", "41"]]);
+    const consultant = notice("SESSION_CANCELLED");
+    assert.equal(consultant.length, 1);
+    assert.equal(consultant[0].to, "token-owner-1");
+    assert.ok(consultant[0].title.startsWith("أُلغيت جلسة"));
+    assert.match(consultant[0].body, /عميل/);
+    // the default channel: no channelId
+    assert.ok([...client, ...consultant].every((p) => !("channelId" in p)));
+    // both keep their bell row
+    assert.deepEqual(world.rows.map((n) => n.type).sort(), ["ORDER_REFUNDED", "SESSION_CANCELLED"]);
+  });
+
+  test("an instant order: only the client (its ring is cancelled instead)", async () => {
+    await onPaymentRefund(refunded({ type: "INSTANT" }), 0);
+    assert.equal(notice("ORDER_REFUNDED").length, 1);
+    assert.equal(notice("SESSION_CANCELLED").length, 0);
+  });
+
+  test("a center consultant (no user): only the client", async () => {
+    await onPaymentRefund(refunded({ consultant: { name: "مركز", phone: "966500000003", userId: null } }), 0);
+    assert.equal(notice("ORDER_REFUNDED").length, 1);
+    assert.equal(notice("SESSION_CANCELLED").length, 0);
+  });
+
+  test("a failing notice never fails the refund", async () => {
+    const create = db.notification.create;
+    db.notification.create = async () => {
+      throw new Error("database unavailable");
+    };
+    try {
+      await assert.doesNotReject(onPaymentRefund(refunded(), 0));
+      assert.ok(world.logs.some((line) => line.includes("[refund] oid=41 app notices failed")));
+    } finally {
+      db.notification.create = create;
+    }
   });
 });

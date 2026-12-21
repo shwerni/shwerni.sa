@@ -18,7 +18,20 @@ const world = {
   rings: [] as any[],
   // the cron dispatch: the due rows, with their receivers' tokens
   due: [] as any[],
+  // the reminders' sessions: a meeting's state by mid (paid, not done or blocked by default); a
+  // mid listed in gone has no meeting
+  meetingState: new Map<string, any>(),
+  gone: new Set<string>(),
+  meetingsFail: false,
+  deleted: [] as string[],
 };
+
+// a live session far ahead (paid, not done or blocked), as the dispatch's reminder check reads it
+const liveMeeting = (mid: string, orderId = 0, session = 1) => ({
+  mid, orderId, session, date: "2099-01-01", time: "10:00", done: false, blocked: false,
+  orders: { payment: { payment: "PAID" } },
+  ...world.meetingState.get(mid),
+});
 
 const row = (userId: string, over: Record<string, unknown> = {}) => ({
   userId, messages: true, reminders: true, reminderLead: 60, promotions: false, newBookings: true, ...over,
@@ -47,6 +60,21 @@ const db: any = {
         ? world.due.map((n) => ({ ...n, user: { pushTokens: [{ token: `token-${n.userId}` }] } }))
         : world.due.map((n) => ({ id: n.id })),
     updateMany: async () => ({ count: world.due.length }),
+    deleteMany: async ({ where }: any) => {
+      world.deleted.push(...where.id.in);
+      return { count: where.id.in.length };
+    },
+  },
+  // the reminders' sessions: by mid, or (older rows) the order's session 1
+  meeting: {
+    findMany: async ({ where }: any) => {
+      if (world.meetingsFail) throw new Error("database unavailable");
+      return where.OR.flatMap((c: any) =>
+        c.mid
+          ? c.mid.in.map((mid: string) => liveMeeting(mid))
+          : c.orderId.in.map((orderId: number) => liveMeeting(`order-${orderId}`, orderId, 1)),
+      ).filter((m: any) => !world.gone.has(m.mid));
+    },
   },
   notificationCampaign: { findMany: async () => [] },
   pushToken: {
@@ -119,6 +147,10 @@ beforeEach(() => {
   world.logs = [];
   world.rings = [];
   world.due = [];
+  world.meetingState = new Map();
+  world.gone = new Set();
+  world.meetingsFail = false;
+  world.deleted = [];
   console.error = (...args: unknown[]) => world.logs.push(args.map(String).join(" "));
   console.info = (...args: unknown[]) => world.logs.push(args.map(String).join(" "));
 });
@@ -374,8 +406,10 @@ describe("the instant ring", () => {
 });
 
 describe("the cron dispatch", () => {
+  // a reminder points at its meeting (mid-<id>), a live session unless set otherwise
   const dueRow = (id: string, userId: string, type: string) => ({
     id, userId, type, title: "ت", message: "ن", targetId: null, actionCategory: null,
+    meetingId: type === "SESSION_REMINDER" ? `mid-${id}` : null,
   });
   const run = async () => {
     const res = await dispatchRoute.GET(new Request("https://shwerni.test/api/cron/mobile/notifications/dispatch"));
@@ -408,6 +442,47 @@ describe("the cron dispatch", () => {
     world.due = [dueRow("1", "u1", "SESSION_REMINDER"), dueRow("2", "u1", "SEASONAL_OFFER"), dueRow("3", "u1", "INSTANT_BOOKED")];
     await run();
     assert.deepEqual(world.pushes.map((p) => p.data.notificationId), ["1", "3"]);
+  });
+
+  test("a reminder whose session is gone is dropped: deleted, never pushed", async () => {
+    world.meetingState.set("mid-2", { orders: { payment: { payment: "REFUND" } } });
+    world.meetingState.set("mid-3", { orders: { payment: { payment: "CANCELED" } } });
+    world.meetingState.set("mid-4", { done: true });
+    world.meetingState.set("mid-5", { blocked: true });
+    world.gone.add("mid-6");
+    world.due = ["1", "2", "3", "4", "5", "6"].map((id) => dueRow(id, "u1", "SESSION_REMINDER"));
+    const body = await run();
+    assert.equal(body.dispatched, 6);
+    assert.deepEqual(world.pushes.map((p) => p.data.notificationId), ["1"]);
+    assert.deepEqual(world.deleted.sort(), ["2", "3", "4", "5", "6"]);
+  });
+
+  test("an older reminder (no meeting id) is checked by its order's first session", async () => {
+    world.meetingState.set("order-41", { orders: { payment: { payment: "REFUND" } } });
+    world.due = [
+      { ...dueRow("1", "u1", "SESSION_REMINDER"), meetingId: null, targetId: "41" },
+      { ...dueRow("2", "u1", "SESSION_REMINDER"), meetingId: null, targetId: "42" },
+    ];
+    await run();
+    assert.deepEqual(world.pushes.map((p) => p.data.notificationId), ["2"]);
+    assert.deepEqual(world.deleted, ["1"]);
+  });
+
+  test("other kinds are never checked or dropped", async () => {
+    world.meetingsFail = true;
+    world.due = [dueRow("1", "u1", "ORDER_CONFIRMED"), dueRow("2", "u1", "NEW_BOOKING")];
+    await run();
+    assert.equal(world.pushes.length, 2);
+    assert.deepEqual(world.logs, []);
+  });
+
+  test("a failed session check drops nothing: the reminders go out as before, logged", async () => {
+    world.meetingsFail = true;
+    world.due = [dueRow("1", "u1", "SESSION_REMINDER")];
+    await run();
+    assert.equal(world.pushes.length, 1);
+    assert.deepEqual(world.deleted, []);
+    assert.ok(world.logs.some((line) => line.includes("[dispatch] reminder check failed")));
   });
 });
 
@@ -451,6 +526,7 @@ describe("the android channel of each push", () => {
     const types = ["SESSION_REMINDER", "NEW_BOOKING", "INSTANT_BOOKED", "COUPON", "ORDER_CONFIRMED", "MISSED_CALL"];
     world.due = types.map((type, index) => ({
       id: String(index + 1), userId: "u1", type, title: "ت", message: "ن", targetId: null, actionCategory: null,
+      meetingId: `mid-${index + 1}`,
     }));
     await dispatchRoute.GET(new Request("https://shwerni.test/api/cron/mobile/notifications/dispatch"));
     assert.deepEqual(

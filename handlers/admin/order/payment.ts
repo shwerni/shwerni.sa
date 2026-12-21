@@ -45,7 +45,10 @@ import { createNewMeeting } from "@/data/rooms";
 import { reserveProgram } from "@/data/order/program";
 import { reserveConsultant } from "@/data/order/reserveation";
 import { quoteBooking } from "@/handlers/admin/order/booking-quote";
-import { mobileNotifyOrderConfirmed } from "@/lib/notifications/mobile/notify/reservation";
+import {
+  mobileNotifyOrderConfirmed,
+  mobileNotifyRefunded,
+} from "@/lib/notifications/mobile/notify/reservation";
 import { scheduleInstantBooked } from "@/lib/notifications/mobile/notify/instant";
 import {
   getFinanceConfig,
@@ -171,6 +174,14 @@ export const onPaymentRefund = async (order: Reservation, refund: number) => {
   // );
   // send telegram notify
   await telegramRefund(order);
+
+  // the app: the client and (scheduled) the consultant. never fails or stops the refund
+  await mobileNotifyRefunded(order).catch((error: unknown) =>
+    console.error(
+      `[refund] oid=${order.oid} app notices failed`,
+      error instanceof Error ? error.message : "unknown error",
+    ),
+  );
 };
 
 // on payment hold
