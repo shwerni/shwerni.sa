@@ -99,6 +99,32 @@ export async function claimRing(id: string, reason: RingEndReason): Promise<bool
   return count === 1;
 }
 
+/**
+ * the meeting was rung (any ring kept, to anyone) since this time: an instant booking's ring
+ * @param meetingId the meeting
+ * @param since the earliest ring time that counts
+ */
+export async function meetingRungSince(meetingId: string, since: Date): Promise<boolean> {
+  const ring = await prisma.callRing.findFirst({
+    where: { meetingId, ringedAt: { gte: since } },
+    select: { id: true },
+  });
+  return !!ring;
+}
+
+/**
+ * the user already got a missed-call notice for this meeting (any ring, any path)
+ * @param userId the callee
+ * @param meetingId the meeting (the notice's target)
+ */
+export async function hasMissedCallNotice(userId: string, meetingId: string): Promise<boolean> {
+  const notice = await prisma.notification.findFirst({
+    where: { userId, type: "MISSED_CALL", targetId: meetingId },
+    select: { id: true },
+  });
+  return !!notice;
+}
+
 // an instant order's meeting and its client (the instant ring's caller); null for any other order
 export async function instantRingCaller(
   oid: number,

@@ -15,6 +15,7 @@ import {
   claimRing,
   closeStaleRings,
   expiredRings,
+  hasMissedCallNotice,
   instantRingCaller,
   participantUser,
   type CallRingRow,
@@ -30,8 +31,12 @@ import { MISSED_CALL_TITLE, missedCallText } from "@/constants/calls";
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : "unknown error");
 
-// "مكالمة فائتة": the same notification on both platforms, opening the meeting
+// "مكالمة فائتة": the same notification on both platforms, opening the meeting. at most one per
+// person per meeting, whichever ring and path (the cancel, the sweep) comes first
 async function sendMissedCall(ring: CallRingRow): Promise<void> {
+  const already = await hasMissedCallNotice(ring.calleeId, ring.meetingId).catch(() => false);
+  if (already) return;
+
   await sendNotification({
     userId: ring.calleeId,
     type: "instant",

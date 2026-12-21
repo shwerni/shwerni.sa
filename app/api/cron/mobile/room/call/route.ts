@@ -9,13 +9,13 @@ import { ringParticipant } from "@/lib/api/room/ring-participant";
 
 // data
 import { claimMeetingRecall, claimMeetingRing } from "@/data/mobile/session-rings";
-import { partyEverJoined } from "@/data/mobile/call-rings";
+import { meetingRungSince, partyEverJoined } from "@/data/mobile/call-rings";
 
 // constants
-import { RECALL_AFTER_RING_MS } from "@/constants/calls";
+import { INSTANT_START_RING_SKIP_MS, RECALL_AFTER_RING_MS } from "@/constants/calls";
 
 // prisma types
-import { PaymentState } from "@/lib/generated/prisma/client";
+import { OrderType, PaymentState } from "@/lib/generated/prisma/client";
 
 // lib
 import { isCronRequest } from "@/lib/api/routes/cron-auth";
@@ -34,6 +34,7 @@ const meetingSelect = {
     select: {
       author: true,
       name: true,
+      type: true,
       payment: { select: { payment: true } },
       consultant: { select: { userId: true, name: true, image: true } },
     },
@@ -96,6 +97,14 @@ async function dispatchRings() {
 
       // claimed before ringing (ringedAt null → now): rung once, even when a ring fails
       if (!(await claimMeetingRing(meeting.mid))) continue;
+
+      // an instant meeting the booking rang in the last 5 minutes: no start ring on top of it
+      // (claimed, so the recall still comes for whoever hasn't joined)
+      if (
+        meeting.orders.type === OrderType.INSTANT &&
+        (await meetingRungSince(meeting.mid, new Date(Date.now() - INSTANT_START_RING_SKIP_MS)))
+      )
+        continue;
 
       await ringEach(meeting.mid, [
         ringParticipant(meeting.mid, client.id, consultant, false),

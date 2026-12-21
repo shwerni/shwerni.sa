@@ -140,6 +140,13 @@ const db: any = {
       return world.orders.get(where.oid) ?? null;
     },
   },
+  // the missed-call notices already sent (sendNotification's inputs)
+  notification: {
+    findFirst: async ({ where }: any) =>
+      world.notifications.find(
+        (n) => n.userId === where.userId && n.category === where.type && n.targetId === where.targetId,
+      ) ?? null,
+  },
   $transaction: async (arg: any) => (Array.isArray(arg) ? Promise.all(arg) : arg(db)),
 };
 
@@ -664,6 +671,30 @@ describe("the timeout: the ring sweep (cron, every minute)", () => {
     ring();
     world.sessions.push({ meetingId: "mid-1", participant: "u-callee", joinedAt: new Date(Date.now() - 10 * 60_000), leftAt: new Date(Date.now() - 9 * 60_000) });
     assert.deepEqual(await sweepExpiredRings(), { missed: 1, answered: 0, stale: 0 });
+  });
+
+  test("one missed-call notice per person per meeting, whichever ring and path", async () => {
+    device("ExponentPushToken[d]", "fcm-d", "FCM");
+    // the instant booking's ring, then the start ring, then the recall: none answered
+    ring({ id: "a", ringedAt: new Date(Date.now() - 10 * 60_000) });
+    ring({ id: "b", ringedAt: new Date(Date.now() - 5 * 60_000) });
+    assert.deepEqual(await sweepExpiredRings(), { missed: 2, answered: 0, stale: 0 });
+    assert.equal(world.notifications.length, 1);
+
+    // a caller ring cancelled by the webhook: still the same one notice
+    await dispatchIncomingCall("u-callee", event());
+    await callerLeaves();
+    assert.equal(world.notifications.length, 1);
+    assert.equal(world.rings.find((r) => r.callerId === "u-caller" && r.endReason === "cancelled")?.meetingId, "mid-1");
+
+    // another meeting, or another person: their own notice
+    ring({ meetingId: "mid-2" });
+    ring({ calleeId: "u-other" });
+    await sweepExpiredRings();
+    assert.deepEqual(
+      world.notifications.map((n) => [n.userId, n.targetId]).sort(),
+      [["u-callee", "mid-1"], ["u-callee", "mid-2"], ["u-other", "mid-1"]],
+    );
   });
 
   test("rings over an hour old close without a missed call", async () => {

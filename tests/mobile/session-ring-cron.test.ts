@@ -19,6 +19,7 @@ const world = {
   // participant sessions: identity (user id or a website token) with its side
   sessions: [] as { meetingId: string; participant: string; role: string; joinedAt: Date; leftAt: Date | null }[],
   voip: [] as { userId: string; mid: string; caller: string; kind?: string }[],
+  rings: [] as { meetingId: string; calleeId: string; ringedAt: Date }[],
   banners: [] as any[],
   online: new Set<string>(),
   failing: new Set<string>(),
@@ -82,8 +83,9 @@ const db: any = {
     },
   },
   pushToken: { findMany: async ({ where }: any) => [{ token: `token-${where.userId}` }] },
+  // the rings kept (an instant booking's ring)
   callRing: {
-    findFirst: async () => null,
+    findFirst: async ({ where }: any) => world.rings.find((r) => matches(r, where)) ?? null,
   },
 };
 
@@ -137,6 +139,7 @@ beforeEach(() => {
   world.meetings = [];
   world.sessions = [];
   world.voip = [];
+  world.rings = [];
   world.banners = [];
   world.online = new Set();
   world.failing = new Set();
@@ -231,6 +234,37 @@ describe("a party already in the room isn't rung: the app or the website's link"
     world.sessions.push({ meetingId: "m1", participant: "web-owner-token", role: "OWNER", joinedAt: new Date(), leftAt: null });
     await run();
     assert.equal(rungUsers().includes("client-m1"), true);
+  });
+});
+
+describe("an instant meeting the booking just rang", () => {
+  test("rung in the last 5 minutes: no start ring, claimed (the recall still follows)", async () => {
+    meeting("m1", -1, {}, { type: "INSTANT" });
+    world.rings.push({ meetingId: "m1", calleeId: "owner-m1", ringedAt: new Date(Date.now() - 2 * 60_000) });
+    assert.deepEqual(await run(), { rung: 0, recalled: 0 });
+    assert.equal(world.voip.length, 0);
+    assert.ok(world.meetings[0].ringedAt);
+
+    world.meetings[0].ringedAt = new Date(Date.now() - 5 * 60_000);
+    world.meetings[0].time = riyadh(-6).time;
+    world.meetings[0].date = riyadh(-6).date;
+    assert.deepEqual(await run(), { rung: 0, recalled: 1 });
+    assert.deepEqual(rungUsers(), ["client-m1", "owner-m1"]);
+  });
+
+  test("the booking's ring over 5 minutes ago, or none kept: the start ring as usual", async () => {
+    meeting("m1", -1, {}, { type: "INSTANT" });
+    meeting("m2", -1, {}, { type: "INSTANT" });
+    world.rings.push({ meetingId: "m1", calleeId: "owner-m1", ringedAt: new Date(Date.now() - 6 * 60_000) });
+    assert.deepEqual(await run(), { rung: 2, recalled: 0 });
+    assert.equal(world.voip.length, 4);
+  });
+
+  test("a scheduled meeting with a recent ring is still rung at the start", async () => {
+    meeting("m1", -1);
+    world.rings.push({ meetingId: "m1", calleeId: "owner-m1", ringedAt: new Date(Date.now() - 60_000) });
+    await run();
+    assert.equal(world.voip.length, 2);
   });
 });
 
