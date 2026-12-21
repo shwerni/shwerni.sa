@@ -1,5 +1,5 @@
 // packages
-import { format, parse, subDays } from "date-fns";
+import { addMinutes, format, parse, subDays } from "date-fns";
 
 // utils
 import { timeZone } from "@/utils/date";
@@ -22,6 +22,19 @@ export type RiyadhClock = { date: string; time: string };
  */
 export const wallTime = (date: string, time: string) =>
   parse(`${date} ${time}`, DATE_FORMAT, new Date());
+
+// a meeting's length when its duration is missing or not a number
+const DEFAULT_DURATION_MINUTES = 60;
+
+/**
+ * when a session ends: its start plus its duration ("30" | "45" | "60" minutes)
+ * @param meeting the meeting's riyadh date, time and duration
+ */
+export const sessionEnd = (meeting: { date: string; time: string; duration: string }) =>
+  addMinutes(
+    wallTime(meeting.date, meeting.time),
+    Number(meeting.duration) || DEFAULT_DURATION_MINUTES,
+  );
 
 /**
  * the riyadh days whose meetings the ring looks at: today, and yesterday in the first 10 minutes

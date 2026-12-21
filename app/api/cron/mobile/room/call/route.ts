@@ -6,7 +6,7 @@ import { NextResponse } from "next/server";
 import prisma from "@/lib/database/db";
 import { timeZone } from "@/utils/date";
 import { ringParticipant } from "@/lib/api/room/ring-participant";
-import { ringDates, wallTime } from "@/lib/api/room/session-ring-window";
+import { ringDates, sessionEnd, wallTime } from "@/lib/api/room/session-ring-window";
 
 // data
 import { claimMeetingRecall, claimMeetingRing } from "@/data/mobile/session-rings";
@@ -29,6 +29,7 @@ const meetingSelect = {
   mid: true,
   date: true,
   time: true,
+  duration: true,
   orders: {
     select: {
       author: true,
@@ -75,6 +76,8 @@ async function dispatchRings() {
 
       const start = wallTime(meeting.date, meeting.time);
       if (now < start) continue;
+      // paid late, after the session's end: never rung
+      if (now >= sessionEnd(meeting)) continue;
 
       const client = {
         id: meeting.orders.author,
@@ -141,6 +144,8 @@ async function dispatchRecalls() {
 
       const start = wallTime(meeting.date, meeting.time);
       if (now < addMinutes(start, 5)) continue;
+      // past the session's end: never recalled
+      if (now >= sessionEnd(meeting)) continue;
 
       const client = {
         id: meeting.orders.author,

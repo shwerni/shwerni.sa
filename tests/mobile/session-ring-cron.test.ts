@@ -309,6 +309,52 @@ describe("around riyadh midnight", () => {
   });
 });
 
+describe("never after the session's end (a late payment)", () => {
+  const at = (time: string) => {
+    world.clock = { date: "2026-12-21", time, iso: new Date() };
+  };
+  const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000);
+
+  test("paid after a 30-minute session ended: not rung, not claimed", async () => {
+    meeting("m1", 0, { date: "2026-12-21", time: "11:00", duration: "30" });
+    at("11:30");
+    assert.deepEqual(await run(), { rung: 0, recalled: 0 });
+    assert.equal(world.voip.length, 0);
+    assert.equal(world.meetings[0].ringedAt, null);
+  });
+
+  test("the last minute of the session still rings", async () => {
+    meeting("m1", 0, { date: "2026-12-21", time: "11:00", duration: "30" });
+    at("11:29");
+    assert.deepEqual(await run(), { rung: 1, recalled: 0 });
+  });
+
+  test("a missing duration counts as 60 minutes", async () => {
+    meeting("m1", 0, { date: "2026-12-21", time: "11:00", duration: "" });
+    meeting("m2", 0, { date: "2026-12-21", time: "10:59", duration: "" });
+    at("11:59");
+    assert.deepEqual(await run(), { rung: 1, recalled: 0 });
+    assert.deepEqual(rungUsers(), ["client-m1", "owner-m1"]);
+  });
+
+  test("rung, then the session ends before the recall: no recall", async () => {
+    meeting("m1", 0, { date: "2026-12-21", time: "11:00", duration: "30", ringedAt: ago(30) });
+    at("11:30");
+    assert.deepEqual(await run(), { rung: 0, recalled: 0 });
+    assert.equal(world.meetings[0].recalledAt, null);
+
+    // still inside it: recalled
+    at("11:29");
+    assert.deepEqual(await run(), { rung: 0, recalled: 1 });
+  });
+
+  test("a session from before midnight that ended: not rung after midnight", async () => {
+    meeting("m1", 0, { date: "2026-12-21", time: "23:30", duration: "30" });
+    world.clock = { date: "2026-12-22", time: "00:05", iso: new Date() };
+    assert.deepEqual(await run(), { rung: 0, recalled: 0 });
+  });
+});
+
 describe("the recall (5 minutes after the start): claimed, failures contained", () => {
   test("recalled once; a party who joined isn't recalled", async () => {
     meeting("m1", -6, { ringedAt: new Date(Date.now() - 6 * 60_000) });
