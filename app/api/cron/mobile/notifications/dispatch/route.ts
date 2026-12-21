@@ -8,7 +8,10 @@ import {
   type PushMessage,
 } from "@/lib/notifications/mobile/mobile-push";
 import { fanOutCampaign } from "@/lib/notifications/mobile/campaign-fanout";
-import { pushAllowedMany } from "@/lib/notifications/mobile/push-settings";
+import {
+  channelForType,
+  pushAllowedMany,
+} from "@/lib/notifications/mobile/push-settings";
 
 // lib
 import { isCronRequest } from "@/lib/api/routes/cron-auth";
@@ -108,8 +111,11 @@ async function dispatchDueNotifications(req: Request) {
     notifications.map((n) => ({ userId: n.userId, type: n.type })),
   );
 
-  const messages: PushMessage[] = notifications.flatMap((n, index) =>
-    (allowed[index] ? n.user.pushTokens : []).map((t) => ({
+  const messages: PushMessage[] = notifications.flatMap((n, index) => {
+    // android: the type's channel (reminders, bookings, promotions), else the app's default
+    const channelId = channelForType(n.type);
+
+    return (allowed[index] ? n.user.pushTokens : []).map((t) => ({
       to: t.token,
       title: n.title,
       body: n.message,
@@ -117,8 +123,9 @@ async function dispatchDueNotifications(req: Request) {
       priority: "high" as const,
       sound: "default" as const,
       categoryId: n.actionCategory ?? undefined,
-    })),
-  );
+      ...(channelId && { channelId }),
+    }));
+  });
 
   await sendPushNotifications(messages);
 

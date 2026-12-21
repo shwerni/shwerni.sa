@@ -8196,3 +8196,37 @@ Ziad's decisions on the open questions above.
 **Verified:** tsc 0 errors; ESLint clean on the changed files; `npm test` 466/466; `npm run build` passes; the manifest check prints only the four `"use cache"` files.
 
 **Tests:** POST without a code (no body, `{}`, empty, 4 digits, letters, a number) → 400, nothing changed, the sent code still good; a wrong code → 400, nothing changed, then the right one works; a wrong code with none sent → 400; a valid code → 200 and used up (the same code again → 400); an expired code → 400; 5 wrong tries end it; a blocked try keeps the code; the code route (the own phone, masked, 300 seconds, the clients' row), 409 with no code sent, 429, 400 without a phone, 403 / 404. The ring carries `supportsDTMF: false` on APNs and FCM.
+
+## 2026-12-21: the android channel per notification type
+
+Expo delivers Android pushes through FCM, so its message's `channelId` is the FCM channel. The app's channels are in `shwerni-app/utils/notifications/channels.ts` (contract: `notification-settings.md` section 5).
+
+- `channelForType(type)` (`lib/notifications/mobile/push-settings.ts`), with the maps in `constants/notification-settings.ts`:
+  - SESSION_REMINDER → `reminders`.
+  - NEW_BOOKING → `bookings`. INSTANT_BOOKED also → `bookings`, as the app's contract asks: it's the consultant's new instant booking. It has no setting, so it's still always pushed.
+  - The offers (MARKETING_CONSULTANTS, COUPON, SEASONAL_OFFER, REVIEW_REMINDER, LINK: the types the promotions setting decides) → `promotions`.
+  - Everything else (ORDER_CONFIRMED, GATEWAY_PAYOUT, MISSED_CALL, …) sends no channelId, so it stays on the app's `default`, as today.
+- Applied in `pushToUser` (the instant `sendNotification`) and the cron dispatch (the scheduled rows). The campaign fan-out always sends `promotions`, whatever the campaign's type.
+- Unchanged:
+  - Chat keeps its own `chat` (`notify/chat.ts`).
+  - The call ring: the VoIP ring is data-only FCM / APNs with no channel, and the room's in-app `incoming_call_banner` push sends no channelId.
+
+**Files:** `constants/notification-settings.ts`, `lib/notifications/mobile/{push-settings, mobile-notify, campaign-fanout}.ts`, `app/api/cron/mobile/notifications/dispatch/route.ts`, `tests/mobile/{notification-push, calls}.test.ts`.
+
+**Verified:**
+- tsc: 0 errors.
+- ESLint: no errors on the changed files. One warning was already there: the unused `NotifyInput` in `mobile-notify.ts`.
+- `npm test`: 474/474.
+- `npm run build`: passes.
+- The manifest check prints only the four `"use cache"` files.
+
+**Tests:**
+- The map.
+- Each type's channel through the instant `sendNotification`: the reminder, the new and instant bookings, each offer type, and a one-off redirection link. The default types send no `channelId` property at all.
+- Each type through the cron dispatch.
+- The booking's own pushes: the consultant's NEW_BOOKING on `bookings`, the client's confirmation on default.
+- Campaigns of any type on `promotions`.
+- Chat on `chat`.
+- The room banner without a channelId, and the VoIP ring (FCM) with no notification and no channel.
+
+**Open:** release order. The app's contract says to send the new ids only once the app build that creates the channels is installed. An older build doesn't have them, and Android's handling of an unknown channel isn't reliable. Deploy this after that app build is out.

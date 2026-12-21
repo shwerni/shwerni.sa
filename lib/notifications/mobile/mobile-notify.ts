@@ -1,6 +1,7 @@
 // utils
 import prisma from "@/lib/database/db";
 import { sendPushNotifications } from "./mobile-push";
+import { channelForType } from "./push-settings";
 
 interface NotifyInput {
   userId: string;
@@ -25,6 +26,9 @@ export async function pushToUser(
 
   if (tokens.length === 0) return;
 
+  // android: the type's channel (reminders, bookings, promotions), else the app's default
+  const channelId = channelForType(type);
+
   await sendPushNotifications(
     tokens.map((t) => ({
       to: t.token,
@@ -34,6 +38,7 @@ export async function pushToUser(
       priority: "high",
       sound: "default",
       categoryId,
+      ...(channelId && { channelId }),
     })),
   );
 }

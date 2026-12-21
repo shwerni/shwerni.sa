@@ -6,6 +6,9 @@ import {
 } from "@/lib/notifications/mobile/mobile-push";
 import { usersAllowing } from "@/lib/notifications/mobile/push-settings";
 
+// constants
+import { NOTIFICATION_CHANNELS } from "@/constants/notification-settings";
+
 interface CampaignInput {
   id: string;
   title: string;
@@ -79,6 +82,8 @@ export async function fanOutCampaign(campaign: CampaignInput) {
     priority: "high",
     sound: "default",
     categoryId: campaign.actionCategory ?? undefined,
+    // android: every campaign is an offer, whatever its type
+    channelId: NOTIFICATION_CHANNELS.promotions,
   }));
 
   await sendPushNotifications(messages);

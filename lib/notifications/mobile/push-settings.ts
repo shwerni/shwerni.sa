@@ -9,7 +9,9 @@ import {
 
 // constants
 import {
+  NOTIFICATION_SETTING_CHANNEL,
   NOTIFICATION_SETTING_DEFAULTS,
+  NOTIFICATION_TYPE_CHANNEL,
   NOTIFICATION_TYPE_SETTING,
   type NotificationSettingKey,
 } from "@/constants/notification-settings";
@@ -35,6 +37,17 @@ const allows = (row: NotificationSettingRow | undefined, key: NotificationSettin
  */
 export const settingForType = (type: string | null | undefined): NotificationSettingKey | null =>
   (type && NOTIFICATION_TYPE_SETTING[type]) || null;
+
+/**
+ * the android channel of a push of this type: reminders, bookings or promotions; undefined keeps
+ * the app's default channel (no channelId sent)
+ * @param type the notification's type (its category)
+ */
+export const channelForType = (type: string | null | undefined): string | undefined => {
+  if (!type) return undefined;
+  const setting = settingForType(type);
+  return NOTIFICATION_TYPE_CHANNEL[type] ?? (setting ? NOTIFICATION_SETTING_CHANNEL[setting] : undefined);
+};
 
 /**
  * the rows of these users, keyed by user id; empty when the read fails (logged without ids)

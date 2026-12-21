@@ -351,6 +351,10 @@ describe("dispatchIncomingCall: every device", () => {
     // no keypad on the call screen, on both transports
     assert.equal(world.apns[0].body.incomingCall.supportsDTMF, false);
     assert.equal(JSON.parse(world.fcm[0].data.incomingCall).supportsDTMF, false);
+    // a data-only ring: no notification and no android channel (the call library's own channel)
+    assert.equal(world.fcm[0].notification, undefined);
+    assert.equal(world.fcm[0].android?.notification, undefined);
+    assert.equal(world.fcm[0].android?.channelId ?? world.fcm[0].android?.channel_id, undefined);
     assert.equal(world.apns[0].body.incomingCall.serverCallId, "mid-1");
 
     assert.equal(world.rings.length, 1);

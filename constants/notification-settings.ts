@@ -51,3 +51,27 @@ export const NOTIFICATION_TYPE_SETTING: Record<string, NotificationSettingKey> =
   REVIEW_REMINDER: "promotions",
   LINK: "promotions",
 };
+
+// the android channels the app creates (the app's utils/notifications/channels.ts). a push with no
+// channelId lands on the app's "default" channel. chat sends "chat" itself (notify/chat.ts); the
+// call ring uses its own native channel
+export const NOTIFICATION_CHANNELS = {
+  chat: "chat",
+  reminders: "reminders",
+  bookings: "bookings",
+  promotions: "promotions",
+} as const;
+
+// the channel of a push, by the setting that decides its type. messages isn't listed: chat keeps
+// its own sender
+export const NOTIFICATION_SETTING_CHANNEL: Partial<Record<NotificationSettingKey, string>> = {
+  reminders: NOTIFICATION_CHANNELS.reminders,
+  newBookings: NOTIFICATION_CHANNELS.bookings,
+  promotions: NOTIFICATION_CHANNELS.promotions,
+};
+
+// types with no setting (always pushed) that still have a channel: an instant booking is a new
+// booking for the consultant
+export const NOTIFICATION_TYPE_CHANNEL: Record<string, string> = {
+  INSTANT_BOOKED: NOTIFICATION_CHANNELS.bookings,
+};
