@@ -618,6 +618,24 @@ describe("the cancel: the caller leaves before the answer", () => {
     assert.deepEqual(await sweepExpiredRings(), { missed: 1, answered: 0, stale: 0 });
     assert.equal(world.notifications.length, 1);
     assert.equal(world.rings[0].endReason, "unanswered");
+
+    // its own wording: the session is waiting, and the tap opens it
+    assert.deepEqual(world.notifications[0], {
+      userId: "u-callee",
+      type: "instant",
+      title: "مكالمة فائتة",
+      description: "فاتتك جلستك مع أحمد — انضم الآن",
+      category: "MISSED_CALL",
+      targetId: "mid-1",
+    });
+  });
+
+  test("a caller ring's missed call keeps the caller wording", async () => {
+    device("ExponentPushToken[d]", "fcm-d", "FCM");
+    await dispatchIncomingCall("u-callee", event());
+    world.rings[0].ringedAt = new Date(Date.now() - 50_000);
+    await sweepExpiredRings();
+    assert.equal(world.notifications[0].description, "أحمد حاول الاتصال بك");
   });
 
   test("someone else leaving doesn't cancel the ring", async () => {

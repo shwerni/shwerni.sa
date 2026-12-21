@@ -22,7 +22,7 @@ import {
 } from "@/data/mobile/call-rings";
 
 // constants
-import { MISSED_CALL_TITLE, missedCallText } from "@/constants/calls";
+import { MISSED_CALL_TITLE, missedCallText, missedSessionText } from "@/constants/calls";
 
 // the ring rules (the app's contract, endpoints.md "call ended before answer"): callEnded only
 // while the ring is active (under 45 seconds, the callee not joined, nothing sent for it yet), and
@@ -32,7 +32,8 @@ import { MISSED_CALL_TITLE, missedCallText } from "@/constants/calls";
 const errorText = (error: unknown) => (error instanceof Error ? error.message : "unknown error");
 
 // "مكالمة فائتة": the same notification on both platforms, opening the meeting. at most one per
-// person per meeting, whichever ring and path (the cancel, the sweep) comes first
+// person per meeting, whichever ring and path (the cancel, the sweep) comes first. a session_start
+// ring says the session is waiting; a caller ring keeps "x tried to call you"
 async function sendMissedCall(ring: CallRingRow): Promise<void> {
   const already = await hasMissedCallNotice(ring.calleeId, ring.meetingId).catch(() => false);
   if (already) return;
@@ -41,7 +42,10 @@ async function sendMissedCall(ring: CallRingRow): Promise<void> {
     userId: ring.calleeId,
     type: "instant",
     title: MISSED_CALL_TITLE,
-    description: missedCallText(ring.callerName),
+    description:
+      ring.kind === "session_start"
+        ? missedSessionText(ring.callerName)
+        : missedCallText(ring.callerName),
     category: "MISSED_CALL",
     targetId: ring.meetingId,
   }).catch((error: unknown) =>

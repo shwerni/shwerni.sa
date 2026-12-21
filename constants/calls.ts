@@ -25,3 +25,5 @@ export type CallRingKind = (typeof CALL_RING_KINDS)[number];
 // the missed call notification (the app's contract: endpoints.md, "call ended before answer")
 export const MISSED_CALL_TITLE = "مكالمة فائتة";
 export const missedCallText = (callerName: string) => `${callerName} حاول الاتصال بك`;
+// a session_start ring (the start ring cron) nobody answered: the session is still on
+export const missedSessionText = (otherName: string) => `فاتتك جلستك مع ${otherName} — انضم الآن`;
