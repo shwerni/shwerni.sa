@@ -121,6 +121,7 @@ stubModule("@/lib/notifications/mobile/notify/instant", { scheduleInstantBooked:
 
 const { rescheduleMeetingLocked, afterReschedule } = require("@/data/reschedule");
 const { onPaymentRefund, onPaymentSuccess } = require("@/handlers/admin/order/payment");
+const { finishPickedSession } = require("@/data/sessions");
 const { meetingDateTime } = require("@/utils/date");
 
 // riyadh wall-clock (utc+3, no dst) n minutes from now
@@ -331,6 +332,56 @@ describe("an app order's confirmation to a side without the app", () => {
       ["966500000001", "order_new_client"],
     ]);
     assert.equal(world.pushes.length, 0);
+  });
+});
+
+describe("a package's next session", () => {
+  // the order as getOrderForNextSession reads it, and the picked meeting
+  const pkg = (over: Record<string, unknown> = {}) => ({
+    oid: 41, consultantId: 7, session: "MULTIPLE", sessionCount: 4, packageId: "pk-1", name: "عميل",
+    phone: "966500000001", author: "client-1", type: "SCHEDULED", origin: "APP", program: null,
+    payment: { payment: "PAID" }, consultant: { name: "مستشار", phone: "966500000002", userId: "owner-1" },
+    meeting: [{ session: 1, duration: "45" }],
+    ...over,
+  });
+  const picked = (minutes: number) => ({ mid: "mid-2", orderId: 41, session: 2, duration: "45", ...riyadh(minutes) });
+
+  test("an app order: the confirmation pushes and the session's reminders, each side with its own lead", async () => {
+    world.settings.set("owner-1", row("owner-1", { reminderLead: 1440 }));
+    const meeting = picked(3 * 24 * 60);
+    assert.equal(await finishPickedSession(pkg(), meeting), "mid-2");
+    const start = meetingDateTime(meeting.date, meeting.time).getTime();
+
+    assert.deepEqual(world.pushes.map((p) => [p.to, p.data.type]), [
+      ["token-client-1", "ORDER_CONFIRMED"],
+      ["token-owner-1", "NEW_BOOKING"],
+    ]);
+    const minutesBefore = (userId: string) =>
+      remindersOf(userId).map((n) => [(start - n.timeToSend.getTime()) / 60_000, n.meetingId]);
+    assert.deepEqual(minutesBefore("client-1"), [[60, "mid-2"], [5, "mid-2"]]);
+    assert.deepEqual(minutesBefore("owner-1"), [[1440, "mid-2"], [5, "mid-2"]]);
+    // the whatsapp confirmation stays, as before
+    assert.deepEqual(world.whatsapps.map((w) => w.template), ["program_session_confirm", "program_session_confirm"]);
+  });
+
+  test("a website order: unchanged, the whatsapp only", async () => {
+    await finishPickedSession(pkg({ origin: "WEB" }), picked(3 * 24 * 60));
+    assert.equal(world.pushes.length, 0);
+    assert.equal(world.rows.length, 0);
+    assert.equal(world.whatsapps.length, 2);
+  });
+
+  test("the app notices failing never fail the pick", async () => {
+    const create = db.notification.create;
+    db.notification.create = async () => {
+      throw new Error("database unavailable");
+    };
+    try {
+      assert.equal(await finishPickedSession(pkg(), picked(3 * 24 * 60)), "mid-2");
+      assert.ok(world.logs.some((line) => line.includes("[next-session] oid=41 app notices failed")));
+    } finally {
+      db.notification.create = create;
+    }
   });
 });
 

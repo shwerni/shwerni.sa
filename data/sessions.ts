@@ -11,6 +11,10 @@ import { checkMeetingTimeConflict } from "./order/reserveation";
 
 // lib
 import { notificationSessionConfirm } from "@/lib/notifications/site";
+import { mobileNotifySessionConfirmed } from "@/lib/notifications/mobile/notify/reservation";
+
+// prisma types
+import { OrderOrigin } from "@/lib/generated/prisma/enums";
 
 // utils
 import { isMeetingDuration } from "@/utils/pricing";
@@ -34,9 +38,13 @@ export const getOrderForNextSession = async (oid: number) =>
       packageId: true,
       name: true,
       phone: true,
+      // the app's notices (an app order's next session)
+      author: true,
+      type: true,
+      origin: true,
       program: { select: { title: true } },
       payment: { select: { payment: true } },
-      consultant: { select: { name: true, phone: true } },
+      consultant: { select: { name: true, phone: true, userId: true } },
       meeting: {
         orderBy: { session: "asc" },
         select: { session: true, duration: true },
@@ -160,6 +168,16 @@ export const finishPickedSession = async (
     time,
     date,
   );
+
+  // an app order: the same confirmation push and this session's reminders (both sides, each with
+  // their own lead). never fails the committed pick
+  if (order.origin === OrderOrigin.APP)
+    await mobileNotifySessionConfirmed(order, newMeeting).catch((error: unknown) =>
+      console.error(
+        `[next-session] oid=${order.oid} app notices failed`,
+        error instanceof Error ? error.message : "unknown error",
+      ),
+    );
 
   return newMeeting.mid;
 };
