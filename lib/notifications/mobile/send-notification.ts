@@ -24,6 +24,8 @@ interface SendNotificationInput {
   // a key from NOTIFICATION_CATEGORY (see notification-categories.ts on
   // the client) - attaches os-level action buttons to the push itself
   actionCategory?: string;
+  // the meeting (mid) a session notice is about: its reminders, a reschedule
+  meetingId?: string | null;
 }
 
 /**
@@ -52,6 +54,7 @@ export async function sendNotification(input: SendNotificationInput) {
     targetId,
     ctaLabel: input.ctaLabel ?? null,
     actionCategory: input.actionCategory ?? null,
+    meetingId: input.meetingId ?? null,
   };
 
   if (input.type === "instant") {

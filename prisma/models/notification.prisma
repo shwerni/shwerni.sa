@@ -38,9 +38,13 @@ model Notification {
   ctaLabel       String?
   actionCategory String?
   createdAt      DateTime @default(now())
+  // the meeting (mid) a session notice is about (its reminders, a reschedule): a moved session's
+  // pending reminders are found by it. null for every other notice and for rows made before it
+  meetingId      String?
 
   @@index([sent, timeToSend])
   @@index([userId, read])
+  @@index([meetingId, type, sent])
   @@map("notifications")
 }
 

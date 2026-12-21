@@ -21,6 +21,7 @@ import {
   notificationConfirmRescheduling,
   notificationCheckRescheduling,
 } from "@/lib/notifications/site";
+import { mobileNotifyRescheduled } from "@/lib/notifications/mobile/notify/reservation";
 
 // types
 import {
@@ -227,10 +228,10 @@ export const rescheduleMeetingLocked = async (
       },
     });
 
-    // update meeting
+    // update meeting. the start ring and its recall are armed again for the new time
     await tx.meeting.update({
       where: { mid },
-      data: { date, time, checked: false },
+      data: { date, time, checked: false, ringedAt: null, recalledAt: null },
     });
 
     return {
@@ -288,12 +289,22 @@ export const afterReschedule = async (
     include: {
       orders: {
         include: {
-          consultant: { select: { name: true, phone: true } },
+          consultant: { select: { name: true, phone: true, userId: true } },
         },
       },
     },
   });
   if (meeting?.orders) await notificationConfirmRescheduling(meeting.orders, meeting);
+
+  // the app: the moved session's reminders made again and both sides told. never fails the
+  // reschedule, which is already committed
+  if (meeting?.orders)
+    await mobileNotifyRescheduled(meeting.orders, meeting).catch((error: unknown) =>
+      console.error(
+        `[reschedule] mid=${mid} app notices failed`,
+        error instanceof Error ? error.message : "unknown error",
+      ),
+    );
 };
 
 // checkReschedule
