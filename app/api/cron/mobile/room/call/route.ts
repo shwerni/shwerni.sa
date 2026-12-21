@@ -7,6 +7,9 @@ import prisma from "@/lib/database/db";
 import { timeZone } from "@/utils/date";
 import { ringParticipant } from "@/lib/api/room/ring-participant";
 
+// data
+import { claimMeetingRecall, claimMeetingRing } from "@/data/mobile/session-rings";
+
 // prisma types
 import { PaymentState } from "@/lib/generated/prisma/client";
 
@@ -33,6 +36,22 @@ const meetingSelect = {
   },
 } as const;
 
+const errorText = (error: unknown) => (error instanceof Error ? error.message : "unknown error");
+
+/**
+ * ring each party on its own: one failing (a dead device, apns down) never stops the other. a
+ * failure is logged with the meeting only
+ * @param mid the meeting
+ * @param rings the parties' rings, already started
+ */
+async function ringEach(mid: string, rings: Promise<unknown>[]) {
+  const results = await Promise.allSettled(rings);
+  for (const result of results) {
+    if (result.status === "rejected")
+      console.error(`[room-call] mid=${mid} ring failed`, errorText(result.reason));
+  }
+}
+
 async function dispatchRings() {
   const { date, time } = timeZone();
   const now = parse(`${date} ${time}`, DATE_FORMAT, new Date());
@@ -44,41 +63,44 @@ async function dispatchRings() {
 
   let rung = 0;
 
+  // one failing meeting never stops the run
   for (const meeting of candidates) {
-    if (meeting.orders?.payment?.payment !== PaymentState.PAID) continue;
+    try {
+      if (meeting.orders?.payment?.payment !== PaymentState.PAID) continue;
 
-    const start = parse(
-      `${meeting.date} ${meeting.time}`,
-      DATE_FORMAT,
-      new Date(),
-    );
-    if (now < start) continue;
+      const start = parse(
+        `${meeting.date} ${meeting.time}`,
+        DATE_FORMAT,
+        new Date(),
+      );
+      if (now < start) continue;
 
-    const client = {
-      id: meeting.orders.author,
-      name: meeting.orders.name,
-      image: null,
-    };
-    // center consultants have no user, so there is no one to ring
-    const consultantUserId = meeting.orders.consultant.userId;
-    if (!consultantUserId) continue;
+      const client = {
+        id: meeting.orders.author,
+        name: meeting.orders.name,
+        image: null,
+      };
+      // center consultants have no user, so there is no one to ring
+      const consultantUserId = meeting.orders.consultant.userId;
+      if (!consultantUserId) continue;
 
-    const consultant = {
-      id: consultantUserId,
-      name: meeting.orders.consultant.name,
-      image: meeting.orders.consultant.image,
-    };
+      const consultant = {
+        id: consultantUserId,
+        name: meeting.orders.consultant.name,
+        image: meeting.orders.consultant.image,
+      };
 
-    await Promise.all([
-      ringParticipant(meeting.mid, client.id, consultant, false),
-      ringParticipant(meeting.mid, consultant.id, client, false),
-    ]);
+      // claimed before ringing (ringedAt null → now): rung once, even when a ring fails
+      if (!(await claimMeetingRing(meeting.mid))) continue;
 
-    await prisma.meeting.update({
-      where: { mid: meeting.mid },
-      data: { ringedAt: new Date() },
-    });
-    rung++;
+      await ringEach(meeting.mid, [
+        ringParticipant(meeting.mid, client.id, consultant, false),
+        ringParticipant(meeting.mid, consultant.id, client, false),
+      ]);
+      rung++;
+    } catch (error) {
+      console.error(`[room-call] mid=${meeting.mid} failed`, errorText(error));
+    }
   }
 
   return rung;
@@ -101,70 +123,73 @@ async function dispatchRecalls() {
 
   let recalled = 0;
 
+  // one failing meeting never stops the run
   for (const meeting of candidates) {
-    if (meeting.orders?.payment?.payment !== PaymentState.PAID) continue;
+    try {
+      if (meeting.orders?.payment?.payment !== PaymentState.PAID) continue;
 
-    const start = parse(
-      `${meeting.date} ${meeting.time}`,
-      DATE_FORMAT,
-      new Date(),
-    );
-    if (now < addMinutes(start, 5)) continue;
+      const start = parse(
+        `${meeting.date} ${meeting.time}`,
+        DATE_FORMAT,
+        new Date(),
+      );
+      if (now < addMinutes(start, 5)) continue;
 
-    const client = {
-      id: meeting.orders.author,
-      name: meeting.orders.name,
-      image: null,
-    };
-    // center consultants have no user, so there is no one to ring
-    const consultantUserId = meeting.orders.consultant.userId;
-    if (!consultantUserId) continue;
+      const client = {
+        id: meeting.orders.author,
+        name: meeting.orders.name,
+        image: null,
+      };
+      // center consultants have no user, so there is no one to ring
+      const consultantUserId = meeting.orders.consultant.userId;
+      if (!consultantUserId) continue;
 
-    const consultant = {
-      id: consultantUserId,
-      name: meeting.orders.consultant.name,
-      image: meeting.orders.consultant.image,
-    };
+      const consultant = {
+        id: consultantUserId,
+        name: meeting.orders.consultant.name,
+        image: meeting.orders.consultant.image,
+      };
 
-    // "never joined at all" — no session row, checked independent of
-    // whether a Participant row exists (one may exist from the initial
-    // ring's presence check without ever actually connecting)
-    const [clientJoined, consultantJoined] = await Promise.all([
-      prisma.participant.findUnique({
-        where: {
-          meetingId_participant: {
-            meetingId: meeting.mid,
-            participant: client.id,
+      // claimed before ringing (recalledAt null → now): recalled once, even when a ring fails
+      if (!(await claimMeetingRecall(meeting.mid))) continue;
+
+      // "never joined at all" — no session row, checked independent of
+      // whether a Participant row exists (one may exist from the initial
+      // ring's presence check without ever actually connecting)
+      const [clientJoined, consultantJoined] = await Promise.all([
+        prisma.participant.findUnique({
+          where: {
+            meetingId_participant: {
+              meetingId: meeting.mid,
+              participant: client.id,
+            },
           },
-        },
-        select: { logs: { take: 1 } },
-      }),
-      prisma.participant.findUnique({
-        where: {
-          meetingId_participant: {
-            meetingId: meeting.mid,
-            participant: consultant.id,
+          select: { logs: { take: 1 } },
+        }),
+        prisma.participant.findUnique({
+          where: {
+            meetingId_participant: {
+              meetingId: meeting.mid,
+              participant: consultant.id,
+            },
           },
-        },
-        select: { logs: { take: 1 } },
-      }),
-    ]);
+          select: { logs: { take: 1 } },
+        }),
+      ]);
 
-    const jobs: Promise<unknown>[] = [];
-    if (!clientJoined || clientJoined.logs.length === 0) {
-      jobs.push(ringParticipant(meeting.mid, client.id, consultant, true));
+      const jobs: Promise<unknown>[] = [];
+      if (!clientJoined || clientJoined.logs.length === 0) {
+        jobs.push(ringParticipant(meeting.mid, client.id, consultant, true));
+      }
+      if (!consultantJoined || consultantJoined.logs.length === 0) {
+        jobs.push(ringParticipant(meeting.mid, consultant.id, client, true));
+      }
+
+      await ringEach(meeting.mid, jobs);
+      recalled++;
+    } catch (error) {
+      console.error(`[room-call] mid=${meeting.mid} recall failed`, errorText(error));
     }
-    if (!consultantJoined || consultantJoined.logs.length === 0) {
-      jobs.push(ringParticipant(meeting.mid, consultant.id, client, true));
-    }
-
-    await Promise.all(jobs);
-
-    await prisma.meeting.update({
-      where: { mid: meeting.mid },
-      data: { recalledAt: new Date() },
-    });
-    recalled++;
   }
 
   return recalled;

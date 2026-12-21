@@ -31,6 +31,8 @@ const world = {
   apnsReplies: new Map<string, { status: number; reason?: string }>(),
   fcm: [] as any[],
   fcmFail: false,
+  // fcm's error code for every send (a dead token), when set
+  fcmCode: null as string | null,
   notifications: [] as any[],
   logs: [] as string[],
 };
@@ -172,6 +174,7 @@ stubModule("@/lib/api/room/firebase-admin", {
   messaging: () => ({
     send: async (message: any) => {
       if (world.fcmFail) throw new Error("fcm unavailable");
+      if (world.fcmCode) throw Object.assign(new Error("fcm refused the token"), { code: world.fcmCode });
       world.fcm.push(message);
       return "message-id";
     },
@@ -264,6 +267,7 @@ beforeEach(() => {
   world.apnsReplies = new Map();
   world.fcm = [];
   world.fcmFail = false;
+  world.fcmCode = null;
   world.notifications = [];
   world.logs = [];
   world.sides = { USER: "u-caller", OWNER: "u-callee" };
@@ -436,6 +440,28 @@ describe("dispatchIncomingCall: every device", () => {
       assert.ok(!line.includes("secret-key"), line);
       assert.ok(!line.includes("signed-jwt"), line);
     }
+  });
+
+  test("fcm: an unregistered or invalid token is removed (device and room/token rows), no throw", async () => {
+    for (const code of ["messaging/registration-token-not-registered", "messaging/invalid-registration-token"]) {
+      world.pushRows = [];
+      world.legacy = new Map();
+      device("ExponentPushToken[d]", "fcm-d", "FCM");
+      legacy("fcm-l", "FCM");
+      world.fcmCode = code;
+      assert.equal(await dispatchIncomingCall("u-callee", event()), false, code);
+      assert.equal(world.pushRows[0].voipToken, null, code);
+      assert.equal(world.pushRows[0].token, "ExponentPushToken[d]", code);
+      assert.equal(world.legacy.size, 0, code);
+      assert.equal(world.rings.length, 0, code);
+    }
+  });
+
+  test("fcm: any other error keeps the token (and fails the ring when nothing else was reached)", async () => {
+    device("ExponentPushToken[d]", "fcm-d", "FCM");
+    world.fcmCode = "messaging/internal-error";
+    await assert.rejects(dispatchIncomingCall("u-callee", event()), (error: any) => error.status === 502);
+    assert.equal(world.pushRows[0].voipToken, "fcm-d");
   });
 
   test("one device failing doesn't stop the others", async () => {

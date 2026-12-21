@@ -171,25 +171,42 @@ const sendApnsVoipWithFallback = async (
   return "sent";
 };
 
+// fcm's answer for a token that no longer reaches a device (the app was uninstalled, the token
+// expired) or was never a valid one
+const FCM_DEAD_TOKEN_CODES = new Set([
+  "messaging/registration-token-not-registered",
+  "messaging/invalid-registration-token",
+]);
+
+const isDeadFcmToken = (error: unknown) =>
+  FCM_DEAD_TOKEN_CODES.has((error as { code?: unknown } | null)?.code as string);
+
 // fcm data message — no "notification" key, so it's delivered as a plain
 // data payload the module parses natively before js runs. uses the
 // shared messaging instance (initialized on first use) — a bare getMessaging()
 // call has no default app to fall back to unless initializeApp() ran
 // somewhere else in this same execution, which it won't in a cron's
-// own serverless invocation
+// own serverless invocation. a dead token is removed, like apns' 410
 const sendFcmVoipPush = async (
+  userId: string,
   deviceToken: string,
   payload: { incomingCall: IncomingCallEvent } | { callEnded: CallEndedPush },
 ): Promise<PushOutcome> => {
   const messageType = "incomingCall" in payload ? "incomingCall" : "callEnded";
-  await messaging().send({
-    token: deviceToken,
-    data:
-      "incomingCall" in payload
-        ? { messageType, incomingCall: JSON.stringify(payload.incomingCall) }
-        : { messageType, callEnded: JSON.stringify(payload.callEnded) },
-    android: { priority: "high" },
-  });
+  try {
+    await messaging().send({
+      token: deviceToken,
+      data:
+        "incomingCall" in payload
+          ? { messageType, incomingCall: JSON.stringify(payload.incomingCall) }
+          : { messageType, callEnded: JSON.stringify(payload.callEnded) },
+      android: { priority: "high" },
+    });
+  } catch (error) {
+    if (!isDeadFcmToken(error)) throw error;
+    await dropVoipToken(userId, deviceToken);
+    return "gone";
+  }
   return "sent";
 };
 
@@ -201,7 +218,7 @@ const pushToDevice = (
 ) =>
   device.type === VoipTokenType.APNS_VOIP
     ? sendApnsVoipWithFallback(userId, device.token, payload)
-    : sendFcmVoipPush(device.token, payload);
+    : sendFcmVoipPush(userId, device.token, payload);
 
 // a failed device push in the logs: the transport and the error's message, never the token
 const logPushFailure = (label: string, device: VoipDevice, reason: unknown) =>

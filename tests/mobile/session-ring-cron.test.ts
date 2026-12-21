@@ -1,0 +1,224 @@
+/* eslint-disable @typescript-eslint/no-require-imports, @typescript-eslint/no-explicit-any */
+// the session-start ring (GET /api/cron/mobile/room/call, every 5 minutes): the real cron, ring
+// rules (ring-participant) and data; the database, the voip ring (dispatchIncomingCall), the
+// presence and the expo push are fakes. meeting times are riyadh wall-clock, relative to now
+import { beforeEach, describe, test } from "node:test";
+import assert from "node:assert/strict";
+
+type Meeting = {
+  mid: string; date: string; time: string; duration: string; blocked: boolean; done: boolean;
+  ringedAt: Date | null; recalledAt: Date | null;
+  orders: {
+    author: string; name: string; type: string; payment: { payment: string };
+    consultant: { userId: string | null; name: string; image: string | null };
+  };
+};
+
+const world = {
+  meetings: [] as Meeting[],
+  // participant sessions: identity (user id or a website token) with its side
+  sessions: [] as { meetingId: string; participant: string; role: string; joinedAt: Date; leftAt: Date | null }[],
+  voip: [] as { userId: string; mid: string; caller: string; kind?: string }[],
+  banners: [] as any[],
+  online: new Set<string>(),
+  failing: new Set<string>(),
+  claimFail: new Set<string>(),
+  logs: [] as string[],
+};
+
+// a field filter like prisma's, for the fields these queries use
+const matches = (row: any, where: any): boolean =>
+  Object.entries(where ?? {}).every(([key, cond]: [string, any]) => {
+    if (key === "OR") return cond.some((c: any) => matches(row, c));
+    if (key === "AND") return cond.every((c: any) => matches(row, c));
+    if (cond === null) return row[key] === null || row[key] === undefined;
+    if (cond instanceof Date || typeof cond !== "object") return row[key] === cond;
+    if ("not" in cond) return cond.not === null ? row[key] != null : row[key] !== cond.not;
+    if ("in" in cond) return cond.in.includes(row[key]);
+    const value = row[key] as Date;
+    if (value == null) return false;
+    if (cond.gt && !(value > cond.gt)) return false;
+    if (cond.gte && !(value >= cond.gte)) return false;
+    if (cond.lt && !(value < cond.lt)) return false;
+    if (cond.lte && !(value <= cond.lte)) return false;
+    return true;
+  });
+
+const db: any = {
+  meeting: {
+    findMany: async ({ where }: any) =>
+      world.meetings.filter((m) => matches(m, where)).map((m) => structuredClone(m)),
+    findUnique: async ({ where }: any) => {
+      const m = world.meetings.find((row) => row.mid === where.mid);
+      return m ? { orders: { author: m.orders.author, consultant: { userId: m.orders.consultant.userId } } } : null;
+    },
+    updateMany: async ({ where, data }: any) => {
+      if (world.claimFail.has(where.mid)) throw new Error("database unavailable");
+      const hit = world.meetings.filter((m) => matches(m, where));
+      hit.forEach((m) => Object.assign(m, data));
+      return { count: hit.length };
+    },
+  },
+  participant: {
+    findUnique: async ({ where }: any) => {
+      const { meetingId, participant } = where.meetingId_participant;
+      const logs = world.sessions.filter((s) => s.meetingId === meetingId && s.participant === participant);
+      return logs.length ? { logs } : null;
+    },
+  },
+  participantSession: {
+    findFirst: async ({ where }: any) => {
+      const p = where.participant;
+      return (
+        world.sessions.find(
+          (s) =>
+            s.meetingId === p.meetingId &&
+            (p.OR
+              ? p.OR.some((c: any) => ("participant" in c ? s.participant === c.participant : s.role === c.role))
+              : s.participant === p.participant) &&
+            matches(s, Object.fromEntries(Object.entries({ leftAt: where.leftAt, OR: where.OR }).filter(([, v]) => v !== undefined))),
+        ) ?? null
+      );
+    },
+  },
+  pushToken: { findMany: async ({ where }: any) => [{ token: `token-${where.userId}` }] },
+  callRing: {
+    findFirst: async () => null,
+  },
+};
+
+stubModule("@/lib/database/db", { __esModule: true, default: db, prismaAll: db });
+stubModule("@/lib/api/routes/cron-auth", { isCronRequest: () => true });
+stubModule("@/lib/api/room/dispatch", {
+  dispatchIncomingCall: async (userId: string, event: any, options?: any) => {
+    if (world.failing.has(userId)) throw Object.assign(new Error("failed to ring"), { status: 502 });
+    world.voip.push({ userId, mid: event.serverCallId, caller: event.caller.id, kind: options?.kind });
+    return true;
+  },
+});
+stubModule("@/lib/api/room/get-presence", {
+  getPresence: async (userId: string) => ({ online: world.online.has(userId), onThisMeeting: false }),
+});
+stubModule("@/lib/notifications/mobile/mobile-push", {
+  sendPushNotifications: async (messages: any[]) => {
+    world.banners.push(...messages);
+    return [];
+  },
+});
+
+const cron = require("@/app/api/cron/mobile/room/call/route");
+
+// riyadh wall-clock (utc+3, no dst) n minutes from now, truncated to the minute
+const riyadh = (minutes: number) => {
+  const iso = new Date(Date.now() + minutes * 60_000 + 3 * 3_600_000).toISOString();
+  return { date: iso.slice(0, 10), time: iso.slice(11, 16) };
+};
+
+// a paid scheduled meeting starting n minutes from now (negative: already started)
+const meeting = (mid: string, minutes: number, over: Partial<Meeting> = {}, orders: Partial<Meeting["orders"]> = {}) => {
+  const row: Meeting = {
+    mid, ...riyadh(minutes), duration: "60", blocked: false, done: false, ringedAt: null, recalledAt: null,
+    ...over,
+    orders: {
+      author: `client-${mid}`, name: "عميل", type: "SCHEDULED", payment: { payment: "PAID" },
+      consultant: { userId: `owner-${mid}`, name: "مستشار", image: null },
+      ...orders,
+    },
+  };
+  world.meetings.push(row);
+  return row;
+};
+
+const run = async () => (await cron.GET(new Request("https://shwerni.test/api/cron/mobile/room/call"))).json();
+const rungUsers = () => world.voip.map((v) => v.userId).sort();
+
+const originalError = console.error;
+beforeEach(() => {
+  world.meetings = [];
+  world.sessions = [];
+  world.voip = [];
+  world.banners = [];
+  world.online = new Set();
+  world.failing = new Set();
+  world.claimFail = new Set();
+  world.logs = [];
+  console.error = (...args: unknown[]) => world.logs.push(args.map(String).join(" "));
+});
+process.on("exit", () => {
+  console.error = originalError;
+});
+
+describe("the start ring: claimed, and one failure never stops the run", () => {
+  test("a session that started rings both sides once", async () => {
+    meeting("m1", -1);
+    assert.deepEqual(await run(), { rung: 1, recalled: 0 });
+    assert.deepEqual(rungUsers(), ["client-m1", "owner-m1"]);
+    assert.ok(world.meetings[0].ringedAt instanceof Date);
+
+    // the next run: already claimed
+    assert.deepEqual(await run(), { rung: 0, recalled: 0 });
+    assert.equal(world.voip.length, 2);
+  });
+
+  test("a party whose ring fails: the other is still rung, the meeting stays claimed, never re-rung", async () => {
+    meeting("m1", -1);
+    world.failing.add("client-m1");
+    await run();
+    assert.deepEqual(rungUsers(), ["owner-m1"]);
+    assert.ok(world.meetings[0].ringedAt);
+    assert.ok(world.logs.some((line) => line.includes("[room-call] mid=m1 ring failed")));
+
+    await run();
+    await run();
+    assert.deepEqual(rungUsers(), ["owner-m1"]);
+  });
+
+  test("a failing meeting doesn't stop the others or the recalls", async () => {
+    meeting("m1", -1);
+    meeting("m2", -1);
+    meeting("m3", -6, { ringedAt: new Date(Date.now() - 6 * 60_000) });
+    world.claimFail.add("m1");
+    const body = await run();
+    assert.deepEqual(body, { rung: 1, recalled: 1 });
+    assert.deepEqual(rungUsers(), ["client-m2", "client-m3", "owner-m2", "owner-m3"]);
+    assert.ok(world.logs.some((line) => line.includes("[room-call] mid=m1 failed")));
+  });
+
+  test("two overlapping runs ring each party once", async () => {
+    meeting("m1", -1);
+    await Promise.all([run(), run()]);
+    assert.deepEqual(rungUsers(), ["client-m1", "owner-m1"]);
+  });
+
+  test("not paid, not started yet, blocked or done: not rung and not claimed", async () => {
+    meeting("unpaid", -1, {}, { payment: { payment: "NEW" } });
+    meeting("later", 10);
+    meeting("blocked", -1, { blocked: true });
+    meeting("done", -1, { done: true });
+    await run();
+    assert.equal(world.voip.length, 0);
+    assert.ok(world.meetings.every((m) => m.ringedAt === null));
+  });
+});
+
+describe("the recall (5 minutes after the start): claimed, failures contained", () => {
+  test("recalled once; a party who joined isn't recalled", async () => {
+    meeting("m1", -6, { ringedAt: new Date(Date.now() - 6 * 60_000) });
+    world.sessions.push({ meetingId: "m1", participant: "owner-m1", role: "OWNER", joinedAt: new Date(), leftAt: null });
+    assert.deepEqual(await run(), { rung: 0, recalled: 1 });
+    assert.deepEqual(rungUsers(), ["client-m1"]);
+    assert.ok(world.meetings[0].recalledAt);
+
+    await run();
+    assert.deepEqual(rungUsers(), ["client-m1"]);
+  });
+
+  test("a failing recall ring: the other party still recalled, claimed once", async () => {
+    meeting("m1", -6, { ringedAt: new Date(Date.now() - 6 * 60_000) });
+    world.failing.add("owner-m1");
+    await run();
+    await run();
+    assert.deepEqual(rungUsers(), ["client-m1"]);
+    assert.ok(world.logs.some((line) => line.includes("[room-call] mid=m1 ring failed")));
+  });
+});
