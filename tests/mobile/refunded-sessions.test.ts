@@ -225,6 +225,54 @@ describe("the app's room token", () => {
   }
 });
 
+describe("GET room/{mid}: the meeting's refunded flag", () => {
+  const guard = async (mid: string) => {
+    const res = await roomMidRoute.GET(
+      new NextRequest(`https://shwerni.test/api/mobile/room/${mid}`, { headers }),
+      { params: Promise.resolve({ mid }) },
+    );
+    return { status: res.status, body: await res.json() };
+  };
+
+  test("refunded: true next to isPaid false, for the client and the consultant", async () => {
+    meeting("m1", "REFUND");
+    const client = await guard("m1");
+    assert.equal(client.status, 200);
+    assert.equal(client.body.refunded, true);
+    assert.equal(client.body.isPaid, false);
+
+    world.user = { id: "u-owner", role: "OWNER" };
+    assert.equal((await guard("m1")).body.refunded, true);
+  });
+
+  test("a refunded meeting that happened is still refunded", async () => {
+    meeting("m1", "REFUND", { done: true });
+    assert.equal((await guard("m1")).body.refunded, true);
+  });
+
+  test("paid and unpaid orders: refunded false", async () => {
+    meeting("paid", "PAID");
+    meeting("new", "NEW");
+    assert.deepEqual(
+      [(await guard("paid")).body, (await guard("new")).body].map((b) => [b.isPaid, b.refunded]),
+      [[true, false], [false, false]],
+    );
+  });
+
+  test("the same rule as the sessions list", async () => {
+    for (const [mid, state] of [["a", "REFUND"], ["b", "PAID"], ["c", "NEW"]]) meeting(mid, state);
+    const listed = [...(await tab("upcoming")).meetings, ...(await tab("cancelled")).meetings];
+    for (const row of listed) assert.equal((await guard(row.mid)).body.refunded, row.refunded);
+    assert.equal(listed.length, 3);
+  });
+
+  test("not a participant: 403, no flag", async () => {
+    meeting("m1", "REFUND");
+    world.user = { id: "u-stranger", role: "USER" };
+    assert.deepEqual(await guard("m1"), { status: 403, body: { error: "not a participant" } });
+  });
+});
+
 describe("the website's meeting page (the link)", () => {
   const open = (mid: string) =>
     meetingPage.default({ params: Promise.resolve({ mid }), searchParams: Promise.resolve({ participant: "p-client" }) });

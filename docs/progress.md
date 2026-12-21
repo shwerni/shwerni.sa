@@ -8332,3 +8332,25 @@ One commit per item, each with its tests.
 **Open:**
 - A Google Meet link someone already copied still works: its spaces are `OPEN` (noted earlier at line ~3351).
 - A refunded package meeting stays on the `packages` tab, now flagged.
+
+## 2026-12-21: GET room/{mid} says whether the order is refunded
+
+- `GET /api/mobile/room/{mid}` returns `refunded: boolean` next to `isPaid`. It's true when the order is `REFUND`, the same rule as `account/sessions`, whether or not the session happened.
+- The guard routes (`room/guard/{mid}`, `room/{mid}/guard`) are unchanged.
+- The app's `endpoints.md` is updated (uncommitted): the field in `MeetingGuard`, a backend note, and the fix #7 entry.
+
+**Files:** `app/api/mobile/room/[mid]/route.ts`, `tests/mobile/refunded-sessions.test.ts`.
+
+**Verified:**
+- tsc: 0 errors.
+- ESLint: clean on the changed files.
+- `npm test`: 558/558.
+- `npm run build`: passes.
+- The manifest check prints only the four `"use cache"` files.
+
+**Tests:**
+- A refund: `refunded: true` and `isPaid: false`, for the client and the consultant.
+- A refund that happened: still `refunded: true`.
+- Paid and unpaid orders: `refunded: false`.
+- Each meeting's flag matches the sessions list's.
+- Not a participant: 403.

@@ -75,6 +75,8 @@ export const GET = createGetRoute<unknown, Params>(
       done: meeting.done,
       blocked: meeting.blocked,
       isPaid: meeting.orders.payment?.payment === PaymentState.PAID,
+      // the order is REFUND (the same rule as account/sessions): the app marks it "مسترد"
+      refunded: meeting.orders.payment?.payment === PaymentState.REFUND,
       isConsultant,
       consultant: {
         name: meeting.orders.consultant.name,
