@@ -16,7 +16,7 @@ import { meetingRungSince, partyEverJoined } from "@/data/mobile/call-rings";
 import { INSTANT_START_RING_SKIP_MS, RECALL_AFTER_RING_MS } from "@/constants/calls";
 
 // prisma types
-import { OrderType, PaymentState } from "@/lib/generated/prisma/client";
+import { OrderType, PaymentState, type Prisma } from "@/lib/generated/prisma/client";
 
 // lib
 import { isCronRequest } from "@/lib/api/routes/cron-auth";
@@ -35,11 +35,29 @@ const meetingSelect = {
       author: true,
       name: true,
       type: true,
+      consultantId: true,
       payment: { select: { payment: true } },
       consultant: { select: { userId: true, name: true, image: true } },
     },
   },
 } as const;
+
+type RingMeeting = Prisma.MeetingGetPayload<{ select: typeof meetingSelect }>;
+
+/**
+ * the meeting's two sides. a center consultant has no user: no one to ring on that side (null),
+ * and the client sees the consultant's own name and image
+ * @param orders the meeting's order
+ */
+const sidesOf = (orders: NonNullable<RingMeeting["orders"]>) => ({
+  client: { id: orders.author, name: orders.name, image: null },
+  consultant: {
+    id: orders.consultant.userId ?? String(orders.consultantId),
+    name: orders.consultant.name,
+    image: orders.consultant.image,
+  },
+  consultantHasUser: Boolean(orders.consultant.userId),
+});
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : "unknown error");
 
@@ -79,20 +97,8 @@ async function dispatchRings() {
       // paid late, after the session's end: never rung
       if (now >= sessionEnd(meeting)) continue;
 
-      const client = {
-        id: meeting.orders.author,
-        name: meeting.orders.name,
-        image: null,
-      };
-      // center consultants have no user, so there is no one to ring
-      const consultantUserId = meeting.orders.consultant.userId;
-      if (!consultantUserId) continue;
-
-      const consultant = {
-        id: consultantUserId,
-        name: meeting.orders.consultant.name,
-        image: meeting.orders.consultant.image,
-      };
+      // a center consultant (no user): the client is rung alone
+      const { client, consultant, consultantHasUser } = sidesOf(meeting.orders);
 
       // claimed before ringing (ringedAt null → now): rung once, even when a ring fails
       if (!(await claimMeetingRing(meeting.mid))) continue;
@@ -107,7 +113,7 @@ async function dispatchRings() {
 
       await ringEach(meeting.mid, [
         ringParticipant(meeting.mid, client.id, consultant, false),
-        ringParticipant(meeting.mid, consultant.id, client, false),
+        ...(consultantHasUser ? [ringParticipant(meeting.mid, consultant.id, client, false)] : []),
       ]);
       rung++;
     } catch (error) {
@@ -147,20 +153,8 @@ async function dispatchRecalls() {
       // past the session's end: never recalled
       if (now >= sessionEnd(meeting)) continue;
 
-      const client = {
-        id: meeting.orders.author,
-        name: meeting.orders.name,
-        image: null,
-      };
-      // center consultants have no user, so there is no one to ring
-      const consultantUserId = meeting.orders.consultant.userId;
-      if (!consultantUserId) continue;
-
-      const consultant = {
-        id: consultantUserId,
-        name: meeting.orders.consultant.name,
-        image: meeting.orders.consultant.image,
-      };
+      // a center consultant (no user): only the client is recalled
+      const { client, consultant, consultantHasUser } = sidesOf(meeting.orders);
 
       // claimed before ringing (recalledAt null → now): recalled once, even when a ring fails
       if (!(await claimMeetingRecall(meeting.mid))) continue;
@@ -170,7 +164,7 @@ async function dispatchRecalls() {
       // (one may exist from the initial ring's presence check without ever actually connecting)
       const [clientJoined, consultantJoined] = await Promise.all([
         partyEverJoined(meeting.mid, client.id),
-        partyEverJoined(meeting.mid, consultant.id),
+        consultantHasUser ? partyEverJoined(meeting.mid, consultant.id) : true,
       ]);
 
       const jobs: Promise<unknown>[] = [];

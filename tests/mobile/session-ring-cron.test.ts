@@ -9,7 +9,7 @@ type Meeting = {
   mid: string; date: string; time: string; duration: string; blocked: boolean; done: boolean;
   ringedAt: Date | null; recalledAt: Date | null;
   orders: {
-    author: string; name: string; type: string; payment: { payment: string };
+    author: string; name: string; type: string; consultantId: number; payment: { payment: string };
     consultant: { userId: string | null; name: string; image: string | null };
   };
 };
@@ -127,7 +127,7 @@ const meeting = (mid: string, minutes: number, over: Partial<Meeting> = {}, orde
     mid, ...riyadh(minutes), duration: "60", blocked: false, done: false, ringedAt: null, recalledAt: null,
     ...over,
     orders: {
-      author: `client-${mid}`, name: "عميل", type: "SCHEDULED", payment: { payment: "PAID" },
+      author: `client-${mid}`, name: "عميل", type: "SCHEDULED", consultantId: 7, payment: { payment: "PAID" },
       consultant: { userId: `owner-${mid}`, name: "مستشار", image: null },
       ...orders,
     },
@@ -306,6 +306,33 @@ describe("around riyadh midnight", () => {
     at("2026-12-22", "00:10");
     assert.deepEqual(await run(), { rung: 0, recalled: 0 });
     assert.equal(world.meetings[0].ringedAt, null);
+  });
+});
+
+describe("a center consultant (no user): the client alone", () => {
+  const center = { consultant: { userId: null, name: "مركز", image: "c.png" } };
+
+  test("the start ring rings the client, with the consultant's name", async () => {
+    meeting("m1", -1, {}, center);
+    assert.deepEqual(await run(), { rung: 1, recalled: 0 });
+    assert.deepEqual(world.voip.map((v) => [v.userId, v.caller]), [["client-m1", "7"]]);
+    assert.ok(world.meetings[0].ringedAt);
+  });
+
+  test("the recall rings the client when they never joined", async () => {
+    meeting("m1", -6, { ringedAt: new Date(Date.now() - 6 * 60_000) }, center);
+    assert.deepEqual(await run(), { rung: 0, recalled: 1 });
+    assert.deepEqual(rungUsers(), ["client-m1"]);
+  });
+
+  test("the client joined: no recall ring", async () => {
+    meeting("m1", -6, { ringedAt: new Date(Date.now() - 6 * 60_000) }, center);
+    world.sessions.push({
+      meetingId: "m1", participant: "client-m1", role: "USER", joinedAt: new Date(), leftAt: new Date(),
+    });
+    await run();
+    assert.equal(world.voip.length, 0);
+    assert.ok(world.meetings[0].recalledAt);
   });
 });
 
