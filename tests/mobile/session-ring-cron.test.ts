@@ -201,6 +201,38 @@ describe("the start ring: claimed, and one failure never stops the run", () => {
   });
 });
 
+describe("a party already in the room isn't rung: the app or the website's link", () => {
+  test("in the room on the app (the user id): skipped, the other side rung", async () => {
+    meeting("m1", -1);
+    world.sessions.push({ meetingId: "m1", participant: "client-m1", role: "USER", joinedAt: new Date(), leftAt: null });
+    await run();
+    assert.deepEqual(rungUsers(), ["owner-m1"]);
+  });
+
+  test("in the room on the website's link (the side's token): skipped, no ring and no banner", async () => {
+    meeting("m1", -1);
+    world.online.add("owner-m1");
+    world.sessions.push({ meetingId: "m1", participant: "web-owner-token", role: "OWNER", joinedAt: new Date(), leftAt: null });
+    await run();
+    assert.deepEqual(rungUsers(), ["client-m1"]);
+    assert.equal(world.banners.length, 0);
+  });
+
+  test("the recall skips a website attendee who's still in the room, and one who left", async () => {
+    meeting("m1", -6, { ringedAt: new Date(Date.now() - 6 * 60_000) });
+    world.sessions.push({ meetingId: "m1", participant: "web-owner-token", role: "OWNER", joinedAt: new Date(), leftAt: null });
+    await run();
+    assert.deepEqual(rungUsers(), ["client-m1"]);
+  });
+
+  test("the other side's website token doesn't count for this side", async () => {
+    meeting("m1", -1);
+    world.sessions.push({ meetingId: "m1", participant: "web-owner-token", role: "OWNER", joinedAt: new Date(), leftAt: null });
+    await run();
+    assert.equal(rungUsers().includes("client-m1"), true);
+  });
+});
+
 describe("the recall (5 minutes after the start): claimed, failures contained", () => {
   test("recalled once; a party who joined isn't recalled", async () => {
     meeting("m1", -6, { ringedAt: new Date(Date.now() - 6 * 60_000) });
@@ -211,6 +243,16 @@ describe("the recall (5 minutes after the start): claimed, failures contained", 
 
     await run();
     assert.deepEqual(rungUsers(), ["client-m1"]);
+  });
+
+  test("a party who attended on the website's link (its token) and left isn't recalled", async () => {
+    meeting("m1", -6, { ringedAt: new Date(Date.now() - 6 * 60_000) });
+    world.sessions.push({
+      meetingId: "m1", participant: "web-client-token", role: "USER",
+      joinedAt: new Date(Date.now() - 4 * 60_000), leftAt: new Date(Date.now() - 60_000),
+    });
+    await run();
+    assert.deepEqual(rungUsers(), ["owner-m1"]);
   });
 
   test("a failing recall ring: the other party still recalled, claimed once", async () => {

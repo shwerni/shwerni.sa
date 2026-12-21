@@ -142,6 +142,22 @@ export async function answerOpenRings(meetingId: string, calleeId: string): Prom
 }
 
 /**
+ * a party's participant rows in a meeting: the app's (identity = the user id) or the website
+ * link's (the participant token of the party's side)
+ * @param meetingId the meeting
+ * @param userId the party (the client's or the consultant's user)
+ */
+async function partyRows(meetingId: string, userId: string) {
+  const sides = await meetingSides(meetingId);
+  const role: MeetingRole | null =
+    sides?.OWNER === userId ? "OWNER" : sides?.USER === userId ? "USER" : null;
+
+  return role
+    ? { meetingId, OR: [{ participant: userId }, { role }] }
+    : { meetingId, participant: userId };
+}
+
+/**
  * the callee answered: in the room now, or joined it since the ring, from the app (identity = the
  * user id) or the website's link (identity = the participant token of the callee's side)
  */
@@ -150,17 +166,37 @@ export async function calleeJoinedSince(
   calleeId: string,
   since: Date,
 ): Promise<boolean> {
-  const sides = await meetingSides(meetingId);
-  const role: MeetingRole | null =
-    sides?.OWNER === calleeId ? "OWNER" : sides?.USER === calleeId ? "USER" : null;
-
   const session = await prisma.participantSession.findFirst({
     where: {
-      participant: role
-        ? { meetingId, OR: [{ participant: calleeId }, { role }] }
-        : { meetingId, participant: calleeId },
+      participant: await partyRows(meetingId, calleeId),
       OR: [{ leftAt: null }, { joinedAt: { gte: since } }],
     },
+    select: { id: true },
+  });
+  return !!session;
+}
+
+/**
+ * the party is in the meeting's room now, from the app or the website's link
+ * @param meetingId the meeting
+ * @param userId the party
+ */
+export async function partyInRoom(meetingId: string, userId: string): Promise<boolean> {
+  const session = await prisma.participantSession.findFirst({
+    where: { participant: await partyRows(meetingId, userId), leftAt: null },
+    select: { id: true },
+  });
+  return !!session;
+}
+
+/**
+ * the party has joined the meeting's room at least once, from the app or the website's link
+ * @param meetingId the meeting
+ * @param userId the party
+ */
+export async function partyEverJoined(meetingId: string, userId: string): Promise<boolean> {
+  const session = await prisma.participantSession.findFirst({
+    where: { participant: await partyRows(meetingId, userId) },
     select: { id: true },
   });
   return !!session;

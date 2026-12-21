@@ -67,6 +67,8 @@ const db: any = {
   },
   // the reminders' sessions: by mid, or (older rows) the order's session 1
   meeting: {
+    // the room ring's sides: unknown here (the user id alone decides)
+    findUnique: async () => null,
     findMany: async ({ where }: any) => {
       if (world.meetingsFail) throw new Error("database unavailable");
       return where.OR.flatMap((c: any) =>

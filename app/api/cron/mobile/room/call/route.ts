@@ -9,6 +9,7 @@ import { ringParticipant } from "@/lib/api/room/ring-participant";
 
 // data
 import { claimMeetingRecall, claimMeetingRing } from "@/data/mobile/session-rings";
+import { partyEverJoined } from "@/data/mobile/call-rings";
 
 // prisma types
 import { PaymentState } from "@/lib/generated/prisma/client";
@@ -153,35 +154,19 @@ async function dispatchRecalls() {
       // claimed before ringing (recalledAt null → now): recalled once, even when a ring fails
       if (!(await claimMeetingRecall(meeting.mid))) continue;
 
-      // "never joined at all" — no session row, checked independent of
-      // whether a Participant row exists (one may exist from the initial
-      // ring's presence check without ever actually connecting)
+      // "never joined at all" — no session row, from the app (the user id) or the website's link
+      // (the side's participant token), checked independent of whether a Participant row exists
+      // (one may exist from the initial ring's presence check without ever actually connecting)
       const [clientJoined, consultantJoined] = await Promise.all([
-        prisma.participant.findUnique({
-          where: {
-            meetingId_participant: {
-              meetingId: meeting.mid,
-              participant: client.id,
-            },
-          },
-          select: { logs: { take: 1 } },
-        }),
-        prisma.participant.findUnique({
-          where: {
-            meetingId_participant: {
-              meetingId: meeting.mid,
-              participant: consultant.id,
-            },
-          },
-          select: { logs: { take: 1 } },
-        }),
+        partyEverJoined(meeting.mid, client.id),
+        partyEverJoined(meeting.mid, consultant.id),
       ]);
 
       const jobs: Promise<unknown>[] = [];
-      if (!clientJoined || clientJoined.logs.length === 0) {
+      if (!clientJoined) {
         jobs.push(ringParticipant(meeting.mid, client.id, consultant, true));
       }
-      if (!consultantJoined || consultantJoined.logs.length === 0) {
+      if (!consultantJoined) {
         jobs.push(ringParticipant(meeting.mid, consultant.id, client, true));
       }
 

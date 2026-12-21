@@ -7,6 +7,9 @@ import { getPresence } from "@/lib/api/room/get-presence";
 import { dispatchIncomingCall } from "@/lib/api/room/dispatch";
 import { sendPushNotifications } from "@/lib/notifications/mobile/mobile-push";
 
+// data
+import { partyInRoom } from "@/data/mobile/call-rings";
+
 interface Counterpart {
   id: string;
   name: string;
@@ -27,14 +30,8 @@ export const ringParticipant = async (
 ): Promise<RingOutcome> => {
   // already actively connected — nothing to do, checked first regardless
   // of forceRing since there's never a reason to ring someone already on
-  // the call
-  const openSession = await prisma.participantSession.findFirst({
-    where: {
-      participant: { meetingId: mid, participant: targetUserId },
-      leftAt: null,
-    },
-  });
-  if (openSession) return "skipped-in-room";
+  // the call. the app or the website's link (the side's participant token)
+  if (await partyInRoom(mid, targetUserId)) return "skipped-in-room";
 
   if (!forceRing) {
     const presence = await getPresence(targetUserId, mid);
