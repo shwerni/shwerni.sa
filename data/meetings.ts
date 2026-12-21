@@ -260,13 +260,26 @@ function buildWhere(
     payment: { payment: { in: VALID_PAYMENT_STATES } },
   };
 
+  // a refunded order whose meeting hasn't happened is cancelled, not upcoming; one that
+  // happened stays under completed
+  const refundedOrder: Prisma.MeetingWhereInput["orders"] = {
+    author: userId,
+    packageId: null,
+    payment: { payment: PaymentState.REFUND },
+  };
+
   if (status === "cancelled") {
     return {
-      orders: {
-        author: userId,
-        packageId: null,
-        payment: { payment: { notIn: VALID_PAYMENT_STATES } },
-      },
+      OR: [
+        {
+          orders: {
+            author: userId,
+            packageId: null,
+            payment: { payment: { notIn: VALID_PAYMENT_STATES } },
+          },
+        },
+        { orders: refundedOrder, NOT: bothAttendedOrDone },
+      ],
     };
   }
 
@@ -274,7 +287,11 @@ function buildWhere(
     return { orders: validOrder, ...bothAttendedOrDone };
   }
 
-  return { orders: validOrder, NOT: bothAttendedOrDone };
+  // upcoming: paid only
+  return {
+    orders: { author: userId, packageId: null, payment: { payment: PaymentState.PAID } },
+    NOT: bothAttendedOrDone,
+  };
 }
 
 /**
@@ -332,7 +349,11 @@ export const getMeetings = async ({
     const page = hasMore ? meetings.slice(0, limit) : meetings;
 
     return {
-      meetings: page,
+      // refunded: the app marks it "مسترد"
+      meetings: page.map((meeting) => ({
+        ...meeting,
+        refunded: meeting.orders.payment?.payment === PaymentState.REFUND,
+      })),
       nextCursor: hasMore ? page[page.length - 1].mid : null,
     };
   } catch {

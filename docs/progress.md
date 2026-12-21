@@ -8298,3 +8298,37 @@ One commit per item, each with its tests.
   - It needs a decision on `ORDER_REFUNDED` and `SESSION_CANCELLED` (target the order id).
 - **The admin repo's refund** doesn't cancel the start ring. This is a known low item, and was left alone. Its reminders are covered by the dispatch's drop (item 3).
 - **The missed-call dedupe** (item 9) is a read before the write. Two paths ending rings for the same person in the same instant could both send. The window is small.
+
+## 2026-12-21: refunded sessions (app endpoints.md, "Backend fixes requested" #7)
+
+- **The sessions tabs** (`buildWhere` in `data/meetings.ts`). "Happened" uses the completed tab's existing rule: `done`, or every participant attended.
+  - A `REFUND` order whose meeting hasn't happened is now under `cancelled`; before, it was under `upcoming`.
+  - A refunded meeting that happened stays under `completed`.
+  - `upcoming` is `PAID` only. Paid sessions are unchanged, and so are unpaid orders (still `cancelled`) and the `packages` tab.
+- **The response.** Each meeting carries `refunded: boolean` (the order is `REFUND`), so the app can mark it "مسترد".
+- **The room token.** Both app join routes (`POST /api/mobile/room` and `POST /api/mobile/room/{mid}`) refuse a refunded order with 403 `{ error: "تم استرداد مبلغ هذه الجلسة، فلا يمكن الانضمام إليها", code: "refunded" }` (`REFUNDED_JOIN_ERROR` in `constants/calls.ts`), checked before the existing "order is not paid". Before, they returned that English message.
+- **The website link.** This repo mints no LiveKit token for the website: the room is the Google Meet `rooms.url`. The meeting page (`/meetings/{mid}`) already shows the 404 and no link for any order that isn't `PAID`, so a refunded one gets no link. It's left unchanged (no UI change), and a test covers it.
+- **The app's `endpoints.md`** is updated (uncommitted): #7 is marked done, with the `refunded` field, the tabs, the 403, and the `ORDER_REFUNDED` tap note.
+
+**Files:**
+- `data/meetings.ts`
+- `constants/calls.ts`
+- `app/api/mobile/room/route.ts`, `app/api/mobile/room/[mid]/route.ts`
+- `tests/mobile/refunded-sessions.test.ts` (new)
+
+**Verified:**
+- tsc: 0 errors.
+- ESLint: no errors on the changed files. One warning was already there: the unused `createGoogleMeeting` in `data/meetings.ts`.
+- `npm test`: 553/553.
+- `npm run build`: passes.
+- The manifest check prints only the four `"use cache"` files.
+
+**Tests:**
+- Each tab, for a refunded meeting ahead, refunded and missed, refunded and done, refunded and attended, paid, paid without participants, unpaid, and another client's.
+- The `refunded` flag on every tab, including packages.
+- Both join routes, for the client and the consultant: a refund (403 with its message), paid (a token), and unpaid (the existing refusal).
+- The website page: refunded (the 404) and paid (opens).
+
+**Open:**
+- A Google Meet link someone already copied still works: its spaces are `OPEN` (noted earlier at line ~3351).
+- A refunded package meeting stays on the `packages` tab, now flagged.

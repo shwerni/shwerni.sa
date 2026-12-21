@@ -15,6 +15,9 @@ import {
   createPostRoute,
 } from "@/lib/api/routes/route-factory";
 
+// constants
+import { REFUNDED_JOIN_ERROR } from "@/constants/calls";
+
 // dynamic segment params
 interface Params {
   mid: string;
@@ -120,6 +123,10 @@ export const POST = createPostRoute<unknown, Params>(
 
     if (!meeting) throw new HttpError("meeting not found", 404);
     if (meeting.blocked) throw new HttpError("meeting is blocked", 403);
+    // a refunded order: its own arabic message, so the app can say why
+    if (meeting.orders?.payment?.payment === PaymentState.REFUND) {
+      throw new HttpError(REFUNDED_JOIN_ERROR, 403, { code: "refunded" });
+    }
     if (meeting.orders?.payment?.payment !== PaymentState.PAID) {
       throw new HttpError("order is not paid", 403);
     }

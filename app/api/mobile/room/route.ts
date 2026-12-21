@@ -11,6 +11,9 @@ import { PaymentState } from "@/lib/generated/prisma/client";
 import prisma from "@/lib/database/db";
 import { createPostRoute } from "@/lib/api/routes/route-factory";
 
+// constants
+import { REFUNDED_JOIN_ERROR } from "@/constants/calls";
+
 // body shape
 interface Body {
   mid: string;
@@ -53,6 +56,10 @@ export const POST = createPostRoute(async (request: NextRequest) => {
   if (!meeting) throw new HttpError("meeting not found", 404);
   if (meeting.blocked) throw new HttpError("meeting is blocked", 403);
   if (meeting.done) throw new HttpError("meeting already ended", 409);
+  // a refunded order: its own arabic message, so the app can say why
+  if (meeting.orders?.payment?.payment === PaymentState.REFUND) {
+    throw new HttpError(REFUNDED_JOIN_ERROR, 403, { code: "refunded" });
+  }
   if (meeting.orders?.payment?.payment !== PaymentState.PAID) {
     throw new HttpError("order is not paid", 403);
   }
