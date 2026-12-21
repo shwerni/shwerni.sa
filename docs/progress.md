@@ -8230,3 +8230,71 @@ Expo delivers Android pushes through FCM, so its message's `channelId` is the FC
 - The room banner without a channelId, and the VoIP ring (FCM) with no notification and no channel.
 
 **Open:** release order. The app's contract says to send the new ids only once the app build that creates the channels is installed. An older build doesn't have them, and Android's handling of an unknown channel isn't reliable. Deploy this after that app build is out.
+
+## 2026-12-21: the order and session notification audit fixes
+
+One commit per item, each with its tests.
+
+1. **The ring cron's robustness** (`6aa452c`).
+   - Each meeting is claimed before it's rung: `ringedAt` null → now, and it's rung only when the claim's count is 1. The recall claims `recalledAt` the same way (`data/mobile/session-rings.ts`).
+   - Each meeting runs in its own try/catch, and each side's ring goes through `Promise.allSettled`. A failing meeting or side is logged and never stops the run.
+   - FCM tokens that FCM reports as unregistered or invalid are deleted, like an APNs 410 (`lib/api/room/dispatch.ts`).
+2. **The reschedule** (`d03c5a8`).
+   - The reschedule update resets `ringedAt` and `recalledAt`.
+   - The old pending SESSION_REMINDER rows are deleted. For app orders, new ones are made for the new time, for both sides, each with their own lead.
+   - Both sides get an instant push, "تم تغيير موعد جلستك إلى …", with type `SESSION_RESCHEDULED` and the target the meeting. It's transactional, so there's no settings check.
+3. **The refund** (`6b0d62c`).
+   - The dispatch drops (deletes) a SESSION_REMINDER whose order isn't PAID, or whose meeting is done, blocked or gone. This also covers refunds made in the admin repo.
+   - On a refund:
+     - the client gets "تم استرداد مبلغ جلستك" (`ORDER_REFUNDED`, default channel);
+     - for a scheduled session, the consultant gets "أُلغيت جلسة …" (`SESSION_CANCELLED`).
+   - Both are transactional.
+4. **A side without the app** (`9c3dfa2`).
+   - For app orders, a receiver with no active push token (none seen in 30 days) gets the existing WhatsApp new-order template instead. This covers both the consultant's new order and the client's confirmation.
+   - **Website orders are unchanged**: they still get their WhatsApp as before.
+5. **Website attendees** (`41da65d`). The in-room check and the recall check match the user id or that side's participant row (the website link's token), the same rule as `calleeJoinedSince`.
+6. **`call_rings.kind`** (`76293c1`).
+   - The value is `caller` or `session_start`. The start ring cron's rings are `session_start`.
+   - `cancelCallerRings` ignores them, so a leave during a live session sends no callEnded and no missed call.
+   - The sweep still sends their missed call when nobody answered.
+7. **Packages** (`2f98f9a`). When an app order's next package session is confirmed, its reminders are made and the same confirmation push goes out. The WhatsApp is kept.
+8. **A late cron** (`feff70a`). No recall for a meeting rung less than 4 minutes ago.
+9. **Instant** (`d04bb68`).
+   - An instant meeting rung in the last 5 minutes gets no start ring. It's still claimed, so the recall comes.
+   - Each person gets at most one missed-call notice per meeting, from any path.
+10. **Late reminders** (`e02c653`). The dispatch drops:
+    - a lead reminder whose session has started;
+    - the fixed 5-minute reminder once the start has passed by more than 1 minute.
+11. **Midnight** (`0c8da46`). In the first 10 minutes after Riyadh midnight, the ring cron also looks at yesterday's date, so 23:55–23:59 sessions ring and recall (`lib/api/room/session-ring-window.ts`).
+12. **A late payment** (`bb1af33`). Nothing is rung or recalled once start + duration has passed. A missing duration counts as 60 minutes.
+13. **The missed-call wording** (`e84259d`). A `session_start` ring's missed call says "فاتتك جلستك مع X — انضم الآن" and opens the session (MISSED_CALL, target the meeting). Caller rings keep "X حاول الاتصال بك".
+14. **A center consultant** (`4d13637`). With no consultant user, the start ring and the recall ring the client alone, showing the consultant's name and image.
+
+**Schema (additive; validated and generated, not pushed).** This goes in the same `prisma db push` as the earlier pending changes (the PushToken columns, `call_rings`, `consultant_closures`, `notification_settings`):
+- `notifications.meetingId String?` and `@@index([meetingId, type, sent])`.
+- `call_rings.kind String @default("caller")`.
+
+**Files:**
+- Crons: `app/api/cron/mobile/room/call/route.ts`, `app/api/cron/mobile/notifications/dispatch/route.ts`.
+- Constants: `constants/{calls, notification-settings}.ts`.
+- Data: `data/mobile/{session-rings, session-reminders, active-push-tokens, call-rings}.ts`, `data/{reschedule, sessions}.ts`.
+- Handlers: `handlers/admin/order/payment.ts`.
+- Room: `lib/api/room/{dispatch, call-ring, ring-participant, session-ring-window}.ts`.
+- Notifications: `lib/notifications/mobile/{send-notification, notify/reservation}.ts`, `lib/notifications/site.ts`.
+- Schema: `prisma/models/notification.prisma`.
+- Tests: `tests/mobile/{session-ring-cron, session-notices, calls, notification-push}.test.ts`.
+
+**Verified:**
+- tsc: 0 errors.
+- ESLint: no errors on the changed files. One warning was already there: the unused `refund` in `payment.ts`. The repo-wide run's errors are all in files this work didn't touch.
+- `npm test`: 537/537.
+- `npm run build`: passes.
+- The manifest check prints only the four `"use cache"` files.
+
+**Open:**
+- **The db push** above. Until it's applied, the new columns don't exist on the remote database.
+- **The app:**
+  - It needs a tap route for `SESSION_RESCHEDULED` (target the meeting mid, so `/meetings?mid`).
+  - It needs a decision on `ORDER_REFUNDED` and `SESSION_CANCELLED` (target the order id).
+- **The admin repo's refund** doesn't cancel the start ring. This is a known low item, and was left alone. Its reminders are covered by the dispatch's drop (item 3).
+- **The missed-call dedupe** (item 9) is a read before the write. Two paths ending rings for the same person in the same instant could both send. The window is small.
