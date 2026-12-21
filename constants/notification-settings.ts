@@ -9,6 +9,10 @@ export type ReminderLead = (typeof REMINDER_LEADS)[number];
 // everyone with reminders on, whatever their lead. a lead reminder never lands closer than this
 export const FIXED_REMINDER_MINUTES = 5;
 
+// a late dispatch still sends the fixed notice up to this long after the start; a lead reminder
+// never goes out once the session started
+export const FIXED_REMINDER_GRACE_MS = 60_000;
+
 // the reminder text's "تبدأ …" part per lead (and the fixed notice's)
 export const REMINDER_LEAD_LABELS: Record<number, string> = {
   [FIXED_REMINDER_MINUTES]: `خلال ${FIXED_REMINDER_MINUTES} دقائق`,

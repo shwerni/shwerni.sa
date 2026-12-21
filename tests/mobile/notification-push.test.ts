@@ -132,6 +132,7 @@ const { notifyInstantBooked } = require("@/lib/notifications/mobile/notify/insta
 const { ringParticipant } = require("@/lib/api/room/ring-participant");
 const dispatchRoute = require("@/app/api/cron/mobile/notifications/dispatch/route");
 const { meetingDateTime } = require("@/utils/date");
+const { reminderTooLate } = require("@/data/mobile/session-reminders");
 
 // every switchable setting off
 const allOff = { messages: false, reminders: false, newBookings: false, promotions: false };
@@ -411,7 +412,7 @@ describe("the cron dispatch", () => {
   // a reminder points at its meeting (mid-<id>), a live session unless set otherwise
   const dueRow = (id: string, userId: string, type: string) => ({
     id, userId, type, title: "ت", message: "ن", targetId: null, actionCategory: null,
-    meetingId: type === "SESSION_REMINDER" ? `mid-${id}` : null,
+    meetingId: type === "SESSION_REMINDER" ? `mid-${id}` : null, timeToSend: new Date(),
   });
   const run = async () => {
     const res = await dispatchRoute.GET(new Request("https://shwerni.test/api/cron/mobile/notifications/dispatch"));
@@ -478,6 +479,45 @@ describe("the cron dispatch", () => {
     assert.deepEqual(world.logs, []);
   });
 
+  test("too late: a lead reminder after the start, the fixed one over a minute after it", async () => {
+    // riyadh wall-clock n minutes from now, truncated to the minute
+    const at = (minutes: number) => {
+      const iso = new Date(Date.now() + minutes * 60_000 + 3 * 3_600_000).toISOString();
+      return { date: iso.slice(0, 10), time: iso.slice(11, 16) };
+    };
+    const row = (id: string, startIn: number, minutesBefore: number) => {
+      world.meetingState.set(`mid-${id}`, at(startIn));
+      const start = meetingDateTime(at(startIn).date, at(startIn).time).getTime();
+      return { ...dueRow(id, "u1", "SESSION_REMINDER"), timeToSend: new Date(start - minutesBefore * 60_000) };
+    };
+    world.due = [
+      row("1", 30, 60), // a lead reminder, the session in 30 minutes (a late run): sent
+      row("2", -1, 60), // a lead reminder, the session started: dropped
+      row("3", 2, 5), // the fixed notice, the start in 2 minutes: sent
+      row("4", -3, 5), // the fixed notice, the start 3 minutes ago: dropped
+      row("5", -3, 0), // the fixed notice at the start (booked late), 3 minutes ago: dropped
+    ];
+    await run();
+    assert.deepEqual(world.pushes.map((p) => p.data.notificationId), ["1", "3"]);
+    assert.deepEqual(world.deleted.sort(), ["2", "4", "5"]);
+  });
+
+  test("the fixed notice's minute of grace, and the lead reminder's cut at the start, exactly", () => {
+    const start = new Date("2026-12-21T10:00:00Z");
+    const plus = (ms: number) => new Date(start.getTime() + ms);
+    // the fixed notice (5 minutes before, or at the start)
+    for (const due of [plus(-5 * 60_000), start]) {
+      assert.equal(reminderTooLate(due, start, plus(60_000)), false);
+      assert.equal(reminderTooLate(due, start, plus(60_001)), true);
+    }
+    // a lead reminder (15 minutes, an hour, a day before)
+    for (const lead of [15, 60, 1440]) {
+      const due = plus(-lead * 60_000);
+      assert.equal(reminderTooLate(due, start, plus(-1)), false, String(lead));
+      assert.equal(reminderTooLate(due, start, start), true, String(lead));
+    }
+  });
+
   test("a failed session check drops nothing: the reminders go out as before, logged", async () => {
     world.meetingsFail = true;
     world.due = [dueRow("1", "u1", "SESSION_REMINDER")];
@@ -528,7 +568,7 @@ describe("the android channel of each push", () => {
     const types = ["SESSION_REMINDER", "NEW_BOOKING", "INSTANT_BOOKED", "COUPON", "ORDER_CONFIRMED", "MISSED_CALL"];
     world.due = types.map((type, index) => ({
       id: String(index + 1), userId: "u1", type, title: "ت", message: "ن", targetId: null, actionCategory: null,
-      meetingId: `mid-${index + 1}`,
+      meetingId: `mid-${index + 1}`, timeToSend: new Date(),
     }));
     await dispatchRoute.GET(new Request("https://shwerni.test/api/cron/mobile/notifications/dispatch"));
     assert.deepEqual(

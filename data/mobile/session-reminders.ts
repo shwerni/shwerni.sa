@@ -7,6 +7,15 @@ import prisma from "@/lib/database/db";
 import { PaymentState } from "@/lib/generated/prisma/enums";
 import type { Prisma } from "@/lib/generated/prisma/client";
 
+// utils
+import { meetingDateTime } from "@/utils/date";
+
+// constants
+import {
+  FIXED_REMINDER_GRACE_MS,
+  FIXED_REMINDER_MINUTES,
+} from "@/constants/notification-settings";
+
 // a session's reminders (SESSION_REMINDER rows, pushed by the cron dispatch). a row keeps its
 // meeting in meetingId; rows made before that column only have the order (targetId = the oid),
 // and only ever for the order's first session
@@ -92,14 +101,37 @@ export async function reminderSessions(
 }
 
 /**
+ * a reminder past its use (a late dispatch): a lead reminder once the session started; the fixed
+ * one (due 5 minutes before the start, or at the start when booked later) once the start passed by
+ * more than a minute. the fixed one is told apart by its time: within 5 minutes of the start
+ * @param timeToSend the reminder's time
+ * @param start the session's start
+ * @param now the dispatch time
+ */
+export const reminderTooLate = (timeToSend: Date, start: Date, now: Date) => {
+  const fixed = timeToSend.getTime() >= start.getTime() - FIXED_REMINDER_MINUTES * 60_000;
+  return fixed
+    ? now.getTime() - start.getTime() > FIXED_REMINDER_GRACE_MS
+    : now.getTime() >= start.getTime();
+};
+
+/**
  * the due rows that must not go out: session reminders whose session is gone (the order no longer
- * PAID: refunded or cancelled, here or in the dashboard; the meeting done, blocked or deleted).
- * other kinds are never dropped
+ * PAID: refunded or cancelled, here or in the dashboard; the meeting done, blocked or deleted), or
+ * that come too late (reminderTooLate). other kinds are never dropped
  * @param rows the claimed due rows
+ * @param now the dispatch time
  * @returns the ids to drop
  */
 export async function droppedReminders(
-  rows: { id: string; type: string | null; targetId: string | null; meetingId: string | null }[],
+  rows: {
+    id: string;
+    type: string | null;
+    targetId: string | null;
+    meetingId: string | null;
+    timeToSend: Date;
+  }[],
+  now: Date = new Date(),
 ): Promise<string[]> {
   const reminders = rows.filter((row) => row.type === "SESSION_REMINDER");
   if (reminders.length === 0) return [];
@@ -108,7 +140,8 @@ export async function droppedReminders(
   return reminders
     .filter((row) => {
       const session = sessions.get(row.id);
-      return !session || !session.paid || session.done || session.blocked;
+      if (!session || !session.paid || session.done || session.blocked) return true;
+      return reminderTooLate(row.timeToSend, meetingDateTime(session.date, session.time), now);
     })
     .map((row) => row.id);
 }

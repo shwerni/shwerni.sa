@@ -115,7 +115,8 @@ async function dispatchDueNotifications(req: Request) {
   );
 
   // a session reminder whose session is gone (refunded or cancelled, here or in the dashboard;
-  // done, blocked) is dropped: deleted, never pushed. a failed check drops nothing (logged)
+  // done, blocked), or that comes too late (a lead reminder after the start, the fixed one over a
+  // minute after it), is dropped: deleted, never pushed. a failed check drops nothing (logged)
   const dropped = new Set(
     await droppedReminders(notifications).catch((error: unknown) => {
       console.error(
