@@ -149,10 +149,11 @@ process.on("exit", () => {
 });
 
 describe("the start ring: claimed, and one failure never stops the run", () => {
-  test("a session that started rings both sides once", async () => {
+  test("a session that started rings both sides once, as session_start rings", async () => {
     meeting("m1", -1);
     assert.deepEqual(await run(), { rung: 1, recalled: 0 });
     assert.deepEqual(rungUsers(), ["client-m1", "owner-m1"]);
+    assert.ok(world.voip.every((v) => v.kind === "session_start"));
     assert.ok(world.meetings[0].ringedAt instanceof Date);
 
     // the next run: already claimed

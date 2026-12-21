@@ -82,6 +82,9 @@ model CallRing {
   endedAt    DateTime?
   // answered | cancelled | unanswered | superseded | expired
   endReason  String?
+  // caller: someone rang (the app's ring, the instant booking), cancelled when they leave.
+  // session_start: the start ring cron rang both sides; nobody's leaving cancels it
+  kind       String    @default("caller")
 
   @@index([meetingId, calleeId, endedAt])
   @@index([endedAt, ringedAt])

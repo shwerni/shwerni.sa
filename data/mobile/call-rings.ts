@@ -7,7 +7,7 @@ import prisma from "@/lib/database/db";
 import { OrderType } from "@/lib/generated/prisma/enums";
 
 // constants
-import { RING_ACTIVE_MS, RING_SWEEP_LIMIT_MS } from "@/constants/calls";
+import { RING_ACTIVE_MS, RING_SWEEP_LIMIT_MS, type CallRingKind } from "@/constants/calls";
 
 export interface CallRingRow {
   id: string;
@@ -16,6 +16,8 @@ export interface CallRingRow {
   callerId: string;
   callerName: string;
   ringedAt: Date;
+  // caller | session_start (call_rings.kind)
+  kind: string;
 }
 
 export type RingEndReason = "answered" | "cancelled" | "unanswered" | "superseded" | "expired";
@@ -27,13 +29,16 @@ const ringSelect = {
   callerId: true,
   callerName: true,
   ringedAt: true,
+  kind: true,
 } as const;
 
 /**
  * keep a ring that reached the callee. an earlier open ring of the same meeting to the same
  * callee ends as "superseded" (nothing sent for it: the new ring takes over)
  */
-export async function recordRing(ring: Omit<CallRingRow, "id" | "ringedAt">): Promise<void> {
+export async function recordRing(
+  ring: Omit<CallRingRow, "id" | "ringedAt" | "kind"> & { kind: CallRingKind },
+): Promise<void> {
   const now = new Date();
   await prisma.$transaction([
     prisma.callRing.updateMany({
@@ -44,12 +49,14 @@ export async function recordRing(ring: Omit<CallRingRow, "id" | "ringedAt">): Pr
   ]);
 }
 
-// the caller's open rings in this meeting still within the 45 seconds (the device's own timeout)
+// the caller's open rings in this meeting still within the 45 seconds (the device's own timeout).
+// only rings someone started: a session_start ring has no caller to leave
 export function activeRingsByCaller(meetingId: string, callerId: string): Promise<CallRingRow[]> {
   return prisma.callRing.findMany({
     where: {
       meetingId,
       callerId,
+      kind: "caller",
       endedAt: null,
       ringedAt: { gt: new Date(Date.now() - RING_ACTIVE_MS) },
     },

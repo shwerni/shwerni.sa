@@ -70,17 +70,22 @@ export const ringParticipant = async (
     }
   }
 
-  // offline, or a forced recall — real voip ring
-  await dispatchIncomingCall(targetUserId, {
-    eventId: randomUUID(),
-    serverCallId: mid,
-    hasVideo: false,
-    startedAt: new Date().toISOString(),
-    caller: {
-      id: counterpart.id,
-      displayName: counterpart.name,
-      avatarUrl: counterpart.image ?? undefined,
+  // offline, or a forced recall — real voip ring. a session_start ring: the counterpart didn't
+  // ring, so their leaving the room never cancels it
+  await dispatchIncomingCall(
+    targetUserId,
+    {
+      eventId: randomUUID(),
+      serverCallId: mid,
+      hasVideo: false,
+      startedAt: new Date().toISOString(),
+      caller: {
+        id: counterpart.id,
+        displayName: counterpart.name,
+        avatarUrl: counterpart.image ?? undefined,
+      },
     },
-  });
+    { kind: "session_start" },
+  );
   return "rung";
 };

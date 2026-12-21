@@ -5,6 +5,12 @@ export const RING_ACTIVE_MS = 45_000;
 // sweep was down) close without one
 export const RING_SWEEP_LIMIT_MS = 60 * 60_000;
 
+// what started a ring (call_rings.kind): someone rang ("caller", cancelled when they leave the room
+// before the answer), or the session-start cron rang both sides ("session_start", never cancelled
+// by a leave: the session is on)
+export const CALL_RING_KINDS = ["caller", "session_start"] as const;
+export type CallRingKind = (typeof CALL_RING_KINDS)[number];
+
 // the missed call notification (the app's contract: endpoints.md, "call ended before answer")
 export const MISSED_CALL_TITLE = "مكالمة فائتة";
 export const missedCallText = (callerName: string) => `${callerName} حاول الاتصال بك`;

@@ -14,6 +14,9 @@ import { dropVoipToken, voipDevices, type VoipDevice } from "@/data/mobile/voip-
 // prisma types
 import { VoipTokenType } from "@/lib/generated/prisma/enums";
 
+// constants
+import type { CallRingKind } from "@/constants/calls";
+
 // shape expected by expo-callkit-telecom's native voip push parsing
 interface IncomingCallEvent {
   eventId: string;
@@ -236,6 +239,8 @@ const logPushFailure = (label: string, device: VoipDevice, reason: unknown) =>
 export const dispatchIncomingCall = async (
   userId: string,
   event: IncomingCallEvent,
+  // what started it: someone ringing (the default), or the session-start cron
+  options: { kind?: CallRingKind } = {},
 ): Promise<boolean> => {
   const devices = await voipDevices(userId);
   if (devices.length === 0) return false;
@@ -266,6 +271,7 @@ export const dispatchIncomingCall = async (
     calleeId: userId,
     callerId: event.caller.id,
     callerName: event.caller.displayName,
+    kind: options.kind ?? "caller",
   }).catch((error: unknown) =>
     console.error(
       "[call-ring] record failed",

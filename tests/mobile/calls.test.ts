@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 
 type Ring = {
   id: string; meetingId: string; calleeId: string; callerId: string; callerName: string;
-  ringedAt: Date; endedAt: Date | null; endReason: string | null;
+  ringedAt: Date; endedAt: Date | null; endReason: string | null; kind?: string;
 };
 
 const world = {
@@ -582,6 +582,35 @@ describe("the cancel: the caller leaves before the answer", () => {
     assert.equal(world.fcm.length, 0);
     assert.equal(world.notifications.length, 0);
     assert.equal(world.rings[0].endedAt, null);
+  });
+
+  test("a ring someone started is kept as kind caller", async () => {
+    device("ExponentPushToken[d]", "fcm-d", "FCM");
+    await dispatchIncomingCall("u-callee", event());
+    assert.equal(world.rings[0].kind, "caller");
+  });
+
+  test("a session_start ring (the start ring cron): the other side leaving never cancels it", async () => {
+    device("ExponentPushToken[d]", "fcm-d", "FCM");
+    await dispatchIncomingCall("u-callee", event(), { kind: "session_start" });
+    assert.equal(world.rings[0].kind, "session_start");
+    world.fcm = [];
+
+    // the "caller" here is only the other side of the session, leaving or reconnecting
+    await callerLeaves();
+    assert.equal(await cancelCallerRings("mid-1", "u-caller"), 0);
+    assert.equal(world.fcm.length, 0);
+    assert.equal(world.notifications.length, 0);
+    assert.equal(world.rings[0].endedAt, null);
+  });
+
+  test("a session_start ring still gets its missed call from the sweep when never answered", async () => {
+    device("ExponentPushToken[d]", "fcm-d", "FCM");
+    await dispatchIncomingCall("u-callee", event(), { kind: "session_start" });
+    world.rings[0].ringedAt = new Date(Date.now() - 50_000);
+    assert.deepEqual(await sweepExpiredRings(), { missed: 1, answered: 0, stale: 0 });
+    assert.equal(world.notifications.length, 1);
+    assert.equal(world.rings[0].endReason, "unanswered");
   });
 
   test("someone else leaving doesn't cancel the ring", async () => {
