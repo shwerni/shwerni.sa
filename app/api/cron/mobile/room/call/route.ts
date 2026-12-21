@@ -1,11 +1,12 @@
 // packages
-import { addMinutes, parse } from "date-fns";
+import { addMinutes } from "date-fns";
 import { NextResponse } from "next/server";
 
 // utils
 import prisma from "@/lib/database/db";
 import { timeZone } from "@/utils/date";
 import { ringParticipant } from "@/lib/api/room/ring-participant";
+import { ringDates, wallTime } from "@/lib/api/room/session-ring-window";
 
 // data
 import { claimMeetingRecall, claimMeetingRing } from "@/data/mobile/session-rings";
@@ -19,8 +20,6 @@ import { OrderType, PaymentState } from "@/lib/generated/prisma/client";
 
 // lib
 import { isCronRequest } from "@/lib/api/routes/cron-auth";
-
-const DATE_FORMAT = "yyyy-MM-dd HH:mm";
 
 // verify cron secret (protect the endpoint)
 const isAuthorized = (req: Request) => isCronRequest(req);
@@ -58,11 +57,12 @@ async function ringEach(mid: string, rings: Promise<unknown>[]) {
 }
 
 async function dispatchRings() {
-  const { date, time } = timeZone();
-  const now = parse(`${date} ${time}`, DATE_FORMAT, new Date());
+  const clock = timeZone();
+  const now = wallTime(clock.date, clock.time);
 
+  // today's meetings, and yesterday's in the first minutes after midnight
   const candidates = await prisma.meeting.findMany({
-    where: { date, ringedAt: null, blocked: false, done: false },
+    where: { date: { in: ringDates(clock) }, ringedAt: null, blocked: false, done: false },
     select: meetingSelect,
   });
 
@@ -73,11 +73,7 @@ async function dispatchRings() {
     try {
       if (meeting.orders?.payment?.payment !== PaymentState.PAID) continue;
 
-      const start = parse(
-        `${meeting.date} ${meeting.time}`,
-        DATE_FORMAT,
-        new Date(),
-      );
+      const start = wallTime(meeting.date, meeting.time);
       if (now < start) continue;
 
       const client = {
@@ -120,12 +116,13 @@ async function dispatchRings() {
 }
 
 async function dispatchRecalls() {
-  const { date, time } = timeZone();
-  const now = parse(`${date} ${time}`, DATE_FORMAT, new Date());
+  const clock = timeZone();
+  const now = wallTime(clock.date, clock.time);
 
   const candidates = await prisma.meeting.findMany({
     where: {
-      date,
+      // today's meetings, and yesterday's in the first minutes after midnight
+      date: { in: ringDates(clock) },
       recalledAt: null,
       // rung at least 4 minutes ago: a late run never rings and recalls at once
       ringedAt: { lte: new Date(Date.now() - RECALL_AFTER_RING_MS) },
@@ -142,11 +139,7 @@ async function dispatchRecalls() {
     try {
       if (meeting.orders?.payment?.payment !== PaymentState.PAID) continue;
 
-      const start = parse(
-        `${meeting.date} ${meeting.time}`,
-        DATE_FORMAT,
-        new Date(),
-      );
+      const start = wallTime(meeting.date, meeting.time);
       if (now < addMinutes(start, 5)) continue;
 
       const client = {

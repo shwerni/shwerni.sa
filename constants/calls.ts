@@ -9,6 +9,10 @@ export const RING_SWEEP_LIMIT_MS = 60 * 60_000;
 // and recalls in one go
 export const RECALL_AFTER_RING_MS = 4 * 60_000;
 
+// the first minutes after riyadh midnight still ring and recall yesterday's late sessions
+// (23:55–23:59)
+export const MIDNIGHT_WINDOW_MINUTES = 10;
+
 // an instant meeting rung this recently (the booking's ring) gets no start ring
 export const INSTANT_START_RING_SKIP_MS = 5 * 60_000;
 

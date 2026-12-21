@@ -25,6 +25,8 @@ const world = {
   failing: new Set<string>(),
   claimFail: new Set<string>(),
   logs: [] as string[],
+  // riyadh's date and time for the cron, when set (else the real clock)
+  clock: null as { date: string; time: string; iso: Date } | null,
 };
 
 // a field filter like prisma's, for the fields these queries use
@@ -90,6 +92,8 @@ const db: any = {
 };
 
 stubModule("@/lib/database/db", { __esModule: true, default: db, prismaAll: db });
+const realDate = require("@/utils/date");
+stubModule("@/utils/date", { ...realDate, timeZone: () => world.clock ?? realDate.timeZone() });
 stubModule("@/lib/api/routes/cron-auth", { isCronRequest: () => true });
 stubModule("@/lib/api/room/dispatch", {
   dispatchIncomingCall: async (userId: string, event: any, options?: any) => {
@@ -109,6 +113,7 @@ stubModule("@/lib/notifications/mobile/mobile-push", {
 });
 
 const cron = require("@/app/api/cron/mobile/room/call/route");
+const { ringDates } = require("@/lib/api/room/session-ring-window");
 
 // riyadh wall-clock (utc+3, no dst) n minutes from now, truncated to the minute
 const riyadh = (minutes: number) => {
@@ -145,6 +150,7 @@ beforeEach(() => {
   world.failing = new Set();
   world.claimFail = new Set();
   world.logs = [];
+  world.clock = null;
   console.error = (...args: unknown[]) => world.logs.push(args.map(String).join(" "));
 });
 process.on("exit", () => {
@@ -265,6 +271,41 @@ describe("an instant meeting the booking just rang", () => {
     world.rings.push({ meetingId: "m1", calleeId: "owner-m1", ringedAt: new Date(Date.now() - 60_000) });
     await run();
     assert.equal(world.voip.length, 2);
+  });
+});
+
+describe("around riyadh midnight", () => {
+  const at = (date: string, time: string) => {
+    world.clock = { date, time, iso: new Date() };
+  };
+
+  test("the days looked at: yesterday too in the first 10 minutes, across a month and a year", () => {
+    assert.deepEqual(ringDates({ date: "2026-12-22", time: "00:00" }), ["2026-12-22", "2026-12-21"]);
+    assert.deepEqual(ringDates({ date: "2026-12-22", time: "00:09" }), ["2026-12-22", "2026-12-21"]);
+    assert.deepEqual(ringDates({ date: "2026-12-22", time: "00:10" }), ["2026-12-22"]);
+    assert.deepEqual(ringDates({ date: "2026-12-22", time: "23:59" }), ["2026-12-22"]);
+    assert.deepEqual(ringDates({ date: "2027-01-01", time: "00:05" }), ["2027-01-01", "2026-12-31"]);
+    assert.deepEqual(ringDates({ date: "2027-03-01", time: "00:05" }), ["2027-03-01", "2027-02-28"]);
+  });
+
+  test("a 23:58 session rings at 00:00", async () => {
+    meeting("m1", 0, { date: "2026-12-21", time: "23:58" });
+    at("2026-12-22", "00:00");
+    assert.deepEqual(await run(), { rung: 1, recalled: 0 });
+    assert.deepEqual(rungUsers(), ["client-m1", "owner-m1"]);
+  });
+
+  test("a 23:55 session is recalled after midnight", async () => {
+    meeting("m1", 0, { date: "2026-12-21", time: "23:55", ringedAt: new Date(Date.now() - 5 * 60_000) });
+    at("2026-12-22", "00:05");
+    assert.deepEqual(await run(), { rung: 0, recalled: 1 });
+  });
+
+  test("past the 10 minutes, yesterday's meetings are left alone", async () => {
+    meeting("m1", 0, { date: "2026-12-21", time: "23:59" });
+    at("2026-12-22", "00:10");
+    assert.deepEqual(await run(), { rung: 0, recalled: 0 });
+    assert.equal(world.meetings[0].ringedAt, null);
   });
 });
 
