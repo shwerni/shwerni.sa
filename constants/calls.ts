@@ -5,6 +5,10 @@ export const RING_ACTIVE_MS = 45_000;
 // sweep was down) close without one
 export const RING_SWEEP_LIMIT_MS = 60 * 60_000;
 
+// the session-start recall waits this long after the start ring, so a late cron run never rings
+// and recalls in one go
+export const RECALL_AFTER_RING_MS = 4 * 60_000;
+
 // what started a ring (call_rings.kind): someone rang ("caller", cancelled when they leave the room
 // before the answer), or the session-start cron rang both sides ("session_start", never cancelled
 // by a leave: the session is on)

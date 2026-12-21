@@ -256,6 +256,21 @@ describe("the recall (5 minutes after the start): claimed, failures contained", 
     assert.deepEqual(rungUsers(), ["owner-m1"]);
   });
 
+  test("a late run (10 minutes after the start) rings, and recalls only on a run 4+ minutes later", async () => {
+    meeting("m1", -10);
+    assert.deepEqual(await run(), { rung: 1, recalled: 0 });
+    assert.equal(world.voip.length, 2);
+
+    // 3 minutes later: still too soon
+    world.meetings[0].ringedAt = new Date(Date.now() - 3 * 60_000);
+    assert.deepEqual(await run(), { rung: 0, recalled: 0 });
+
+    // 4 minutes after the ring
+    world.meetings[0].ringedAt = new Date(Date.now() - 4 * 60_000);
+    assert.deepEqual(await run(), { rung: 0, recalled: 1 });
+    assert.equal(world.voip.length, 4);
+  });
+
   test("a failing recall ring: the other party still recalled, claimed once", async () => {
     meeting("m1", -6, { ringedAt: new Date(Date.now() - 6 * 60_000) });
     world.failing.add("owner-m1");

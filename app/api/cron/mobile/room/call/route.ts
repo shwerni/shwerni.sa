@@ -11,6 +11,9 @@ import { ringParticipant } from "@/lib/api/room/ring-participant";
 import { claimMeetingRecall, claimMeetingRing } from "@/data/mobile/session-rings";
 import { partyEverJoined } from "@/data/mobile/call-rings";
 
+// constants
+import { RECALL_AFTER_RING_MS } from "@/constants/calls";
+
 // prisma types
 import { PaymentState } from "@/lib/generated/prisma/client";
 
@@ -115,7 +118,8 @@ async function dispatchRecalls() {
     where: {
       date,
       recalledAt: null,
-      ringedAt: { not: null },
+      // rung at least 4 minutes ago: a late run never rings and recalls at once
+      ringedAt: { lte: new Date(Date.now() - RECALL_AFTER_RING_MS) },
       blocked: false,
       done: false,
     },
