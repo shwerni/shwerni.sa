@@ -13,12 +13,17 @@ import { CheckIsBlocked } from "@/data/blocked";
 // lib
 import { hashWebsitePassword } from "@/lib/auth/password";
 
+// utils
+import { withCallbackUrl } from "@/utils/callback-url";
+
 export const register = async (
   role: UserRole,
   username: string,
   email: string | undefined,
   phone: string,
   password: string,
+  // where to go back after the otp and the login; only an allow-listed path is carried
+  callbackUrl?: string,
 ) => {
   // bcrypt hasing (saved trimmed)
   const hashedPassword = await hashWebsitePassword(password);
@@ -55,5 +60,5 @@ export const register = async (
     };
 
   // redirect to otp verify page
-  redirect(`/verify-otp?token=${verificationToken.token}`);
+  redirect(withCallbackUrl(`/verify-otp?token=${verificationToken.token}`, callbackUrl));
 };

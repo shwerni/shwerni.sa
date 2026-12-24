@@ -3,7 +3,8 @@ import "server-only";
 // shwerni ai agent: the tools. every output is a whitelist of public fields, shaped by
 // lib/ai-agent/schemas.ts; the model sees a smaller view (toModelOutput) without prices, coupon
 // codes, image urls or draft ids, and the cards render the full output. the only write is
-// prepareBooking's draft (lib/ai-agent/booking.ts); no tool creates an order or a payment link
+// prepareBooking's draft (lib/ai-agent/booking.ts); no tool creates an order or a payment link.
+// each request gets only its mode's tools (toolsForMode)
 
 // packages
 import { tool } from "ai";
@@ -20,7 +21,13 @@ import { getAgentActiveDiscounts, getAgentCoupons } from "@/data/ai-agent/offers
 // constants
 import { getAvailableServices } from "@/constants/ai-agent/services";
 import { safetyCard } from "@/constants/ai-agent/safety";
-import { PAYMENT_METHOD_LABELS, SUPPORT_LABEL, SUPPORT_WHATSAPP } from "@/constants/ai-agent/copy";
+import {
+  AGENT_LOGIN_URL,
+  AGENT_REGISTER_URL,
+  PAYMENT_METHOD_LABELS,
+  SUPPORT_LABEL,
+  SUPPORT_WHATSAPP,
+} from "@/constants/ai-agent/copy";
 import {
   BUDGET_PRICED_POOL,
   CANDIDATE_POOL,
@@ -53,6 +60,9 @@ import {
   type Slot,
 } from "@/lib/ai-agent/ranking";
 import {
+  AGENT_MODE_TOOLS,
+  type AgentMode,
+  type AgentToolName,
   getActiveOffersInput,
   getActiveOffersOutput,
   getAvailableTimesInput,
@@ -71,6 +81,8 @@ import {
   searchConsultantsOutput,
   showSafetyInput,
   showSafetyOutput,
+  showSignInInput,
+  showSignInOutput,
 } from "@/lib/ai-agent/schemas";
 
 // types
@@ -428,13 +440,20 @@ export function createAgentTools(client: AgentClient | null = null) {
           durations: output.durations,
           methods: output.methods.map((m) => ({ key: m, label: PAYMENT_METHOD_LABELS[m] })),
           ...(output.note === "outside_window" ? { bookableDays: bookingDays() } : {}),
+          // a guest books only after signing in: the reminder where the model decides
+          ...(client?.mode === "guest"
+            ? {
+                signIn:
+                  'The client is not signed in. If they asked to book or picked a time, call showSignIn with reason "booking" in this same reply, then one short line. Never ask whether they want the sign-in card.',
+              }
+            : {}),
         },
       }),
     }),
 
     prepareBooking: tool({
       description:
-        "Check the booking (consultant, day, time, length, payment method, optional coupon) against the database and show the booking summary card with the final price. The client confirms and pays from the card. Never ask for the name or phone: the card collects them. It never books or creates a payment link.",
+        "Check the booking (consultant, day, time, length, payment method, optional coupon) against the database and show the booking summary card with the final price. The client confirms and pays from the card. Never ask for the name or phone: the signed-in account gives them. It never books or creates a payment link.",
       inputSchema: prepareBookingInput,
       outputSchema: prepareBookingOutput,
       execute: async (input) => {
@@ -442,6 +461,8 @@ export function createAgentTools(client: AgentClient | null = null) {
         if (prepares > MAX_PREPARE_BOOKING_CALLS)
           return { draft: null, reason: "call_limit" as const, message: null, alternatives: [] };
         if (!client) return { draft: null, reason: "unavailable" as const, message: null, alternatives: [] };
+        // only a signed-in client books (the tool is the client mode's; this is the backstop)
+        if (client.mode !== "client") return { draft: null, reason: "sign_in" as const, message: null, alternatives: [] };
         return prepareAgentBooking(input, client);
       },
       toModelOutput: ({ output }) => ({
@@ -454,9 +475,9 @@ export function createAgentTools(client: AgentClient | null = null) {
               duration: output.draft.duration,
               method: PAYMENT_METHOD_LABELS[output.draft.method],
               coupon: output.draft.prices.couponPercent !== null,
-              cardAsksFor: output.draft.contact,
+              cardAsksForName: output.draft.contact === "name",
               instruction:
-                "The summary card is shown. In one short line, ask the client to check it, fill what it asks for, accept the terms and press تأكيد والدفع. The booking is confirmed only after payment.",
+                "The summary card is shown. In one short line, ask the client to check it, accept the terms and press تأكيد والدفع (and write their name in the card when cardAsksForName). The booking is confirmed only after payment.",
             }
           : {
               ready: false,
@@ -469,7 +490,29 @@ export function createAgentTools(client: AgentClient | null = null) {
               ...(output.reason === "limit"
                 ? { instruction: "Daily booking limit reached; the customer service card is shown. Say in one line that customer service will help them book. Don't call getSupport." }
                 : {}),
+              ...(output.reason === "phone"
+                ? { instruction: "The phone number on the client's account can't be used for a booking; the customer service card is shown. Say in one line that customer service will help them. Don't call getSupport." }
+                : {}),
             },
+      }),
+    }),
+
+    showSignIn: tool({
+      description:
+        "Show the sign-in card (login or a new account, then back to this chat). Use it when a client who isn't signed in wants to book, or asks about their orders, sessions or session links. Never for a reschedule, cancel, refund or complaint: those go to getSupport.",
+      inputSchema: showSignInInput,
+      outputSchema: showSignInOutput,
+      execute: async ({ reason }) => ({ reason, loginUrl: AGENT_LOGIN_URL, registerUrl: AGENT_REGISTER_URL }),
+      toModelOutput: ({ output }) => ({
+        type: "json",
+        value: {
+          shown: output.reason,
+          instruction: `The sign-in card is shown with its buttons. ${
+            output.reason === "booking"
+              ? "Write one short line: after signing in they come back to this chat and continue the booking."
+              : "Write one short line: their sessions and links are in their account after signing in. Say nothing about any order and never repeat an order number."
+          } Ask no question and never offer a link. Never ask for their name, phone or order number.`,
+        },
       }),
     }),
 
@@ -494,3 +537,17 @@ export function createAgentTools(client: AgentClient | null = null) {
 }
 
 export type AgentTools = ReturnType<typeof createAgentTools>;
+
+/**
+ * the tools of one mode (AGENT_MODE_TOOLS): the object holds only those, so the model can't call
+ * another mode's tool even by naming it, and the history keeps only their parts (messages.ts).
+ * typed as the full set so the stream and the message types stay one type
+ * @param tools every tool of the request (createAgentTools)
+ * @param mode the request's mode, from the session (lib/ai-agent/client.ts)
+ */
+export function toolsForMode(tools: AgentTools, mode: AgentMode): AgentTools {
+  const allowed: readonly AgentToolName[] = AGENT_MODE_TOOLS[mode];
+  return Object.fromEntries(
+    Object.entries(tools).filter(([name]) => allowed.includes(name as AgentToolName)),
+  ) as AgentTools;
+}

@@ -14,6 +14,7 @@ import { ConsultantCardsSkeleton } from "@/components/clients/ai-agent/cards-ske
 import { TimeSlots } from "@/components/clients/ai-agent/time-slots";
 import { SlotChips } from "@/components/clients/ai-agent/slot-chips";
 import { BookingSummary } from "@/components/clients/ai-agent/booking-summary";
+import { SignInCard } from "@/components/clients/ai-agent/sign-in-card";
 
 // constants
 import { SUPPORT_LABEL, SUPPORT_WHATSAPP } from "@/constants/ai-agent/copy";
@@ -77,9 +78,11 @@ function Part({ part, running, onSend, disabled }: Omit<Props, "message"> & { pa
       return <TimeSlots times={part.output} onSend={onSend} disabled={disabled} />;
     case "tool-prepareBooking":
       if (part.output.draft) return <BookingSummary draft={part.output.draft} onSend={onSend} disabled={disabled} />;
-      if (part.output.reason === "limit")
+      if (part.output.reason === "limit" || part.output.reason === "phone")
         return <SupportCard support={{ url: SUPPORT_WHATSAPP, label: SUPPORT_LABEL, reason: "other" }} />;
       return <SlotChips slots={part.output.alternatives} onSend={onSend} disabled={disabled} />;
+    case "tool-showSignIn":
+      return <SignInCard signIn={part.output} />;
     default:
       return null;
   }

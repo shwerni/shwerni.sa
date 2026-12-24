@@ -26,9 +26,10 @@ const answer = (result: ConfirmBookingResult | { error: "not_found" }, status = 
 const refuse = (reason: "invalid_input" | "rate_limited" | "server_error", status: number) =>
   answer({ ok: false, reason, message: CONFIRM_ERRORS[reason], alternatives: [] }, status);
 
-// POST /shwerni-ai-agent/confirm: the booking summary card's confirm, { draftId, name?, phone?,
-// acceptTerms }. the preview cookie is the access check (404 without it, like the page); the
-// draft carries the slot and the price, the session or the guest cookie its owner
+// POST /shwerni-ai-agent/confirm: the booking summary card's confirm, { draftId, name?,
+// acceptTerms }. the preview cookie is the access check (404 without it, like the page); only a
+// signed-in client confirms (confirmAgentBooking: sign_in otherwise). the draft carries the slot
+// and the price, the session its owner and the phone
 export async function POST(request: NextRequest) {
   if (!hasPreviewAccess(request.cookies.get(PREVIEW_COOKIE)?.value)) return answer({ error: "not_found" }, 404);
 

@@ -6,9 +6,9 @@ import { useState } from "react";
 // components
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
-import PhoneInput from "@/components/shared/phone-input";
 import CurrencyLabel from "@/components/clients/shared/currency-label";
 import { SlotChips } from "@/components/clients/ai-agent/slot-chips";
+import { SignInCard } from "@/components/clients/ai-agent/sign-in-card";
 import { SupportCard } from "@/components/clients/ai-agent/support-card";
 import { PaymentLink } from "@/components/clients/ai-agent/payment-link";
 
@@ -17,6 +17,8 @@ import { schemas } from "@/schemas/schemas";
 
 // constants
 import {
+  AGENT_LOGIN_URL,
+  AGENT_REGISTER_URL,
   BOOKING_SUMMARY,
   CONFIRM_ERRORS,
   PAYMENT_METHOD_LABELS,
@@ -38,11 +40,11 @@ interface Props {
   disabled?: boolean;
 }
 
-// the confirm endpoint: the draft id, a guest's name and phone, the terms. never a price
+// the confirm endpoint: the draft id, the name when the card asks for it, the terms. never a
+// price or a phone (the account's)
 async function confirmDraft(body: {
   draftId: string;
   name?: string;
-  phone?: string;
   acceptTerms: boolean;
 }): Promise<ConfirmBookingResult> {
   try {
@@ -69,27 +71,23 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
   );
 }
 
-// the booking summary from prepareBooking: the server's details and price, the name and phone
-// for a guest, the terms, and "تأكيد والدفع". the confirm goes to the endpoint, never through the
-// model; its payment link (or why it failed) shows here
+// the booking summary from prepareBooking: the server's details and price, the name only when
+// the account's doesn't fit the booking, the terms, and "تأكيد والدفع". the confirm goes to the
+// endpoint, never through the model; its payment link (or why it failed) shows here
 export function BookingSummary({ draft, onSend, disabled }: Props) {
   const [name, setName] = useState("");
-  const [phone, setPhone] = useState("");
   const [terms, setTerms] = useState(false);
   const [sending, setSending] = useState(false);
   const [fieldError, setFieldError] = useState<string | null>(null);
   const [result, setResult] = useState<ConfirmBookingResult | null>(null);
 
-  const askName = draft.contact !== "none";
-  const askPhone = draft.contact === "both";
+  const askName = draft.contact === "name";
   const done = result?.ok === true;
-  const ended = result !== null && !result.ok && !["invalid_input", "name", "phone", "terms", "rate_limited"].includes(result.reason);
+  const ended = result !== null && !result.ok && !["invalid_input", "name", "terms", "rate_limited"].includes(result.reason);
 
   const confirm = async () => {
     // the website's own field rules first (the endpoint checks them again)
     if (askName && !schemas.name.safeParse(name).success) return setFieldError(CONFIRM_ERRORS.name);
-    if (askPhone && !schemas.phone.safeParse(phone.replace(/\D/g, "")).success)
-      return setFieldError(CONFIRM_ERRORS.phone);
     if (!terms) return setFieldError(CONFIRM_ERRORS.terms);
 
     setFieldError(null);
@@ -97,7 +95,6 @@ export function BookingSummary({ draft, onSend, disabled }: Props) {
     const answer = await confirmDraft({
       draftId: draft.draftId,
       ...(askName ? { name: name.trim() } : {}),
-      ...(askPhone ? { phone } : {}),
       acceptTerms: terms,
     });
     setSending(false);
@@ -143,7 +140,7 @@ export function BookingSummary({ draft, onSend, disabled }: Props) {
         ) : (
           !ended && (
             <div className="space-y-3 border-t border-slate-100 pt-3">
-              {/* contact: a guest's name and phone, or the name when the account's doesn't fit */}
+              {/* the name, only when the account's doesn't fit the booking */}
               {askName && (
                 <div className="space-y-1.5">
                   <label htmlFor={`name-${draft.draftId}`} className="text-xs text-slate-600">
@@ -156,22 +153,6 @@ export function BookingSummary({ draft, onSend, disabled }: Props) {
                     autoComplete="name"
                     onChange={(e) => setName(e.target.value)}
                   />
-                </div>
-              )}
-              {askPhone && (
-                <div className="space-y-1.5">
-                  <label htmlFor={`phone-${draft.draftId}`} className="text-xs text-slate-600">
-                    {BOOKING_SUMMARY.phone}
-                  </label>
-                  <div dir="ltr">
-                    <PhoneInput
-                      id={`phone-${draft.draftId}`}
-                      value={phone}
-                      onChange={(value) => setPhone(value)}
-                      placeholder="50000000"
-                    />
-                  </div>
-                  <p className="text-[11px] text-slate-500">{BOOKING_SUMMARY.phoneHint}</p>
                 </div>
               )}
 
@@ -214,7 +195,7 @@ export function BookingSummary({ draft, onSend, disabled }: Props) {
         {ended && failure && (
           <div className="space-y-2 border-t border-slate-100 pt-3">
             <p className="text-xs text-red-600">{failure.message}</p>
-            {failure.reason !== "limit" && failure.alternatives.length === 0 && (
+            {!["limit", "phone", "sign_in"].includes(failure.reason) && failure.alternatives.length === 0 && (
               <button
                 type="button"
                 disabled={disabled}
@@ -231,8 +212,12 @@ export function BookingSummary({ draft, onSend, disabled }: Props) {
       {ended && failure && failure.alternatives.length > 0 && (
         <SlotChips slots={failure.alternatives} onSend={onSend} disabled={disabled} />
       )}
-      {ended && failure?.reason === "limit" && (
+      {ended && (failure?.reason === "limit" || failure?.reason === "phone") && (
         <SupportCard support={{ url: SUPPORT_WHATSAPP, label: SUPPORT_LABEL, reason: "other" }} />
+      )}
+      {/* the session ended between the summary and the confirm */}
+      {ended && failure?.reason === "sign_in" && (
+        <SignInCard signIn={{ reason: "booking", loginUrl: AGENT_LOGIN_URL, registerUrl: AGENT_REGISTER_URL }} />
       )}
     </div>
   );

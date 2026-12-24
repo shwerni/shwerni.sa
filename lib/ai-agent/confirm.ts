@@ -1,8 +1,9 @@
 import "server-only";
 
-// shwerni ai agent: the summary card's "تأكيد والدفع". the card sends the draft id (and a guest's
-// name and phone); everything else comes from the draft and the database. the draft must be this
-// client's, open and unexpired, and is claimed once; the slot and the price are checked again;
+// shwerni ai agent: the summary card's "تأكيد والدفع". only a signed-in client confirms: the card
+// sends the draft id (and the name, only when the account's doesn't fit the booking); the phone is
+// the account's, everything else comes from the draft and the database. the draft must be this
+// account's, open and unexpired, and is claimed once; the slot and the price are checked again;
 // then the website's Pay handler runs unchanged with the booking built here, and its redirect to
 // the gateway becomes the payment link card. the model is never part of this
 
@@ -39,7 +40,6 @@ import { CONFIRM_ERRORS } from "@/constants/ai-agent/copy";
 import { AI_AGENT_LINKS_PER_PHONE_DAY } from "@/constants/ai-agent/limits";
 
 // utils
-import { phoneNumber } from "@/utils";
 import { TAX_PERCENT } from "@/utils/tax";
 
 // lib
@@ -123,24 +123,24 @@ function payReason(step: string | undefined): ConfirmReason {
 // a message of Pay's that the client may read (the gateway's and the coupon's own wording)
 const PAY_MESSAGE_REASONS: ConfirmReason[] = ["gateway", "coupon", "blocked"];
 
-// is this the draft's owner: the account it was made for, or the guest cookie it was made with
-const ownsDraft = (draft: AgentDraft, client: AgentClient) =>
-  draft.userId ? draft.userId === client.userId : !!client.guestKey && draft.guestKey === client.guestKey;
+// is this the draft's owner: the account it was made for (an old guest draft has none: refused)
+const ownsDraft = (draft: AgentDraft, client: AgentClient) => !!draft.userId && draft.userId === client.userId;
 
 /**
- * the contact for the booking: a signed-in client's session values (the card's name only when the
- * account's name doesn't fit the booking), a guest's card fields, checked with the website's schemas
+ * the contact for the booking: the session's values (the card's name only when the account's name
+ * doesn't fit the booking), checked with the website's schemas. the phone is always the account's
  */
 function bookingContact(
-  input: { name?: string; phone?: string },
+  input: { name?: string },
   client: AgentClient,
 ): { name: string; phone: string } | { error: ConfirmReason } {
-  const nameField = client.userId && client.name ? client.name : input.name;
-  const name = schemas.name.safeParse(nameField ?? "");
+  // the session's name when it passes the schema, otherwise the card's (checked here, not only in
+  // getAgentClient, so a session name that fails can never block the card's field)
+  const own = client.name ? schemas.name.safeParse(client.name) : null;
+  const name = own?.success ? own : schemas.name.safeParse(input.name ?? "");
   if (!name.success) return { error: "name" };
 
-  const rawPhone = client.userId ? client.phone : input.phone ? phoneNumber(input.phone) : null;
-  const phone = schemas.phone.safeParse(rawPhone ?? "");
+  const phone = schemas.phone.safeParse(client.phone ?? "");
   if (!phone.success || !/^\d+$/.test(phone.data)) return { error: "phone" };
 
   return { name: name.data, phone: phone.data };
@@ -152,6 +152,10 @@ function bookingContact(
  * @param client the request's client (lib/ai-agent/client.ts)
  */
 export async function confirmAgentBooking(body: unknown, client: AgentClient): Promise<ConfirmBookingResult> {
+  // a signed-in client only (the session, never the body)
+  const userId = client.mode === "client" ? client.userId : null;
+  if (!userId) return refuse("sign_in");
+
   const parsed = confirmBookingInput.safeParse(body);
   if (!parsed.success) return refuse("invalid_input");
   const input = parsed.data;
@@ -195,7 +199,7 @@ export async function confirmAgentBooking(body: unknown, client: AgentClient): P
     // 4. the consultant and the slot, again (the client's own unpaid orders don't hold it)
     const consultant = await getAgentBookableConsultant(draft.cid);
     if (!consultant) return fail("unavailable");
-    const own = await ownUnpaidOrders(draft.cid, client.userId, contact.phone);
+    const own = await ownUnpaidOrders(draft.cid, userId, contact.phone);
     if (!(await isBookableSlot(draft.cid, draft.date, draft.time, own))) {
       return fail("slot_taken", undefined, await nearestSlots(draft.cid, draft));
     }
@@ -205,7 +209,7 @@ export async function confirmAgentBooking(body: unknown, client: AgentClient): P
       {
         order: "consultant",
         phone: contact.phone,
-        user: client.userId ?? "temp",
+        user: userId,
         cid: draft.cid,
         duration: draft.duration,
         couponCode: draft.couponCode,
@@ -220,10 +224,10 @@ export async function confirmAgentBooking(body: unknown, client: AgentClient): P
     if (!quote.finance.payments.includes(method)) return fail("method");
 
     // 6. the booking, built on the server, then the website's Pay handler unchanged. the action's
-    //    own first steps ran in the endpoint: the bot check, and the session (client.userId)
+    //    own first steps ran in the endpoint: the bot check, and the session (userId)
     const form: ReservationFormType = {
       order: "consultant",
-      user: client.userId ?? "temp",
+      user: userId,
       cid: draft.cid,
       consultant: consultant.name,
       collaboration: null,

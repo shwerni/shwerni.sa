@@ -4,8 +4,9 @@ import "server-only";
 // the history lives in the browser, so nothing in it is trusted:
 // - the last MAX_HISTORY_MESSAGES only, starting at a client message
 // - client messages keep their text only; the new one must be text within MAX_MESSAGE_CHARS
-// - assistant messages keep text, step boundaries and completed parts of our own tools whose input
-//   and output pass the tool's schemas (unknown keys dropped); any other tool part is dropped
+// - assistant messages keep text, step boundaries and completed parts of this request's tools (its
+//   mode's, toolsForMode) whose input and output pass the tool's schemas (unknown keys dropped);
+//   any other tool part is dropped (another mode's too: a guest's sign-in card after signing in)
 // - every other part (files, reasoning, data, sources, dynamic tools) is dropped
 // saving conversations on the server is its own later step (docs/progress.md). until then a forged
 // booking part can only mislead the model's text: the confirm trusts the server's draft only
@@ -55,7 +56,11 @@ const isAgentTool = (name: string): name is AgentToolName =>
   (AGENT_TOOL_NAMES as readonly string[]).includes(name);
 
 // one part of a message, rebuilt from known fields only; null drops it
-function cleanPart(raw: unknown, role: "user" | "assistant"): AgentUIMessage["parts"][number] | null {
+function cleanPart(
+  raw: unknown,
+  role: "user" | "assistant",
+  allowed: ReadonlySet<string>,
+): AgentUIMessage["parts"][number] | null {
   const text = textPart.safeParse(raw);
   if (text.success) {
     const value = text.data.text.slice(0, MAX_MESSAGE_CHARS);
@@ -69,7 +74,8 @@ function cleanPart(raw: unknown, role: "user" | "assistant"): AgentUIMessage["pa
   const tool = toolPart.safeParse(raw);
   if (!tool.success) return null;
   const name = tool.data.type.slice("tool-".length);
-  if (!isAgentTool(name)) return null;
+  // our tool, and one of this request's (its mode's): another mode's parts never reach the model
+  if (!isAgentTool(name) || !allowed.has(name)) return null;
 
   const schemas = AGENT_TOOL_SCHEMAS[name];
   const input = schemas.input.safeParse(tool.data.input);
@@ -98,7 +104,8 @@ function rawText(parts: unknown[]): string {
 /**
  * the request body to the messages the model reads, or invalid_input
  * @param body the parsed json body
- * @param tools the request's tools (their schemas validate the kept tool parts again)
+ * @param tools the request's tools, its mode's only (toolsForMode): only their parts are kept, and
+ * their schemas validate them again
  */
 export async function sanitizeAgentMessages(body: unknown, tools: AgentTools): Promise<SanitizeResult> {
   const parsed = bodySchema.safeParse(body);
@@ -110,12 +117,13 @@ export async function sanitizeAgentMessages(body: unknown, tools: AgentTools): P
   const newText = rawText(lastRaw.data.parts);
   if (!newText.trim() || newText.length > MAX_MESSAGE_CHARS) return INVALID;
 
+  const allowed = new Set(Object.keys(tools));
   const kept: AgentUIMessage[] = [];
   for (const raw of parsed.data.messages.slice(-MAX_HISTORY_MESSAGES)) {
     const message = messageSchema.safeParse(raw);
     if (!message.success) continue;
     const parts = message.data.parts
-      .map((p) => cleanPart(p, message.data.role))
+      .map((p) => cleanPart(p, message.data.role, allowed))
       .filter((p): p is AgentUIMessage["parts"][number] => p !== null);
     // a message left with step boundaries only carries nothing
     if (!parts.some((p) => p.type !== "step-start")) continue;

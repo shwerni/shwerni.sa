@@ -6,7 +6,11 @@ import Image from "next/image";
 import Logo from "@/components/shared/logo";
 import RegisterForm from "@/components/auth/resgister-form";
 
-const Register = () => {
+// utils
+import { withCallbackUrl } from "@/utils/callback-url";
+
+// callbackUrl: where the sign-up goes back to after the otp and the login (the page checked it)
+const Register = ({ callbackUrl }: { callbackUrl?: string }) => {
   return (
     <div className="grid grid-cols-1 md:grid-cols-2">
       {/* right side */}
@@ -18,12 +22,12 @@ const Register = () => {
         </h2>
         {/* logIn form */}
         <div className="space-y-3">
-          <RegisterForm />
+          <RegisterForm callbackUrl={callbackUrl} />
           <div className="flex items-center justify-center gap-2">
             <h5 className="text-sm text-gray-500">لديك حساب ؟</h5>
             <Link
               className="text-sm text-theme font-medium underline"
-              href="/login"
+              href={withCallbackUrl("/login", callbackUrl)}
             >
               تسجل الدخول
             </Link>

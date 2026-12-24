@@ -1,7 +1,7 @@
 "use client";
 // React & Next
 import Image from "next/image";
-import { useCallback } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 
 // packages
 import { useChat } from "@ai-sdk/react";
@@ -11,6 +11,11 @@ import { DefaultChatTransport } from "ai";
 import { Composer } from "@/components/clients/ai-agent/composer";
 import { EmptyState } from "@/components/clients/ai-agent/empty-state";
 import { MessageList } from "@/components/clients/ai-agent/message-list";
+import {
+  AgentSessionContext,
+  saveConversation,
+  takeSavedConversation,
+} from "@/components/clients/ai-agent/agent-session";
 
 // hooks
 import { useAutoScroll } from "@/hooks/use-auto-scroll";
@@ -36,13 +41,32 @@ const transport = new DefaultChatTransport<AgentUIMessage>({
   }),
 });
 
+// props
+interface Props {
+  // the page's session (the sign-in card hides once signed in); the endpoint decides the mode
+  signedIn: boolean;
+}
+
 // the shwerni ai agent page: empty state, the conversation, the sticky composer
-export function AgentChat() {
+export function AgentChat({ signedIn }: Props) {
   const { messages, sendMessage, status, stop, regenerate, error, clearError, setMessages } =
     useChat<AgentUIMessage>({ transport });
   const { ref, toBottom } = useAutoScroll<HTMLDivElement>();
 
   const busy = status === "submitted" || status === "streaming";
+
+  // back from signing in: the conversation kept before the sign-in pages, once (it's cleared as
+  // it's read)
+  useEffect(() => {
+    const saved = takeSavedConversation();
+    if (saved) setMessages(saved);
+  }, [setMessages]);
+
+  // the sign-in card's links keep the conversation first
+  const session = useMemo(
+    () => ({ signedIn, saveForSignIn: () => saveConversation(messages) }),
+    [signedIn, messages],
+  );
 
   // every chip and card button goes through here: a normal client message
   const send = useCallback(
@@ -98,7 +122,9 @@ export function AgentChat() {
           {messages.length === 0 ? (
             <EmptyState onPick={send} />
           ) : (
-            <MessageList messages={messages} status={status} error={error} onSend={send} onRetry={retry} />
+            <AgentSessionContext.Provider value={session}>
+              <MessageList messages={messages} status={status} error={error} onSend={send} onRetry={retry} />
+            </AgentSessionContext.Provider>
           )}
         </div>
       </div>

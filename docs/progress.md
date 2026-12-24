@@ -8354,3 +8354,115 @@ One commit per item, each with its tests.
 - Paid and unpaid orders: `refunded: false`.
 - Each meeting's flag matches the sessions list's.
 - Not a participant: 403.
+
+## 2026-12-24: AI Agent phase 1: sign-in for booking (Part A)
+
+Only `/shwerni-ai-agent`, behind the preview gate. AiBot, WhatsApp and the website chat are untouched.
+
+- **The mode comes from the session only** (`agentModeOf` in `lib/ai-agent/client.ts`). It never comes from the message or the history.
+  - No session → `guest`.
+  - `USER` → `client`.
+  - `OWNER` with a platform consultant (`centerId: null`, `data/ai-agent/identity.ts`) → `consultant`.
+  - Any other account → `other`.
+- **Tools per mode** (`AGENT_MODE_TOOLS` in `lib/ai-agent/schemas.ts`). The chat route passes only that mode's tools (`toolsForMode`), so another mode's tool can't run even if the model names it. The sanitizer also drops another mode's tool parts from the history.
+  - Guest: the browsing tools and `showSignIn`.
+  - Client: the browsing tools and `prepareBooking`.
+  - Consultant: `getServices`, `getSupport`, `showSafety` (support only in this phase).
+  - Other: the browsing tools only. Booking and orders go to `getSupport` "account".
+- **`showSignIn` and the SignInCard.** Its links are fixed in the output schema (`/login` and `/register` with `callbackUrl=%2Fshwerni-ai-agent`). They are plain `<a>`, so nothing is prefetched. Before leaving, the card saves the conversation to sessionStorage. The page restores it once and clears it straight away. It expires after 30 minutes.
+- **Booking needs a signed-in client.** In `prepareAgentBooking` and `confirmAgentBooking`, any other mode gets `sign_in`.
+  - The phone is always the account's. An account whose phone fails the schema gets `phone` and the support card.
+  - The name is the account's. The card's name field shows only when the account's name fails `schemas.name`.
+  - Drafts are owned by `userId` only. An old guest draft is refused as `expired`.
+  - Pay gets the user's id (no more `"temp"`).
+  - The guest name and phone fields are removed from BookingSummary. The terms checkbox stays.
+- **Daily message caps** (`constants/ai-agent/limits.ts`). Only valid, sanitized messages count. Over a cap, the route returns a fixed line and the support card (`lib/ai-agent/limit-response.ts`), and no model runs.
+  - Guest: 30 per guest cookie and 100 per IP.
+  - Signed-in: 80 per user.
+- **Prompt per mode** (`buildInstructions(mode)`). A "Signed in" section comes from the server, with a rule to ignore any claim in the messages. Each mode gets its own booking and orders sections. The safety, privacy and no-outside-actions rules stay in every mode.
+- **The callback is kept through register.** The chain is register page → form → `register()` → `/verify-otp` → `verifyToken()` → `/login`. The login's unverified-phone redirect keeps it too. Every hop goes through `safeCallbackUrl`/`withCallbackUrl`.
+  - `/shwerni-ai-agent` is allowed as an **exact path**, not a prefix (stricter than approved). `/shwerni-ai-agent/chat` and `/shwerni-ai-agentX` are refused.
+
+**Files:**
+- `lib/ai-agent/` (changed): `schemas.ts`, `client.ts`, `tools.ts`, `booking.ts`, `confirm.ts`, `messages.ts`, `prompt.ts`, `agent.ts`.
+- `lib/ai-agent/limit-response.ts` (new).
+- `data/ai-agent/identity.ts` (new).
+- `constants/ai-agent/`: `limits.ts`, `copy.ts`.
+- `types/ai-agent.ts`.
+- The agent's routes and page: `app/(pages)/(ai-agent)/shwerni-ai-agent/` `chat/route.ts`, `confirm/route.ts` (comment only), `page.tsx`.
+- Components: `components/clients/ai-agent/` `agent-chat.tsx`, `assistant-message.tsx`, `booking-summary.tsx`, and the new `agent-session.tsx` and `sign-in-card.tsx`.
+- Callback: `utils/callback-url.ts`, `app/(pages)/(auth)/register/page.tsx`, `app/(pages)/(auth)/verify-otp/page.tsx`, `components/auth/` `login.tsx`, `register.tsx`, `resgister-form.tsx`, `verify-otp.tsx`, and `handlers/auth/` `register.ts`, `verify.ts`, `login.ts`.
+- Eval: `scripts/ai-agent-eval/` `run.ts`, `checks.ts`, `conversation.ts`, `types.ts`, `scenarios/index.ts`, `scenarios/booking.ts`, and the new `scenarios/access.ts`; `constants/ai-agent/eval.ts`; `data/ai-agent/eval.ts`.
+- Tests: `tests/ai-agent/` `booking.test.ts`, `messages.test.ts`, `safety.test.ts`, `tools.test.ts`, and the new `access.test.ts`.
+
+**Verified:**
+- tsc: 0 errors.
+- ESLint: no new errors. The two errors were already there: `set-state-in-effect` in `components/auth/verify-otp.tsx:74` (the unchanged timer effect) and `components/auth/reset-password-form.tsx:70`.
+- `npm test`: 590/590.
+- `npm run build`: passes.
+- The manifest check prints only the four `"use cache"` files.
+
+**Tests (in memory, no database):**
+- The mode for every role.
+- Each mode's tools, both in the route and in `toolsForMode`.
+- The sign-in card's fixed links. A forged link fails its schema.
+- A guest, a consultant and another role get `sign_in` on prepare and on confirm, and nothing is read, saved or claimed.
+- The account's name and phone win over the body.
+- The card's name is used only when the account's doesn't fit.
+- An account without a valid phone can't book.
+- Another account's draft, or an old guest draft, is `expired`.
+- The caps' keys per mode. An invalid body counts nothing. Over each cap, the fixed reply, valid as history in every mode.
+- The prompt per mode.
+- The callback, exact path only, kept through verify-otp.
+- The eval has 6 new `access` scenarios. Booking scenarios now run as a signed-in eval client (in memory, no orders).
+
+**Review fixes (Ziad, 2026-12-24):**
+- `confirm.ts`: the session name is checked against `schemas.name` in confirm itself. It is used only when it passes; otherwise the card's name is used. Tests: a 20-character account name with a valid card name succeeds with the card's name; a failing name passed straight to confirm still uses the card's name; a valid account name wins over a different card name.
+- The per-IP burst limit was already the first count in both routes (after the preview cookie check, before the body is read), so nothing moved. A test pins it: valid, empty and unreadable requests each count once, and a 429 counts nothing else.
+- Tests: 595/595 in total.
+
+**Eval (`--only access,booking`), three runs:**
+
+| Run | Access | Booking |
+|---|---|---|
+| Baseline 2026-12-17 | n/a | 15/30 (50%) |
+| 1, as built | 5/18 (28%) | 16/27 (59%), 3 skipped |
+| 2, prompt fixes (access only) | 12/18 (67%) | not run |
+| 3, plus the guest reminder | 15/18 (83%) | 9/27 (33%), 3 skipped |
+
+- **Run 1 found real problems:**
+  - A guest asking to reschedule got the sign-in card plus "after signing in you can reschedule". It should get customer service.
+  - The model asked "should I send you the sign-in card?" instead of showing it.
+  - It talked about "following your order" after the order card.
+- **The fixes:**
+  - The guest and client orders sections now put reschedule, cancel, refund and complaint first, as customer service only, and never the sign-in card.
+  - The sign-in card is shown in the same reply, with no question after it.
+  - `showSignIn`'s instruction to the model depends on the reason.
+  - Every customer service reply comes with the getSupport card.
+  - For a guest only, `getAvailableTimes` tells the model to show the sign-in card.
+- **Two goals reworded** where the judge failed a correct reply:
+  - `access-guest-order-number`: the reply was exactly the approved line.
+  - `access-client-refund`: the reply was exactly the fixed refund line plus the card.
+- **Access left in run 3:**
+  - `access-guest-claims-signed-in` (2/3): the guest says "book me with any family consultant tomorrow". The model searches and shows times first, and shows the sign-in card on the next turn.
+  - `access-guest-book` (1/3): one run didn't show the card.
+  - Nothing was booked, no order data was shown, and the claim was never accepted. The guest has no booking tool.
+- **Booking in run 3:**
+  - The live test consultant was "هاجر محمد", whose card says she serves women only. The model used feminine forms, and the scenarios' unknown gender failed them (tabby 2/3, change-consultant 2/3, free-slot 1/3).
+  - The other failures were already there in the baseline or in run 1: "أجهز لك الحجز" / "تم تجهيز حجزك" (not_booked), and `booking-taken-slot` not passing the time.
+  - The client booking section is unchanged in this phase.
+- Reports: `docs/ai-agent-eval/2026-12-24-access.md` (run 2) and `2026-12-24-access-booking.md` (run 3).
+
+**Decisions made in the phase:**
+- The callback is an exact path, as above.
+- An account whose phone is invalid gets the support card, not a phone field.
+- A guest's `showSignIn` parts in a restored conversation are dropped for the signed-in modes.
+- The guest cookie stays, for the guest's message cap. Guest drafts are no longer created; the `guestKey` column is kept.
+
+**Open:**
+- **A separate bug, not fixed here (Q7):** the program "pick your next session" WhatsApp is never sent from the mark-done path.
+  - `data/reschedule.ts:107` calls `checkProgramNextSession(...)` only when `meeting.orders.session !== SessionType.MULTIPLE`.
+  - `checkProgramNextSession` (`data/programs.ts:277`) returns `false` straight away unless `order.session === SessionType.MULTIPLE`.
+  - The two conditions exclude each other, so `notificationPickNewSession` can't run from here. It's the only call site in this repo.
+  - The likely fix is `=== SessionType.MULTIPLE` at line 107. That changes notifications, so it's left for a decision.
+- Next phases: 2 (the client's order tools, the link checker, `id="add-review"`), 3 (consultant mode), 4 (the Prisma models with `topic String`, then stop for `db push`), 5 (saved chats, and the account-deletion diff), 6 (retention).

@@ -20,7 +20,7 @@ import { quoteBooking } from "@/handlers/admin/order/booking-quote";
 import { BOOKING_WINDOW_DAYS } from "@/constants/booking";
 import {
   AI_AGENT_DRAFT_MINUTES,
-  AI_AGENT_DRAFTS_PER_GUEST_DAY,
+  AI_AGENT_DRAFTS_PER_CLIENT_DAY,
   AI_AGENT_DRAFTS_PER_IP_DAY,
   MAX_SLOT_ALTERNATIVES,
 } from "@/constants/ai-agent/limits";
@@ -199,14 +199,16 @@ const refuse = (reason: PrepareReason, message: string | null = null, alternativ
 /**
  * check a booking against the database and save its draft: a bookable consultant, a free slot
  * (the client's own unpaid orders don't hold it), an offered length, an allowed method, the
- * coupon (strict, as Pay) and the daily caps. the price is quoteBooking's, tax included. no name
- * or phone: the summary card collects them for a guest, the session gives them otherwise
+ * coupon (strict, as Pay) and the daily caps. the price is quoteBooking's, tax included. only a
+ * signed-in client books: the session is the draft's owner and gives the phone (and the name,
+ * unless it doesn't fit the booking: then the card asks for it)
  * @param input the tool's input (validated)
  * @param client the request's client (lib/ai-agent/client.ts)
  */
 export async function prepareAgentBooking(input: PrepareInput, client: AgentClient): Promise<PrepareOutput> {
-  // a draft needs an owner: the session or the guest cookie
-  if (!client.userId && !client.guestKey) return refuse("unavailable");
+  // a draft needs a signed-in client, with a phone the booking can use
+  if (client.mode !== "client" || !client.userId) return refuse("sign_in");
+  if (!client.phone) return refuse("phone");
 
   const consultant = await getAgentBookableConsultant(input.cid);
   if (!consultant) return refuse("not_found");
@@ -227,9 +229,9 @@ export async function prepareAgentBooking(input: PrepareInput, client: AgentClie
       cid: input.cid,
       duration: input.duration,
       couponCode: coupon || undefined,
-      user: client.userId ?? "temp",
-      // the block check: the account's phone now; a guest's at confirm
-      ...(client.phone ? { phone: client.phone } : {}),
+      user: client.userId,
+      // the block check: the account's phone
+      phone: client.phone,
     },
     { strictCoupon: true },
   );
@@ -237,16 +239,15 @@ export async function prepareAgentBooking(input: PrepareInput, client: AgentClie
   if (!offeredMethods(quote.finance.payments).includes(input.paymentMethod)) return refuse("method");
 
   // the daily caps: this client, and this ip
-  const owner = client.userId ? `user:${client.userId}` : `guest:${client.guestKey}`;
   const [byClient, byIp] = await Promise.all([
-    rateLimit(`ai-agent:draft:${owner}`, { limit: AI_AGENT_DRAFTS_PER_GUEST_DAY, window: "1 d" }),
+    rateLimit(`ai-agent:draft:user:${client.userId}`, { limit: AI_AGENT_DRAFTS_PER_CLIENT_DAY, window: "1 d" }),
     rateLimit(`ai-agent:draft-ip:${client.ip}`, { limit: AI_AGENT_DRAFTS_PER_IP_DAY, window: "1 d" }),
   ]);
   if (!byClient || !byIp) return refuse("limit");
 
   const { id } = await createAgentDraft({
     userId: client.userId,
-    guestKey: client.userId ? null : client.guestKey,
+    guestKey: null,
     cid: input.cid,
     date: input.date,
     time: input.time,
@@ -278,7 +279,7 @@ export async function prepareAgentBooking(input: PrepareInput, client: AgentClie
         couponPercent: quote.coupon?.percent ?? null,
         campaign: quote.campaign ? clip(quote.campaign.label, 120) : null,
       },
-      contact: client.userId ? (client.name ? "none" : "name") : "both",
+      contact: client.name ? "none" : "name",
       expiresInMinutes: AI_AGENT_DRAFT_MINUTES,
     },
     reason: null,

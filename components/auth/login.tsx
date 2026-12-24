@@ -6,6 +6,9 @@ import Image from "next/image";
 import Logo from "@/components/shared/logo";
 import LogInForm from "@/components/auth/login-form";
 
+// utils
+import { withCallbackUrl } from "@/utils/callback-url";
+
 // callbackUrl: where the login goes back to (the page checked it)
 const Login = ({ callbackUrl }: { callbackUrl?: string }) => {
   return (
@@ -22,7 +25,7 @@ const Login = ({ callbackUrl }: { callbackUrl?: string }) => {
           <LogInForm callbackUrl={callbackUrl} />
           <div className="flex items-center justify-center gap-2">
             <h5 className="text-sm text-gray-500">ليس لديك حساب؟</h5>
-            <Link className="text-sm text-theme underline" href="/register">
+            <Link className="text-sm text-theme underline" href={withCallbackUrl("/register", callbackUrl)}>
               إنشاء حساب
             </Link>
           </div>

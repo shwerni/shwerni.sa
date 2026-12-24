@@ -35,6 +35,19 @@ export const MAX_HISTORY_MESSAGES = 12;
 // requests per ip (the chat endpoint's burst limit, lib/rate-limit.ts)
 export const AI_AGENT_BURST: RateLimitConfig = { limit: 20, window: "1 m" };
 
+// client messages per day: a guest per guest cookie, and per ip (a cleared cookie doesn't reset
+// it; higher, since many phones share a carrier's ip); a signed-in account per user. over a cap
+// the reply is the customer service card and the model doesn't run
+export const AI_AGENT_GUEST_MESSAGES_DAY: RateLimitConfig = { limit: 30, window: "1 d" };
+export const AI_AGENT_GUEST_IP_MESSAGES_DAY: RateLimitConfig = { limit: 100, window: "1 d" };
+export const AI_AGENT_USER_MESSAGES_DAY: RateLimitConfig = { limit: 80, window: "1 d" };
+
+// the conversation kept in the tab's sessionStorage while a guest signs in (the sign-in card), so
+// the agent comes back where it was. read once and cleared on the page's next load; an older one
+// is ignored
+export const AI_AGENT_RESTORE_KEY = "shwerni-ai-agent:restore";
+export const AI_AGENT_RESTORE_MINUTES = 30;
+
 // the preview gate: the cookie set by /shwerni-ai-agent/unlock and its lifetime
 export const PREVIEW_COOKIE = "shwerni_ai_agent_preview";
 export const PREVIEW_COOKIE_DAYS = 30;
@@ -77,9 +90,9 @@ export const MAX_PREPARE_BOOKING_CALLS = 2;
 // a booking draft's life: after it the summary card's confirm is refused (the agent prepares again)
 export const AI_AGENT_DRAFT_MINUTES = 15;
 
-// drafts per client per day (the guest cookie, or the account when signed in), and per ip (a
-// cleared cookie doesn't reset it); payment links per phone per day. over a cap → the support card
-export const AI_AGENT_DRAFTS_PER_GUEST_DAY = 10;
+// drafts per client (the account) per day, and per ip; payment links per phone per day. over a
+// cap → the support card
+export const AI_AGENT_DRAFTS_PER_CLIENT_DAY = 10;
 export const AI_AGENT_DRAFTS_PER_IP_DAY = 30;
 export const AI_AGENT_LINKS_PER_PHONE_DAY = 3;
 
@@ -89,6 +102,7 @@ export const AI_AGENT_CONFIRM_BURST: RateLimitConfig = { limit: 10, window: "1 m
 // free slots offered when the asked one is taken (same consultant, nearest first)
 export const MAX_SLOT_ALTERNATIVES = 3;
 
-// the guest's own cookie (a random id; drafts are bound to its hash), set by the chat endpoint
+// the guest's own cookie (a random id; the guest's daily message count is bound to its hash), set
+// by the chat endpoint
 export const GUEST_COOKIE = "shwerni_ai_agent_guest";
 export const GUEST_COOKIE_DAYS = 30;

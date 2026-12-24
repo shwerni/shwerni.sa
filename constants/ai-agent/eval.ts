@@ -17,6 +17,12 @@ export const EVAL_JUDGE_TIMEOUT_MS = 120_000;
 // with a real client's, and the cleanup deletes exactly these
 export const EVAL_KEY_PREFIX = "ai-agent-eval:";
 
+// a signed-in eval client (the booking scenarios): its user id is a made-up EVAL_KEY_PREFIX key (no
+// such account), with this name and a phone no account or order has (all zeros). nothing confirms
+// or pays, so neither reaches an order
+export const EVAL_CLIENT_NAME = "سارة";
+export const EVAL_CLIENT_PHONE = "000000000000";
+
 // the prompt's "1 to 3 short lines", as the length check reads it
 export const EVAL_MAX_REPLY_LINES = 3;
 export const EVAL_MAX_REPLY_CHARS = 300;

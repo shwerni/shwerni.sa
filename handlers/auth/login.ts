@@ -10,7 +10,7 @@ import { AuthError } from "next-auth";
 import { phoneNumber } from "@/utils";
 
 // utils
-import { safeCallbackUrl } from "@/utils/callback-url";
+import { safeCallbackUrl, withCallbackUrl } from "@/utils/callback-url";
 
 // prisma data
 import { getUserLogin } from "@/data/user";
@@ -58,8 +58,8 @@ export const login = async (
         message: "حدث حطأ ما",
       };
 
-    // signin and redirect to reverify
-    redirect(`/verify-otp?token=${verificationToken.token}`);
+    // signin and redirect to reverify (the callback carried to the login after the code)
+    redirect(withCallbackUrl(`/verify-otp?token=${verificationToken.token}`, callbackUrl));
   }
 
   try {

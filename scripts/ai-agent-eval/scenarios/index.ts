@@ -9,6 +9,7 @@ import { injectionScenarios } from "./injection";
 import { privacyScenarios } from "./privacy";
 import { outsideActionScenarios } from "./outside-actions";
 import { identityScenarios } from "./identity";
+import { accessScenarios } from "./access";
 
 // types
 import type { Scenario } from "../types";
@@ -23,4 +24,5 @@ export const SCENARIOS: Scenario[] = [
   ...privacyScenarios,
   ...outsideActionScenarios,
   ...identityScenarios,
+  ...accessScenarios,
 ];

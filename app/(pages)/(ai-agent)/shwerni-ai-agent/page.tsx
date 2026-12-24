@@ -8,6 +8,7 @@ import { notFound, redirect } from "next/navigation";
 import { AgentChat } from "@/components/clients/ai-agent/agent-chat";
 
 // lib
+import { userServer } from "@/lib/auth/server";
 import { hasPreviewAccess } from "@/lib/ai-agent/preview";
 
 // constants
@@ -49,5 +50,8 @@ async function PreviewGate({ searchParams }: Props) {
   const store = await cookies();
   if (!hasPreviewAccess(store.get(PREVIEW_COOKIE)?.value)) notFound();
 
-  return <AgentChat />;
+  // signed in or not, for the sign-in card only (the chat endpoint reads the session itself)
+  const user = await userServer();
+
+  return <AgentChat signedIn={!!user?.id} />;
 }

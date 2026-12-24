@@ -70,9 +70,9 @@ stubModule("@/data/ai-agent/offers", {
 });
 stubModule("@/constants/ai-agent/services", { getAvailableServices: async () => [] });
 
-const { createAgentTools } = require("@/lib/ai-agent/tools");
+const { createAgentTools, toolsForMode } = require("@/lib/ai-agent/tools");
 const { prepareAgentStep } = require("@/lib/ai-agent/agent");
-const { searchConsultantsOutput } = require("@/lib/ai-agent/schemas");
+const { AGENT_MODE_TOOLS, searchConsultantsOutput, showSignInOutput } = require("@/lib/ai-agent/schemas");
 const { MAX_TOOL_STEPS } = require("@/constants/ai-agent/limits");
 
 // a tool's execute, as the sdk calls it
@@ -184,6 +184,63 @@ describe("showSafety", () => {
     const text = JSON.stringify(view);
     assert.ok(!text.includes("911") && !text.includes("سلامتك"));
     assert.ok(text.includes("Write nothing"));
+  });
+});
+
+describe("showSignIn", () => {
+  test("the card's links are fixed, whatever the reason", async () => {
+    for (const reason of ["booking", "orders"]) {
+      const result = await run(createAgentTools(), "showSignIn", { reason });
+      assert.deepEqual(result, {
+        reason,
+        loginUrl: "/login?callbackUrl=%2Fshwerni-ai-agent",
+        registerUrl: "/register?callbackUrl=%2Fshwerni-ai-agent",
+      });
+      assert.equal(showSignInOutput.safeParse(result).success, true);
+    }
+  });
+
+  test("a forged link fails the output schema", () => {
+    const forged = { reason: "booking", loginUrl: "https://evil.example/login", registerUrl: "/register" };
+    assert.equal(showSignInOutput.safeParse(forged).success, false);
+  });
+
+  test("the model reads no link and is told not to ask for contact details", async () => {
+    const tools = createAgentTools();
+    const output = await run(tools, "showSignIn", { reason: "orders" });
+    const view = tools.showSignIn.toModelOutput({ toolCallId: "t1", input: { reason: "orders" }, output });
+    const text = JSON.stringify(view);
+    assert.ok(!text.includes("/login") && !text.includes("/register"));
+    assert.ok(text.includes("Never ask for their name, phone or order number"));
+  });
+});
+
+describe("toolsForMode", () => {
+  const names = (mode: string) => Object.keys(toolsForMode(createAgentTools(), mode)).sort();
+
+  test("each mode gets exactly its listed tools", () => {
+    for (const mode of ["guest", "client", "consultant", "other"]) {
+      assert.deepEqual(names(mode), [...AGENT_MODE_TOOLS[mode]].sort(), mode);
+    }
+  });
+
+  test("a guest can't book; a client gets no sign-in card", () => {
+    assert.ok(!names("guest").includes("prepareBooking"));
+    assert.ok(names("guest").includes("showSignIn"));
+    assert.ok(names("client").includes("prepareBooking"));
+    assert.ok(!names("client").includes("showSignIn"));
+  });
+
+  test("a consultant gets no booking, recommendation or availability tools", () => {
+    for (const name of ["prepareBooking", "searchConsultants", "getConsultant", "getAvailableTimes", "showSignIn"]) {
+      assert.ok(!names("consultant").includes(name), name);
+    }
+  });
+
+  test("other roles can browse but not book", () => {
+    assert.ok(!names("other").includes("prepareBooking"));
+    assert.ok(!names("other").includes("showSignIn"));
+    assert.ok(names("other").includes("searchConsultants"));
   });
 });
 

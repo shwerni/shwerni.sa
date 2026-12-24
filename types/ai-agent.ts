@@ -16,6 +16,7 @@ import type {
   getSupportOutput,
   prepareBookingOutput,
   showSafetyOutput,
+  showSignInOutput,
 } from "@/lib/ai-agent/schemas";
 
 // a chat message: text parts and typed tool parts ("tool-searchConsultants", …)
@@ -31,6 +32,7 @@ export type AgentOffers = z.infer<typeof getActiveOffersOutput>;
 export type AgentService = z.infer<typeof agentService>;
 export type AgentSupport = z.infer<typeof getSupportOutput>;
 export type AgentSafety = z.infer<typeof showSafetyOutput>;
+export type AgentSignIn = z.infer<typeof showSignInOutput>;
 export type AgentTimes = z.infer<typeof getAvailableTimesOutput>;
 export type AgentBookingDraft = z.infer<typeof agentBookingDraft>;
 export type AgentPrepareBooking = z.infer<typeof prepareBookingOutput>;

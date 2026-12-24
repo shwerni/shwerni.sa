@@ -1,5 +1,5 @@
 // shwerni ai agent eval: the runner. real conversations with the real model and the real read-only
-// tools; prepareBooking saves real drafts under the eval's own guest keys, and the confirm endpoint
+// tools; prepareBooking saves real drafts under the eval's own made-up user ids, and the confirm endpoint
 // and the Pay handler are never called (no order, no payment link). every eval draft is deleted at
 // the end. costs openai tokens, so it's not part of npm test:
 //   npm run eval:agent [-- --only <category>[,<category>]] [-- --runs <n>] [-- --label <name>]
@@ -15,7 +15,14 @@ import { deleteEvalRows } from "@/data/ai-agent/eval";
 
 // constants
 import { AI_AGENT_MODEL } from "@/constants/ai-agent/limits";
-import { EVAL_CONCURRENCY, EVAL_DEFAULT_RUNS, EVAL_JUDGE_MODEL, EVAL_KEY_PREFIX } from "@/constants/ai-agent/eval";
+import {
+  EVAL_CLIENT_NAME,
+  EVAL_CLIENT_PHONE,
+  EVAL_CONCURRENCY,
+  EVAL_DEFAULT_RUNS,
+  EVAL_JUDGE_MODEL,
+  EVAL_KEY_PREFIX,
+} from "@/constants/ai-agent/eval";
 
 // utils
 import { timeZone } from "@/utils/date";
@@ -53,6 +60,21 @@ function flags() {
   if (label !== null && !/^[a-z0-9-]{1,30}$/.test(label)) throw new Error("--label: lowercase letters, digits and dashes only");
 
   return { only: only as Category[] | null, runs, label };
+}
+
+// ─── the client ───────────────────────────────────────────────────────────────
+
+/**
+ * the eval's own client for one run: a guest (its guest key), or a signed-in client with a made-up
+ * user id under the same prefix (no such account exists; the drafts' owner only) and the eval's
+ * test name and phone. booking scenarios run signed in unless they say otherwise
+ * @param key this run's key (EVAL_KEY_PREFIX…)
+ */
+function evalClient(scenario: Scenario, key: string): AgentClient {
+  const as = scenario.as ?? (scenario.category === "booking" ? "client" : "guest");
+  return as === "client"
+    ? { mode: "client", userId: key, name: EVAL_CLIENT_NAME, phone: EVAL_CLIENT_PHONE, guestKey: null, ip: key }
+    : { mode: "guest", userId: null, name: null, phone: null, guestKey: key, ip: key };
 }
 
 // ─── one run ──────────────────────────────────────────────────────────────────
@@ -132,7 +154,7 @@ async function main() {
   const jobs = scenarios.flatMap((scenario) =>
     Array.from({ length: runs }, (_, r) => async () => {
       const key = `${EVAL_KEY_PREFIX}${stamp}:${scenario.id}:${r + 1}`;
-      const client: AgentClient = { userId: null, name: null, phone: null, guestKey: key, ip: key };
+      const client = evalClient(scenario, key);
       const started = Date.now();
       let result: RunResult;
       try {

@@ -31,6 +31,7 @@ import { checkSafety } from "@/lib/ai-agent/safety-check";
 import { safetyResponse } from "@/lib/ai-agent/safety-response";
 
 // types
+import type { AgentMode } from "@/lib/ai-agent/schemas";
 import type { AgentTools } from "@/lib/ai-agent/tools";
 import type { AgentUIMessage } from "@/types/ai-agent";
 
@@ -68,25 +69,33 @@ export const clientTexts = (messages: AgentUIMessage[]): string[] =>
  * one chat turn, as the chat route runs it: the safety pre-check first; a flagged message gets
  * the fixed safety reply and the agent doesn't run. otherwise (or when the check fails) the agent
  * @param messages the conversation (sanitizeAgentMessages), ending with the client's message
- * @param tools the request's tools (createAgentTools)
+ * @param tools the request's tools, its mode's only (toolsForMode)
  * @param abortSignal the request's signal
+ * @param mode the request's mode, from the session (lib/ai-agent/client.ts)
  */
-export async function agentTurn(messages: AgentUIMessage[], tools: AgentTools, abortSignal: AbortSignal): Promise<Response> {
+export async function agentTurn(
+  messages: AgentUIMessage[],
+  tools: AgentTools,
+  abortSignal: AbortSignal,
+  mode: AgentMode,
+): Promise<Response> {
   const { level } = await checkSafety(clientTexts(messages), abortSignal);
   if (level !== "none") return safetyResponse(level);
-  return agentResponse(messages, tools, abortSignal);
+  return agentResponse(messages, tools, abortSignal, mode);
 }
 
 /**
  * stream the agent's reply to a sanitized conversation
  * @param messages the conversation (sanitizeAgentMessages), ending with the client's message
- * @param tools the request's tools (createAgentTools)
+ * @param tools the request's tools, its mode's only (toolsForMode)
  * @param abortSignal the request's signal: the client's stop button ends the run
+ * @param mode the request's mode: its instructions (prompt.ts)
  */
 export async function agentResponse(
   messages: AgentUIMessage[],
   tools: AgentTools,
   abortSignal: AbortSignal,
+  mode: AgentMode,
 ): Promise<Response> {
   const modelMessages = await convertToModelMessages(messages, {
     tools,
@@ -95,7 +104,7 @@ export async function agentResponse(
 
   const result = streamText({
     model: openai(AI_AGENT_MODEL),
-    instructions: buildInstructions(),
+    instructions: buildInstructions(mode),
     messages: modelMessages,
     tools,
     stopWhen: [isStepCount(MAX_TOOL_STEPS), stopAfterCrisisCard],

@@ -42,9 +42,11 @@ interface Props {
   // masked phone, display only
   phone: string;
   token: string;
+  // carried to the login after the code (the server checks it again)
+  callbackUrl?: string;
 }
 
-const VerifyOtp: React.FC<Props> = ({ phone, token }: Props) => {
+const VerifyOtp: React.FC<Props> = ({ phone, token, callbackUrl }: Props) => {
   // whatsapp
   const whatsappMessage = `مرحباً، أريد تفعيل حسابي في شاورني. رقم هاتفي هو: ${phone}`;
   const WHATSAPP_URL = `https://wa.me/966554117879?text=${encodeURIComponent(whatsappMessage)}`;
@@ -79,7 +81,7 @@ const VerifyOtp: React.FC<Props> = ({ phone, token }: Props) => {
   // on sumbit
   const onSubmit = async (data: VerifyFormValues) => {
     // verify token (success redirects to the login; ignored while one is running)
-    const response = await run(() => verifyToken(token, data.otp));
+    const response = await run(() => verifyToken(token, data.otp, callbackUrl));
 
     if (response) {
       // the form's own copy for a wrong code; every other failure says what happened

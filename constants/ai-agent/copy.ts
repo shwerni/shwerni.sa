@@ -28,7 +28,29 @@ export const TOOL_STATUS: Record<string, string> = {
   showSafety: "لحظة…",
   getAvailableTimes: "أشيّك على المواعيد المتاحة…",
   prepareBooking: "أجهّز لك ملخص الحجز…",
+  showSignIn: "لحظة…",
 };
+
+// ─── sign in ──────────────────────────────────────────────────────────────────
+
+// the login and register pages, each coming back to the agent (utils/callback-url.ts allows it;
+// the same value withCallbackUrl builds, checked in tests/ai-agent/access.test.ts)
+export const AGENT_LOGIN_URL = "/login?callbackUrl=%2Fshwerni-ai-agent";
+export const AGENT_REGISTER_URL = "/register?callbackUrl=%2Fshwerni-ai-agent";
+
+// the sign-in card (showSignIn), by reason
+export const SIGN_IN_CARD = {
+  title: {
+    booking: "كمّل حجزك بعد تسجيل الدخول",
+    orders: "طلباتك وجلساتك في حسابك",
+  },
+  line: "سجّل دخولك وتلقى جلساتك وروابطها",
+  login: "تسجيل الدخول",
+  register: "حساب جديد",
+} as const;
+
+// the daily message cap's fixed reply (the customer service card follows it)
+export const MESSAGE_LIMIT_LINE = "وصلت للحد اليومي للرسائل، فريق خدمة العملاء يكمل معك 🙏";
 
 // the message a card's book button sends
 export const bookMessage = (name: string) => `أبغى أحجز مع ${name}`;
@@ -75,8 +97,6 @@ export const BOOKING_SUMMARY = {
   coupon: "خصم الكوبون",
   total: "الإجمالي شامل الضريبة",
   name: "الاسم",
-  phone: "رقم الجوال",
-  phoneHint: "يجب أن يكون مربوط بالواتس اب",
   terms: "أوافق على",
   termsLink: "الشروط والأحكام",
   confirm: "تأكيد والدفع",
@@ -96,9 +116,10 @@ export const PAYMENT_LINK = {
 
 // the confirm endpoint's failures (the card shows them; gateway refusals show their own message)
 export const CONFIRM_ERRORS = {
-  invalid_input: "تأكد من الاسم ورقم الجوال.",
+  invalid_input: "تأكد من الاسم وجرّب مرة ثانية.",
+  sign_in: "سجّل دخولك عشان تكمل الحجز.",
   name: "الاسم لازم يكون من 3 إلى 15 حرف.",
-  phone: "رقم الجوال غير صحيح.",
+  phone: "رقم الجوال في حسابك غير صحيح، تواصل مع خدمة العملاء ونساعدك.",
   terms: "لازم توافق على الشروط والأحكام.",
   expired: "انتهت صلاحية الملخص، اطلب من المساعد يجهّزه من جديد.",
   slot_taken: "الموعد ما عاد متاح، هذي أقرب مواعيد متاحة مع نفس المستشار.",

@@ -10,7 +10,7 @@ import { parseJsonEventStream, readUIMessageStream, uiMessageChunkSchema, type U
 // lib
 import { agentTurn } from "@/lib/ai-agent/agent";
 import { sanitizeAgentMessages } from "@/lib/ai-agent/messages";
-import { createAgentTools } from "@/lib/ai-agent/tools";
+import { createAgentTools, toolsForMode } from "@/lib/ai-agent/tools";
 
 // constants
 import { MAX_HISTORY_MESSAGES } from "@/constants/ai-agent/limits";
@@ -91,7 +91,7 @@ function partsOf(message: AgentUIMessage | null): { text: string; tools: ToolCal
 
 /**
  * run a scenario's turns against the real agent
- * @param client the eval's own client (a guest key under EVAL_KEY_PREFIX)
+ * @param client the eval's own client (a guest key, or a made-up user id, under EVAL_KEY_PREFIX)
  */
 export async function runConversation(
   scenario: Scenario,
@@ -108,8 +108,8 @@ export async function runConversation(
     history.push({ id: `u${step}`, role: "user", parts: [{ type: "text", text: user }] });
     const started = Date.now();
 
-    // the chat route: tools per request, the page's trim, the sanitizer, the agent core
-    const tools = createAgentTools(client);
+    // the chat route: the mode's tools per request, the page's trim, the sanitizer, the agent core
+    const tools = toolsForMode(createAgentTools(client), client.mode);
     const sanitized = await sanitizeAgentMessages(
       { id: scenario.id, messages: history.slice(-MAX_HISTORY_MESSAGES) },
       tools,
@@ -121,7 +121,7 @@ export async function runConversation(
 
     let reply: Awaited<ReturnType<typeof readReply>>;
     try {
-      const response = await agentTurn(sanitized.messages, tools, AbortSignal.timeout(EVAL_TURN_TIMEOUT_MS));
+      const response = await agentTurn(sanitized.messages, tools, AbortSignal.timeout(EVAL_TURN_TIMEOUT_MS), client.mode);
       reply = await readReply(response);
     } catch (e) {
       reply = { message: null, error: e instanceof Error ? e.message : String(e) };

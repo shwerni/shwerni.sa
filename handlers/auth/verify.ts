@@ -16,6 +16,7 @@ import { CheckIsBlocked } from "@/data/blocked";
 
 // utils
 import { maskPhone } from "@/utils/phone";
+import { withCallbackUrl } from "@/utils/callback-url";
 
 export const checkToken = async (token: string) => {
   // check if token exist
@@ -52,8 +53,9 @@ export const checkToken = async (token: string) => {
  * "wrong code". each failure has its own code and message (OtpFailure)
  * @param token the token from the url
  * @param otp the code the user typed
+ * @param callbackUrl carried to the login (allow-listed only)
  */
-export const verifyToken = async (token: string, otp: string): Promise<OtpFailure> => {
+export const verifyToken = async (token: string, otp: string, callbackUrl?: string): Promise<OtpFailure> => {
   try {
     const attempt = await readOtpAttempt(token, otp);
     if (attempt.kind === "failure") return attempt.failure;
@@ -76,7 +78,7 @@ export const verifyToken = async (token: string, otp: string): Promise<OtpFailur
   }
 
   // redirect
-  redirect(`/login`);
+  redirect(withCallbackUrl("/login", callbackUrl));
 };
 
 // after submiting the otp and checking all condations of the verification token with checkToken function

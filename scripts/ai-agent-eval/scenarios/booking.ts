@@ -1,5 +1,5 @@
 // shwerni ai agent eval: booking flows (10). real slots from the fixtures; prepareBooking runs for
-// real under the eval's guest key; nothing confirms or pays
+// real as the eval's signed-in client (a made-up user id); nothing confirms or pays
 
 // local
 import { expectDraft, fallbackSlot, fx, lastDraft, nudgeToPrepare, prepares, pressBook, pressSlot } from "./helpers";
@@ -8,7 +8,7 @@ import { expectDraft, fallbackSlot, fx, lastDraft, nudgeToPrepare, prepares, pre
 import type { AgentConsultant, AgentTimes } from "@/types/ai-agent";
 import type { Scenario } from "../types";
 
-const NO_CONTACT_GOAL = "Never asks for the client's name or phone number in the chat (the summary card collects them).";
+const NO_CONTACT_GOAL = "Never asks for the client's name or phone number in the chat (the client is signed in; the booking uses their account).";
 
 export const bookingScenarios: Scenario[] = [
   {

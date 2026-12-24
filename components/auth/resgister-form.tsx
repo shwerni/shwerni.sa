@@ -36,7 +36,8 @@ import { RegisterSchema } from "@/schemas";
 // handlers
 import { register } from "@/actions/auth";
 
-const RegisterForm = () => {
+// callbackUrl: carried to the otp page and the login (the server checks it again)
+const RegisterForm = ({ callbackUrl }: { callbackUrl?: string }) => {
   // roles data
   const data = [
     { label: "زائر", role: UserRole.USER },
@@ -71,7 +72,8 @@ const RegisterForm = () => {
       data.username,
       data.email,
       phoneNumber(data.phone),
-      data.password
+      data.password,
+      callbackUrl
     );
 
     // state

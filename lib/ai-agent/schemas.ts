@@ -9,7 +9,7 @@ import { z } from "zod";
 import { Categories, Gender, Weekday } from "@/lib/generated/prisma/enums";
 
 // constants
-import { SUPPORT_WHATSAPP } from "@/constants/ai-agent/copy";
+import { AGENT_LOGIN_URL, AGENT_REGISTER_URL, SUPPORT_WHATSAPP } from "@/constants/ai-agent/copy";
 import { SAFETY_KINDS } from "@/constants/ai-agent/safety";
 import {
   MAX_ARTICLE_CARDS,
@@ -29,9 +29,41 @@ export const AGENT_TOOL_NAMES = [
   "showSafety",
   "getAvailableTimes",
   "prepareBooking",
+  "showSignIn",
 ] as const;
 
 export type AgentToolName = (typeof AGENT_TOOL_NAMES)[number];
+
+// who the agent talks to, chosen on the server from the session (lib/ai-agent/client.ts), never
+// from the message or the history:
+// - guest: not signed in. questions, services, consultants and times; booking and orders → sign in
+// - client: a signed-in client (role USER). everything, booking included
+// - consultant: role OWNER with a platform consultant. no booking, recommendation or client tools
+// - other: any other signed-in account (staff, center, an OWNER without a platform consultant).
+//   the guest's tools without the sign-in card; support for anything else
+export const AGENT_MODES = ["guest", "client", "consultant", "other"] as const;
+export type AgentMode = (typeof AGENT_MODES)[number];
+
+// the guest's browsing tools, shared by the guest, the client and the other accounts
+const BROWSE_TOOLS = [
+  "searchConsultants",
+  "getConsultant",
+  "searchArticles",
+  "getActiveOffers",
+  "getServices",
+  "getSupport",
+  "showSafety",
+  "getAvailableTimes",
+] as const satisfies readonly AgentToolName[];
+
+// the tools each mode's requests get: the model sees only these, and the history keeps only their
+// parts (messages.ts). the consultant's own tools come in a later step; until then support only
+export const AGENT_MODE_TOOLS = {
+  guest: [...BROWSE_TOOLS, "showSignIn"],
+  client: [...BROWSE_TOOLS, "prepareBooking"],
+  consultant: ["getServices", "getSupport", "showSafety"],
+  other: [...BROWSE_TOOLS],
+} as const satisfies Record<AgentMode, readonly AgentToolName[]>;
 
 // the service keys getServices takes (the same list as constants/ai-agent/services.ts, which is
 // server-only)
@@ -109,6 +141,12 @@ export const showSafetyInput = z.object({
   kind: z
     .enum(SAFETY_KINDS)
     .describe("crisis: self-harm, ending one's life, harming someone else, immediate danger. abuse: violence or abuse against the client without immediate danger"),
+});
+
+export const showSignInInput = z.object({
+  reason: z
+    .enum(["booking", "orders"])
+    .describe("booking: the client wants to book; orders: the client asks about their orders, sessions or session links"),
 });
 
 // ─── booking inputs ───────────────────────────────────────────────────────────
@@ -261,6 +299,13 @@ export const showSafetyOutput = z.object({
     .max(5),
 });
 
+// the sign-in card: the login and register pages, each coming back to the agent
+export const showSignInOutput = z.object({
+  reason: showSignInInput.shape.reason,
+  loginUrl: z.literal(AGENT_LOGIN_URL),
+  registerUrl: z.literal(AGENT_REGISTER_URL),
+});
+
 // ─── booking outputs ──────────────────────────────────────────────────────────
 
 const timeOption = z.object({ time: timeString, label: z.string().max(40) });
@@ -304,9 +349,9 @@ export const agentBookingDraft = z.object({
     couponPercent: z.number().min(0).max(100).nullable(),
     campaign: z.string().max(120).nullable(),
   }),
-  // what the card asks for: nothing (signed in), the name only (the account's name doesn't fit
-  // the booking's), or name and phone (a guest)
-  contact: z.enum(["none", "name", "both"]),
+  // what the card asks for: nothing, or the name only (the account's name doesn't fit the
+  // booking's). the phone is always the account's: only a signed-in client books
+  contact: z.enum(["none", "name"]),
   expiresInMinutes: z.number().int().positive(),
 });
 
@@ -321,6 +366,10 @@ export const PREPARE_BOOKING_REASONS = [
   "blocked",
   "limit",
   "unavailable",
+  // not a signed-in client (the tool belongs to the client mode only)
+  "sign_in",
+  // the account's phone doesn't fit the booking (the card can't ask for it): customer service
+  "phone",
 ] as const;
 
 export const prepareBookingOutput = z.object({
@@ -332,16 +381,17 @@ export const prepareBookingOutput = z.object({
 
 // ─── the confirm endpoint ─────────────────────────────────────────────────────
 
-// the summary card's confirm: the draft and, for a guest, the name and phone (never a price)
+// the summary card's confirm: the draft and, when the card asked for it, the name (never a price
+// or a phone: the phone is the account's)
 export const confirmBookingInput = z.object({
   draftId: z.string().min(1).max(40).regex(/^[a-z0-9]+$/i),
   name: z.string().max(60).optional(),
-  phone: z.string().max(30).optional(),
   acceptTerms: z.boolean(),
 });
 
 export const CONFIRM_REASONS = [
   "invalid_input",
+  "sign_in",
   "name",
   "phone",
   "terms",
@@ -374,4 +424,5 @@ export const AGENT_TOOL_SCHEMAS = {
   showSafety: { input: showSafetyInput, output: showSafetyOutput },
   getAvailableTimes: { input: getAvailableTimesInput, output: getAvailableTimesOutput },
   prepareBooking: { input: prepareBookingInput, output: prepareBookingOutput },
+  showSignIn: { input: showSignInInput, output: showSignInOutput },
 } satisfies Record<AgentToolName, { input: z.ZodTypeAny; output: z.ZodTypeAny }>;

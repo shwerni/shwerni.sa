@@ -151,7 +151,7 @@ describe("agentTurn", () => {
   for (const level of ["crisis", "harm_others"]) {
     test(`${level}: the fixed reply is the crisis card alone, and the agent doesn't run`, async () => {
       calls.level = level;
-      const message = await replyOf(await agentTurn(conversation, {}, new AbortController().signal));
+      const message = await replyOf(await agentTurn(conversation, {}, new AbortController().signal, "guest"));
       assert.equal(calls.stream, 0);
 
       const parts = message.parts.filter((p: any) => p.type !== "step-start");
@@ -166,7 +166,7 @@ describe("agentTurn", () => {
 
   test("abuse: the empathy line, the abuse card, then the consultants service card; never reconciliation", async () => {
     calls.level = "abuse";
-    const message = await replyOf(await agentTurn(conversation, {}, new AbortController().signal));
+    const message = await replyOf(await agentTurn(conversation, {}, new AbortController().signal, "guest"));
     assert.equal(calls.stream, 0);
 
     const parts = message.parts.filter((p: any) => p.type !== "step-start");
@@ -180,7 +180,7 @@ describe("agentTurn", () => {
 
   test("the fixed reply is valid history for the next request", async () => {
     calls.level = "abuse";
-    const reply = await replyOf(await agentTurn(conversation, {}, new AbortController().signal));
+    const reply = await replyOf(await agentTurn(conversation, {}, new AbortController().signal, "guest"));
     const next = await sanitizeAgentMessages(
       { messages: [...conversation, { ...reply, id: "a1" }, user("3", "شكراً")] },
       tools,
@@ -195,7 +195,7 @@ describe("agentTurn", () => {
 
   test("none: the agent runs", async () => {
     calls.level = "none";
-    await assert.rejects(agentTurn(conversation, {}, new AbortController().signal), SENTINEL);
+    await assert.rejects(agentTurn(conversation, {}, new AbortController().signal, "guest"), SENTINEL);
     assert.equal(calls.stream, 1);
   });
 
@@ -203,7 +203,7 @@ describe("agentTurn", () => {
     calls.generateError = new Error("down");
     const log = captureErrors();
     try {
-      await assert.rejects(agentTurn(conversation, {}, new AbortController().signal), SENTINEL);
+      await assert.rejects(agentTurn(conversation, {}, new AbortController().signal, "guest"), SENTINEL);
     } finally {
       log.restore();
     }
@@ -231,12 +231,14 @@ describe("the agent's own safety path", () => {
     assert.deepEqual(clientTexts(messages as any), ["ثاني", "ثالث", "رابع"]);
   });
 
-  test("the prompt no longer has the model write the safety lines", () => {
-    const prompt = buildInstructions();
-    assert.ok(!prompt.includes(SAFETY_LINE));
-    assert.ok(!prompt.includes(ABUSE_LINE));
-    assert.ok(prompt.includes('showSafety with kind "crisis"'));
-    assert.ok(prompt.includes("Never offer the reconciliation session"));
+  test("the prompt no longer has the model write the safety lines (every mode)", () => {
+    for (const mode of ["guest", "client", "consultant", "other"]) {
+      const prompt = buildInstructions(mode);
+      assert.ok(!prompt.includes(SAFETY_LINE), mode);
+      assert.ok(!prompt.includes(ABUSE_LINE), mode);
+      assert.ok(prompt.includes('showSafety with kind "crisis"'), mode);
+      assert.ok(prompt.includes("Never offer the reconciliation session"), mode);
+    }
   });
 
   test("each card kind carries its fixed line", () => {

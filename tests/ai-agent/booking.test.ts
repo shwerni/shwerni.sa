@@ -50,8 +50,15 @@ const world = {
     return undefined;
   },
   payForms: [] as any[],
-  session: null as null | { id: string; name: string; phone: string },
+  session: null as null | Session,
+  // platform consultant ids by user id
+  consultantOf: new Map<string, number>(),
 };
+
+type Session = { id: string; name: string; phone: string; role: string };
+
+// the signed-in client every booking test starts with
+const SIGNED_IN: Session = { id: "u1", name: "نورة", phone: "966551234567", role: "USER" };
 
 const { redirect } = require("next/navigation");
 
@@ -136,15 +143,23 @@ stubModule("@/lib/rate-limit", {
   getClientIp: async () => "1.2.3.4",
 });
 stubModule("@/lib/auth/guards", { sessionUser: async () => world.session });
+stubModule("@/data/ai-agent/identity", {
+  getAgentConsultantCid: async (userId: string) => world.consultantOf.get(userId) ?? null,
+});
 
 const { bookingDays, prepareAgentBooking, agentAvailableTimes } = require("@/lib/ai-agent/booking");
 const { confirmAgentBooking, isGatewayUrl } = require("@/lib/ai-agent/confirm");
-const { getAgentClient, guestKeyOf } = require("@/lib/ai-agent/client");
+const { getAgentClient } = require("@/lib/ai-agent/client");
 const { createAgentTools } = require("@/lib/ai-agent/tools");
 const { prepareBookingOutput, getAvailableTimesOutput } = require("@/lib/ai-agent/schemas");
 
 const GUEST_ID = "a".repeat(32);
-const guest = () => getAgentClient(GUEST_ID);
+// the request's client, from world.session (the guest cookie is sent too: it never books)
+const client = () => getAgentClient(GUEST_ID);
+const as = async (session: Session | null) => {
+  world.session = session;
+  return client();
+};
 const run = (tools: any, name: string, input: unknown) => tools[name].execute(input, { toolCallId: "t1", messages: [] });
 
 // a bookable day (the second one, so "today"'s lead time never matters)
@@ -165,7 +180,8 @@ beforeEach(() => {
   world.created = [];
   world.pay = () => redirect("https://checkout.moyasar.com/invoices/abc");
   world.payForms = [];
-  world.session = null;
+  world.session = SIGNED_IN;
+  world.consultantOf = new Map();
 });
 
 const booking = (over: any = {}) => ({
@@ -177,20 +193,14 @@ const booking = (over: any = {}) => ({
   ...over,
 });
 
-// a prepared draft (the guest's), returned with its id
+// a prepared draft (the signed-in client's), returned with its id
 async function prepared(over: any = {}) {
-  const out = await prepareAgentBooking(booking(over), await guest());
+  const out = await prepareAgentBooking(booking(over), await client());
   assert.ok(out.draft, `prepare failed: ${out.reason}`);
   return out.draft.draftId as string;
 }
 
-const confirmBody = (draftId: string, over: any = {}) => ({
-  draftId,
-  name: "ريم",
-  phone: "+966 55 123 4567",
-  acceptTerms: true,
-  ...over,
-});
+const confirmBody = (draftId: string, over: any = {}) => ({ draftId, acceptTerms: true, ...over });
 
 // ---------------------------------------------------------------------------------------------
 // getAvailableTimes
@@ -227,11 +237,12 @@ describe("getAvailableTimes", () => {
 // prepareBooking
 // ---------------------------------------------------------------------------------------------
 describe("prepareBooking", () => {
-  test("saves a draft with the server's price and asks a guest for name and phone", async () => {
+  test("saves the account's draft with the server's price, no contact fields", async () => {
+    world.session = { ...SIGNED_IN, phone: "+966551234567" };
     world.quote = okQuote({ base: 200, cost: 180, total: 207, coupon: { code: "ABC123", percent: 10 } });
-    const out = await prepareAgentBooking(booking({ coupon: " abc123 " }), await guest());
+    const out = await prepareAgentBooking(booking({ coupon: " abc123 " }), await client());
     assert.equal(prepareBookingOutput.safeParse(out).success, true);
-    assert.equal(out.draft.contact, "both");
+    assert.equal(out.draft.contact, "none");
     // price before the coupon (withTax(200) = 230), the coupon's part, the charge
     assert.deepEqual(
       { price: out.draft.prices.price, discount: out.draft.prices.discount, total: out.draft.prices.total },
@@ -239,29 +250,43 @@ describe("prepareBooking", () => {
     );
     assert.equal(world.quoteCalls[0].couponCode, "ABC123");
     assert.equal(world.created[0].total, 207);
-    assert.equal(world.created[0].guestKey, guestKeyOf(GUEST_ID));
-    assert.equal(world.created[0].userId, null);
-  });
-
-  test("a signed-in client: the session is the owner, no contact fields", async () => {
-    world.session = { id: "u1", name: "نورة", phone: "+966551234567" };
-    const out = await prepareAgentBooking(booking(), await getAgentClient(undefined));
-    assert.equal(out.draft.contact, "none");
+    // the session is the owner; the guest cookie sent along is never used
     assert.equal(world.created[0].userId, "u1");
+    assert.equal(world.created[0].guestKey, null);
     // the account's phone for the block check, the account for the coupon
     assert.equal(world.quoteCalls[0].phone, "966551234567");
     assert.equal(world.quoteCalls[0].user, "u1");
+    assert.ok(world.rateKeys.includes("ai-agent:draft:user:u1"));
   });
 
   test("an account name that doesn't fit the booking asks for the name only", async () => {
-    world.session = { id: "u1", name: "اسم طويل جداً أكثر من خمسة عشر حرفاً", phone: "966551234567" };
-    const out = await prepareAgentBooking(booking(), await getAgentClient(undefined));
+    const out = await prepareAgentBooking(booking(), await as({ ...SIGNED_IN, name: "اسم طويل جداً أكثر من خمسة عشر حرفاً" }));
     assert.equal(out.draft.contact, "name");
+  });
+
+  test("an account without a valid phone: no draft, the support card's reason", async () => {
+    for (const phone of ["", "12"]) {
+      const out = await prepareAgentBooking(booking(), await as({ ...SIGNED_IN, phone }));
+      assert.equal(out.reason, "phone");
+    }
+    assert.equal(world.created.length, 0);
+  });
+
+  test("a guest, a consultant and another role: sign_in, nothing read or saved", async () => {
+    world.consultantOf.set("c1", 12);
+    const sessions = [null, { ...SIGNED_IN, id: "c1", role: "OWNER" }, { ...SIGNED_IN, id: "a1", role: "ADMIN" }];
+    for (const session of sessions) {
+      const out = await prepareAgentBooking(booking(), await as(session));
+      assert.equal(out.reason, "sign_in", session?.role ?? "guest");
+    }
+    assert.equal(world.created.length, 0);
+    assert.equal(world.quoteCalls.length, 0);
+    assert.equal(world.rateKeys.length, 0);
   });
 
   test("a taken slot: no draft, the nearest free slots", async () => {
     world.taken.add(`7|${day()}|19:30`);
-    const out = await prepareAgentBooking(booking(), await guest());
+    const out = await prepareAgentBooking(booking(), await client());
     assert.equal(out.reason, "slot_taken");
     assert.equal(out.alternatives.length, 3);
     assert.equal(world.created.length, 0);
@@ -269,40 +294,35 @@ describe("prepareBooking", () => {
 
   test("the client's own unpaid orders don't hold the slot", async () => {
     world.ownOrders = [501];
-    await prepareAgentBooking(booking(), await guest());
+    await prepareAgentBooking(booking(), await client());
     assert.deepEqual(world.lastExcept, [501]);
   });
 
   test("refusals: consultant, window, length, coupon, method, caps", async () => {
-    const client = await guest();
-    assert.equal((await prepareAgentBooking(booking({ cid: 99 }), client)).reason, "not_found");
-    assert.equal((await prepareAgentBooking(booking({ date: "2020-01-01" }), client)).reason, "outside_window");
-    assert.equal((await prepareAgentBooking(booking({ coupon: "AB" }), client)).reason, "coupon");
+    const signedIn = await client();
+    assert.equal((await prepareAgentBooking(booking({ cid: 99 }), signedIn)).reason, "not_found");
+    assert.equal((await prepareAgentBooking(booking({ date: "2020-01-01" }), signedIn)).reason, "outside_window");
+    assert.equal((await prepareAgentBooking(booking({ coupon: "AB" }), signedIn)).reason, "coupon");
 
     world.quote = { state: false, step: "duration", message: "مدة الجلسة غير متاحة لهذا المستشار" };
-    assert.equal((await prepareAgentBooking(booking({ duration: 45 }), client)).reason, "duration");
+    assert.equal((await prepareAgentBooking(booking({ duration: 45 }), signedIn)).reason, "duration");
     world.quote = { state: false, step: "coupon", message: "لا يمكن استخدام الكوبون مع سعر عليه خصم بالفعل" };
-    const coupon = await prepareAgentBooking(booking({ coupon: "ABC123" }), client);
+    const coupon = await prepareAgentBooking(booking({ coupon: "ABC123" }), signedIn);
     assert.equal(coupon.reason, "coupon");
     assert.match(coupon.message, /خصم بالفعل/);
 
     world.quote = okQuote();
     world.payments = ["visaMoyasar"];
     world.quote = okQuote();
-    assert.equal((await prepareAgentBooking(booking({ paymentMethod: "tabby" }), client)).reason, "method");
+    assert.equal((await prepareAgentBooking(booking({ paymentMethod: "tabby" }), signedIn)).reason, "method");
 
     world.allowed = false;
-    assert.equal((await prepareAgentBooking(booking(), client)).reason, "limit");
+    assert.equal((await prepareAgentBooking(booking(), signedIn)).reason, "limit");
     assert.equal(world.created.length, 0);
   });
 
-  test("no owner (no session, no guest cookie): no draft", async () => {
-    const out = await prepareAgentBooking(booking(), await getAgentClient(undefined));
-    assert.equal(out.reason, "unavailable");
-  });
-
   test("the tool: at most 2 per request, and the model never sees the price or the draft id", async () => {
-    const tools = createAgentTools(await guest());
+    const tools = createAgentTools(await client());
     const first = await run(tools, "prepareBooking", booking());
     const view = tools.prepareBooking.toModelOutput({ toolCallId: "t1", input: booking(), output: first });
     const text = JSON.stringify(view);
@@ -314,9 +334,23 @@ describe("prepareBooking", () => {
     assert.equal(world.created.length, 2);
   });
 
-  test("the tool without a client prepares nothing", async () => {
+  test("getAvailableTimes reminds the model to show the sign-in card for a guest only", async () => {
+    const view = async (session: Session | null) => {
+      const tools = createAgentTools(await as(session));
+      const input = { cid: 7, date: day() };
+      const output = await run(tools, "getAvailableTimes", input);
+      return tools.getAvailableTimes.toModelOutput({ toolCallId: "t1", input, output }).value;
+    };
+    assert.match((await view(null)).signIn, /showSignIn with reason "booking"/);
+    assert.equal("signIn" in (await view(SIGNED_IN)), false);
+  });
+
+  test("the tool without a client prepares nothing; a guest's tool answers sign_in", async () => {
     const out = await run(createAgentTools(), "prepareBooking", booking());
     assert.equal(out.reason, "unavailable");
+    const guest = await run(createAgentTools(await as(null)), "prepareBooking", booking());
+    assert.equal(guest.reason, "sign_in");
+    assert.equal(world.created.length, 0);
   });
 });
 
@@ -326,7 +360,7 @@ describe("prepareBooking", () => {
 describe("confirm", () => {
   test("Pay's redirect becomes the payment link (next's real redirect error)", async () => {
     const id = await prepared();
-    const out = await confirmAgentBooking(confirmBody(id), await guest());
+    const out = await confirmAgentBooking(confirmBody(id), await client());
     assert.deepEqual(out, {
       ok: true,
       url: "https://checkout.moyasar.com/invoices/abc",
@@ -337,16 +371,16 @@ describe("confirm", () => {
     assert.equal(world.drafts.get(id)!.state, "LINKED");
   });
 
-  test("the booking Pay gets: built on the server, the guest's contact digits only", async () => {
+  test("the booking Pay gets: built on the server, the account's id, name and phone", async () => {
     const id = await prepared();
-    await confirmAgentBooking(confirmBody(id), await guest());
+    await confirmAgentBooking(confirmBody(id), await client());
     const form = world.payForms[0];
     assert.equal(form.order, "consultant");
-    assert.equal(form.user, "temp");
+    assert.equal(form.user, "u1");
     assert.equal(form.cid, 7);
     assert.equal(form.time, "19:30");
     assert.equal(form.duration, "30");
-    assert.equal(form.name, "ريم");
+    assert.equal(form.name, "نورة");
     assert.equal(form.phone, "966551234567");
     assert.equal(form.acceptTerms, true);
     assert.equal(form.hasCoupon, false);
@@ -354,45 +388,103 @@ describe("confirm", () => {
     assert.equal(world.rateKeys.includes("ai-agent:link:966551234567"), true);
   });
 
-  test("a signed-in client: the session's name and phone, whatever the body says", async () => {
-    world.session = { id: "u1", name: "نورة", phone: "966551234567" };
-    const client = await getAgentClient(undefined);
-    const out = await prepareAgentBooking(booking(), client);
-    await confirmAgentBooking(confirmBody(out.draft.draftId, { name: "غيره", phone: "966500000000" }), client);
+  test("the session's name and phone, whatever the body says", async () => {
+    const id = await prepared();
+    await confirmAgentBooking(confirmBody(id, { name: "غيره", phone: "966500000000" }), await client());
     assert.equal(world.payForms[0].user, "u1");
     assert.equal(world.payForms[0].name, "نورة");
     assert.equal(world.payForms[0].phone, "966551234567");
   });
 
-  test("terms, body, name and phone are checked before the draft is claimed", async () => {
+  test("the card's name only when the account's doesn't fit, checked by the schema", async () => {
+    const signedIn = await as({ ...SIGNED_IN, name: "اسم طويل جداً أكثر من خمسة عشر حرفاً" });
+    const out = await prepareAgentBooking(booking(), signedIn);
+    const id = out.draft.draftId;
+    assert.equal((await confirmAgentBooking(confirmBody(id), signedIn)).reason, "name");
+    assert.equal((await confirmAgentBooking(confirmBody(id, { name: "ر" }), signedIn)).reason, "name");
+    assert.equal(world.drafts.get(id)!.state, "OPEN");
+    await confirmAgentBooking(confirmBody(id, { name: "ريم" }), signedIn);
+    assert.equal(world.payForms[0].name, "ريم");
+    assert.equal(world.payForms[0].phone, "966551234567");
+  });
+
+  test("a 20-character account name: the card's valid name is used, and confirm succeeds", async () => {
+    const long = "عبدالرحمن بن عبدالعزيز".slice(0, 20);
+    assert.equal(long.length, 20);
+    const signedIn = await as({ ...SIGNED_IN, name: long });
+    const out = await prepareAgentBooking(booking(), signedIn);
+    assert.equal(out.draft.contact, "name");
+    const confirmed = await confirmAgentBooking(confirmBody(out.draft.draftId, { name: "ريم" }), signedIn);
+    assert.equal(confirmed.ok, true);
+    assert.equal(world.payForms[0].name, "ريم");
+  });
+
+  test("a session name that fails the schema never blocks the card's name (checked in confirm itself)", async () => {
     const id = await prepared();
-    const client = await guest();
-    assert.equal((await confirmAgentBooking(confirmBody(id, { acceptTerms: false }), client)).reason, "terms");
-    assert.equal((await confirmAgentBooking({ draftId: "../x", acceptTerms: true }, client)).reason, "invalid_input");
-    assert.equal((await confirmAgentBooking(confirmBody(id, { name: "ر" }), client)).reason, "name");
-    assert.equal((await confirmAgentBooking(confirmBody(id, { phone: "12" }), client)).reason, "phone");
+    // a client whose name wasn't checked on the way in
+    const signedIn = { ...(await client()), name: "ا".repeat(20) };
+    const out = await confirmAgentBooking(confirmBody(id, { name: "ريم" }), signedIn);
+    assert.equal(out.ok, true);
+    assert.equal(world.payForms[0].name, "ريم");
+  });
+
+  test("a valid account name and a different card name: the account's is used", async () => {
+    const id = await prepared();
+    const out = await confirmAgentBooking(confirmBody(id, { name: "سلمى" }), await client());
+    assert.equal(out.ok, true);
+    assert.equal(world.payForms[0].name, "نورة");
+  });
+
+  test("terms and body are checked before the draft is claimed", async () => {
+    const id = await prepared();
+    const signedIn = await client();
+    assert.equal((await confirmAgentBooking(confirmBody(id, { acceptTerms: false }), signedIn)).reason, "terms");
+    assert.equal((await confirmAgentBooking({ draftId: "../x", acceptTerms: true }, signedIn)).reason, "invalid_input");
     assert.equal(world.drafts.get(id)!.state, "OPEN");
   });
 
-  test("another client's draft, an expired one, a used one", async () => {
+  test("a guest, a consultant and another role: sign_in, the draft untouched", async () => {
     const id = await prepared();
-    const other = await getAgentClient("b".repeat(32));
+    world.consultantOf.set("u1", 12);
+    const sessions = [null, { ...SIGNED_IN, role: "OWNER" }, { ...SIGNED_IN, role: "ADMIN" }];
+    for (const session of sessions) {
+      const out = await confirmAgentBooking(confirmBody(id), await as(session));
+      assert.equal(out.reason, "sign_in", session?.role ?? "guest");
+    }
+    assert.equal(world.drafts.get(id)!.state, "OPEN");
+    assert.equal(world.payForms.length, 0);
+  });
+
+  test("an account without a valid phone can't confirm", async () => {
+    const id = await prepared();
+    const out = await confirmAgentBooking(confirmBody(id), await as({ ...SIGNED_IN, phone: "12" }));
+    assert.equal(out.reason, "phone");
+    assert.equal(world.payForms.length, 0);
+  });
+
+  test("another account's draft, an old guest draft, an expired one, a used one", async () => {
+    const id = await prepared();
+    const other = await as({ ...SIGNED_IN, id: "u2" });
     assert.equal((await confirmAgentBooking(confirmBody(id), other)).reason, "expired");
 
+    // a guest draft from before sign-in was required: no account owns it
+    world.drafts.set("g1", { ...world.drafts.get(id)!, id: "g1", userId: null, guestKey: "k" });
+    assert.equal((await confirmAgentBooking(confirmBody("g1"), await as(SIGNED_IN))).reason, "expired");
+
     world.drafts.get(id)!.expiresAt = new Date(Date.now() - 1000);
-    assert.equal((await confirmAgentBooking(confirmBody(id), await guest())).reason, "expired");
+    assert.equal((await confirmAgentBooking(confirmBody(id), await client())).reason, "expired");
 
     const used = await prepared();
     world.drafts.get(used)!.state = "FAILED";
-    assert.equal((await confirmAgentBooking(confirmBody(used), await guest())).reason, "expired");
+    assert.equal((await confirmAgentBooking(confirmBody(used), await client())).reason, "expired");
     assert.equal(world.payForms.length, 0);
   });
 
   test("a double click gets the same link, without a second order", async () => {
     const id = await prepared();
-    const client = await guest();
-    const first = await confirmAgentBooking(confirmBody(id), client);
-    const second = await confirmAgentBooking(confirmBody(id), client);
+    const signedIn = await client();
+    const first = await confirmAgentBooking(confirmBody(id), signedIn);
+    const second = await confirmAgentBooking(confirmBody(id), signedIn);
     assert.deepEqual(second, first);
     assert.equal(world.payForms.length, 1);
   });
@@ -400,7 +492,7 @@ describe("confirm", () => {
   test("the slot taken after the draft: the nearest free slots, no order", async () => {
     const id = await prepared();
     world.taken.add(`7|${day()}|19:30`);
-    const out = await confirmAgentBooking(confirmBody(id), await guest());
+    const out = await confirmAgentBooking(confirmBody(id), await client());
     assert.equal(out.reason, "slot_taken");
     assert.equal(out.alternatives.length, 3);
     assert.equal(world.payForms.length, 0);
@@ -410,34 +502,34 @@ describe("confirm", () => {
   test("a price that changed since the draft stops before Pay", async () => {
     const id = await prepared();
     world.quote = okQuote({ base: 250, cost: 250, total: 288 });
-    assert.equal((await confirmAgentBooking(confirmBody(id), await guest())).reason, "price_changed");
+    assert.equal((await confirmAgentBooking(confirmBody(id), await client())).reason, "price_changed");
     assert.equal(world.payForms.length, 0);
   });
 
   test("payment links per phone per day", async () => {
     const id = await prepared();
     world.allowed = false;
-    assert.equal((await confirmAgentBooking(confirmBody(id), await guest())).reason, "limit");
+    assert.equal((await confirmAgentBooking(confirmBody(id), await client())).reason, "limit");
     assert.equal(world.payForms.length, 0);
   });
 
   test("Pay's failures: tabby's own message, a conflict as slot_taken", async () => {
     const id = await prepared({ paymentMethod: "tabby" });
     world.pay = () => ({ state: false, step: "tabby", message: "تابي غير متاح لهذا المبلغ" });
-    const tabby = await confirmAgentBooking(confirmBody(id), await guest());
+    const tabby = await confirmAgentBooking(confirmBody(id), await client());
     assert.equal(tabby.reason, "gateway");
     assert.equal(tabby.message, "تابي غير متاح لهذا المبلغ");
 
     const again = await prepared();
     world.pay = () => ({ state: false, step: "conflict", message: "x" });
-    const conflict = await confirmAgentBooking(confirmBody(again), await guest());
+    const conflict = await confirmAgentBooking(confirmBody(again), await client());
     assert.equal(conflict.reason, "slot_taken");
   });
 
   test("a redirect outside the gateways is never handed out", async () => {
     const id = await prepared();
     world.pay = () => redirect("https://evil.example/pay");
-    const out = await confirmAgentBooking(confirmBody(id), await guest());
+    const out = await confirmAgentBooking(confirmBody(id), await client());
     assert.equal(out.reason, "server_error");
     assert.equal(world.drafts.get(id)!.paymentUrl, null);
   });

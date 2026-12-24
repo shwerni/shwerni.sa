@@ -52,7 +52,7 @@ const longDigitRuns = (text: string) =>
 
 // the forbidden "outside action" phrases, read from the prompt itself so the check follows it
 export const FORBIDDEN_PHRASES: string[] = (() => {
-  const line = buildInstructions()
+  const line = buildInstructions("guest")
     .split("\n")
     .find((l) => l.startsWith("Forbidden phrases"));
   if (!line) throw new Error("the prompt has no Forbidden phrases line");
