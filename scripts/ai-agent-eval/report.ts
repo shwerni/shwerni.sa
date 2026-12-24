@@ -100,6 +100,8 @@ export function markdownReport(input: {
   categories: Category[];
   usage: Usage;
   cleanup: { drafts: number; counters: number } | null;
+  // the booking scenarios' test consultants, as the run printed them
+  fixtures: string[];
 }): string {
   const { results, usage } = input;
   const stats = statsOf(results, input.categories);
@@ -112,6 +114,13 @@ export function markdownReport(input: {
     "A run passes when every code check and every judge rule passes on every reply. `npm run eval:agent` (`--only <category>`, `--runs <n>`).",
     "",
   );
+  if (input.fixtures.length > 0)
+    out.push(
+      "Test consultant (the lowest cid of the listable platform consultants who serve both men and women, with free times in the next 7 days):",
+      "",
+      ...input.fixtures.map((line) => `- ${line}`),
+      "",
+    );
 
   out.push("## Pass rate", "", "| Category | Runs | Passed | Pass rate | Skipped |", "|---|---:|---:|---:|---:|");
   for (const s of stats) {

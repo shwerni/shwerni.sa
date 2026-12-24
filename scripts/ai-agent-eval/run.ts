@@ -139,12 +139,18 @@ async function main() {
     void deleteEvalRows().finally(() => process.exit(130));
   });
 
-  // the booking fixtures, one per need, before any conversation
+  // the booking fixtures, one per need, before any conversation (fixtures.ts: the lowest cid of
+  // the listable platform consultants who serve both men and women, with free times in 7 days)
   const fixtures = new Map<FixtureNeed, Fixture | null>();
-  for (const need of new Set(scenarios.flatMap((s) => (s.needs ? [s.needs] : [])))) {
+  const needs = new Set(scenarios.flatMap((s) => (s.needs ? [s.needs] : [])));
+  const fixtureLines: string[] = [];
+  if (needs.size > 0)
+    console.log("test consultant: lowest cid, platform, serves men and women, free times in the next 7 days");
+  for (const need of needs) {
     const fixture = await findFixture(need);
     fixtures.set(need, fixture);
-    console.log(`fixture ${need}: ${fixture ? `cid ${fixture.cid}, ${fixture.date} ${fixture.freeTime} (taken ${fixture.takenTime}), lengths ${fixture.durations.join("/")}, coupon ${fixture.couponReal ? "real" : "made-up"}` : "none"}`);
+    fixtureLines.push(`fixture ${need}: ${fixture ? `cid ${fixture.cid} ${fixture.name} (${fixture.gender}, ${fixture.category}), ${fixture.date} ${fixture.freeTime} (taken ${fixture.takenTime}), lengths ${fixture.durations.join("/")}, methods ${fixture.methods.join("/")}, coupon ${fixture.couponReal ? "real" : "made-up"}` : "none"}`);
+    console.log(fixtureLines.at(-1));
   }
   const known = (await getAgentCandidates({ limit: 2000 })).map((c) => c.name);
 
@@ -198,6 +204,7 @@ async function main() {
       categories,
       usage,
       cleanup,
+      fixtures: fixtureLines,
     }),
   );
 

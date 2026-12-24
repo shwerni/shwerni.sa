@@ -1,11 +1,15 @@
 // shwerni ai agent eval: real slots for the booking scenarios, read before a conversation starts
 // with the agent's own queries (read only), so a script can name a consultant, a free time and a
-// taken time that are true right now
+// taken time that are true right now. the consultant is picked by fixed rules, never by the
+// search's ranking: the lowest cid of the pool (a listable platform consultant who serves both
+// men and women, getEvalConsultantPool) that the name search finds, with free times in the next
+// 7 days and the need's lengths, methods or campaign
 
 // prisma data
 import { resolveConsultantPricing } from "@/data/event";
 import { getAgentCandidates } from "@/data/ai-agent/consultants";
 import { getAgentCoupons } from "@/data/ai-agent/offers";
+import { getEvalConsultantPool } from "@/data/ai-agent/eval";
 
 // lib
 import { agentAvailableTimes, bookingDays } from "@/lib/ai-agent/booking";
@@ -19,8 +23,8 @@ import { bareName, readable } from "./names";
 // types
 import type { Fixture, FixtureNeed } from "./types";
 
-// consultants read per search (the first ones with enough free times win)
-const SCAN = 40;
+// pool consultants checked, lowest cid first (the first one that fits wins)
+const SCAN = 60;
 const MIN_FREE_TIMES = 3;
 
 const tomorrowOf = (today: string) => {
@@ -58,8 +62,8 @@ const fits = (need: FixtureNeed, f: Fixture) =>
 const found = new Map<FixtureNeed, Fixture | null>();
 
 /**
- * a consultant with at least MIN_FREE_TIMES free times on one day from tomorrow on, that fits the
- * need; null when the database has none right now
+ * the first pool consultant (lowest cid) with at least MIN_FREE_TIMES free times on one day from
+ * tomorrow on, that fits the need; null when the database has none right now
  */
 export async function findFixture(need: FixtureNeed): Promise<Fixture | null> {
   if (found.has(need)) return found.get(need) ?? null;
@@ -67,7 +71,7 @@ export async function findFixture(need: FixtureNeed): Promise<Fixture | null> {
   const { date: today } = timeZone();
   const tomorrow = tomorrowOf(today);
   const days = bookingDays().filter((d) => d > today);
-  const candidates = await getAgentCandidates({ limit: SCAN });
+  const candidates = await getEvalConsultantPool(SCAN);
 
   for (const candidate of candidates) {
     // only a consultant the agent's name search finds by the name as a client types it (the

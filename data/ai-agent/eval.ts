@@ -1,15 +1,40 @@
 import "server-only";
 
-// shwerni ai agent: the evaluation runner's cleanup (npm run eval:agent). its conversations
+// shwerni ai agent: the evaluation runner's database side (npm run eval:agent). its conversations
 // prepare real drafts under made-up user ids that start with EVAL_KEY_PREFIX (older runs: guest
-// keys), and prepareBooking counts them in rate_limit under the same keys; this deletes those rows
-// and nothing else
+// keys), and prepareBooking counts them in rate_limit under the same keys; the cleanup deletes
+// those rows and nothing else. the booking scenarios' test consultant comes from a fixed pool
+// (getEvalConsultantPool), read only
 
 // prisma db
 import prisma from "@/lib/database/db";
 
+// prisma types
+import { ApprovalState, ConsultantState, GenderPreference } from "@/lib/generated/prisma/enums";
+
 // constants
 import { EVAL_KEY_PREFIX } from "@/constants/ai-agent/eval";
+
+/**
+ * the booking scenarios' test consultants, in a fixed order (lowest cid first): listable
+ * (status on, PUBLISHED, APPROVED, the same clause as the agent's search), a platform consultant
+ * (no center) who serves both men and women. the fixture takes the first one with free times
+ * @param limit how many to read
+ */
+export async function getEvalConsultantPool(limit: number) {
+  return prisma.consultant.findMany({
+    where: {
+      status: true,
+      statusA: ConsultantState.PUBLISHED,
+      approved: ApprovalState.APPROVED,
+      centerId: null,
+      preference: GenderPreference.BOTH,
+    },
+    select: { cid: true, name: true, gender: true, category: true },
+    orderBy: { cid: "asc" },
+    take: limit,
+  });
+}
 
 // the rate-limit keys prepareBooking writes for an eval client (lib/ai-agent/booking.ts)
 const EVAL_RATE_KEYS = [

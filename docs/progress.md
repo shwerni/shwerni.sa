@@ -8466,3 +8466,35 @@ Only `/shwerni-ai-agent`, behind the preview gate. AiBot, WhatsApp and the websi
   - The two conditions exclude each other, so `notificationPickNewSession` can't run from here. It's the only call site in this repo.
   - The likely fix is `=== SessionType.MULTIPLE` at line 107. That changes notifications, so it's left for a decision.
 - Next phases: 2 (the client's order tools, the link checker, `id="add-review"`), 3 (consultant mode), 4 (the Prisma models with `topic String`, then stop for `db push`), 5 (saved chats, and the account-deletion diff), 6 (retention).
+
+## 2026-12-24: AI Agent eval: a fixed test consultant for the booking scenarios
+
+- **The pick follows fixed rules, not the search ranking.** The booking scenarios' consultant is the lowest cid that meets all of these:
+  - Listable, with the same clause as the agent's search: status on, PUBLISHED, APPROVED.
+  - A platform consultant (`centerId` null).
+  - Serves both men and women (`preference = BOTH`).
+  - The agent's name search finds the consultant.
+  - At least 3 free times on one day in the next 7 days, plus the lengths, methods or campaign the scenario needs.
+- The pool is a read-only query, `getEvalConsultantPool` in `data/ai-agent/eval.ts`.
+- **The run prints the pick at the start** and writes it at the top of the report.
+- Before this, the fixture took the first fit by `sort_key` from the agent's own search. It moved with the live data and once landed on a women-only consultant, whose bio the model read.
+
+**Files:**
+- `data/ai-agent/eval.ts`
+- `scripts/ai-agent-eval/` `fixtures.ts`, `run.ts`, `report.ts`
+
+**Verified:**
+- tsc: 0 errors.
+- ESLint: clean.
+- `npm run eval:agent -- --only booking`: **18/27 (67%)**, with 3 skipped. This is the new booking baseline. Report: `docs/ai-agent-eval/2026-12-24-booking.md`.
+  - The bookable, multiDuration and tabby needs all picked cid 14, سحر الأحمري (FEMALE, FAMILY), on 2026-12-25 at 13:30 (13:30 free, 10:00 taken).
+  - The discounted need found no consultant (no running campaign in the pool), so its scenario is skipped, as before.
+
+**Investigation (no change):**
+- **The site never stops a client from booking a consultant whose audience doesn't match.**
+  - `Consultant.preference` (`MEN_ONLY`, `WOMEN_ONLY`, `BOTH`) is only displayed: the badge on the consultant page (`components/clients/consultants/consultant/profile.tsx:123`) and the center hero.
+  - The website booking form (`components/clients/consultants/reservation/`), `Pay` (`handlers/admin/order/payment.ts`), `quoteBooking`, the mobile booking routes and the agent's `prepareBooking`/`confirm` never read it.
+  - The site doesn't know the client's gender: `User` has no gender field, and the booking form doesn't ask. The only gender in `Pay` is the reconciliation's other party.
+- **The agent doesn't know the audience either.** `getAgentCandidates` and `getConsultant` never select `preference`.
+  - The model only sees the bio text, `about` (from `nabout`, 200 characters). That is where "للسيدات فقط" came from in the earlier run.
+  - So a women-only consultant whose bio doesn't say so looks like any other consultant to the agent.
