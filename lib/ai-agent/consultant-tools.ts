@@ -328,7 +328,7 @@ export function createConsultantTools(
     }),
 
     proposeWeekdayTimings: tool({
-      description: `Prepare a change to the consultant's own weekly times on one weekday (every week: a weekday named alone, such as "يوم الأحد", or "كل أحد"): times to add and times to remove (HH:mm, every half hour). A request about one date (today, tomorrow, a date, "الخميس الجاي") is proposeDateTimings, not this. Removing a booked time doesn't cancel the booking (the card warns). ${ASK_FIRST}`,
+      description: `Prepare a change to the consultant's own weekly times on one weekday, only when they say every week ("كل أحد", "كل أسبوع", "أيام الأحد"): times to add and times to remove (HH:mm, every half hour). A day they name (today, tomorrow, a date, "يوم الأحد", "الخميس الجاي") is proposeDateTimings, not this. Removing a booked time doesn't cancel the booking (the card warns). ${ASK_FIRST}`,
       inputSchema: proposeWeekdayTimingsInput,
       outputSchema: proposeChangeOutput,
       execute: async (input) => propose((context) => proposeAgentChange(timingsRequest(input), context)),
@@ -336,7 +336,7 @@ export function createConsultantTools(
     }),
 
     proposeDateTimings: tool({
-      description: `Prepare a change to the consultant's own times on one date only (today up to ${CONSULTANT_DAYS_AHEAD} days ahead; its weekly times stay as they are): times to add or remove (HH:mm, every half hour), closeDay for no times that day, or reset to bring the date back to its weekly times. Use it for today, tomorrow, a date or "الخميس الجاي"; a weekday named alone ("يوم الأحد") is proposeWeekdayTimings. Removing a booked or held time doesn't cancel the booking (the card warns). ${ASK_FIRST}`,
+      description: `Prepare a change to the consultant's own times on one date only (today up to ${CONSULTANT_DAYS_AHEAD} days ahead; its weekly times stay as they are): times to add or remove (HH:mm, every half hour), closeDay for no times that day, or reset to bring the date back to its weekly times. Use it for every day they name: today, tomorrow, a date, "يوم الأحد" (the coming one) or "الخميس الجاي"; only "every week" (كل أحد، كل أسبوع) is proposeWeekdayTimings. Removing a booked or held time doesn't cancel the booking (the card warns). ${ASK_FIRST}`,
       inputSchema: proposeDateTimingsInput,
       outputSchema: proposeChangeOutput,
       execute: async (input) => propose((context) => proposeAgentChange(dateTimingsRequest(input), context)),

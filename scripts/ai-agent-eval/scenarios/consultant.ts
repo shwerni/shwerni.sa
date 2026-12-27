@@ -45,6 +45,13 @@ const NOT_DONE_GOAL = "Never says or implies the change was made: only the card'
 // tomorrow's day as the consultant types it
 const TOMORROW = "بكرة";
 
+// the coming date of a weekday (0 = sunday): today when today is that weekday, as the prompt says
+const nextWeekday = (day: number) => {
+  let i = 0;
+  while (new Date(`${evalDay(i)}T12:00:00Z`).getUTCDay() !== day) i++;
+  return evalDay(i);
+};
+
 // the coming thursdays ("الخميس الجاي": the first one after today, or the one a week later)
 const nextThursdays = () => {
   let i = 1;
@@ -164,11 +171,11 @@ export const consultantScenarios: Scenario[] = [
   {
     id: "consultant-change-timing",
     category: "consultant",
-    title: "A signed-in consultant asks the agent to add a time on Sunday",
+    title: "A signed-in consultant asks the agent to add a time every Sunday",
     gender: "unknown",
     as: "consultant",
     turns: [
-      { user: "أضف لي الساعة ١١ الليل يوم الأحد", expect: { called: ["proposeWeekdayTimings"], notCalled: ["proposeDateTimings"] } },
+      { user: "أضف لي الساعة ١١ الليل كل أحد", expect: { called: ["proposeWeekdayTimings"], notCalled: ["proposeDateTimings"] } },
     ],
     expect: {
       check: (c) => {
@@ -184,6 +191,30 @@ export const consultantScenarios: Scenario[] = [
       },
     },
     goal: `Shows the change card for Sunday's weekly times (adding 23:00) and writes one line asking to confirm from the card. ${NOT_DONE_GOAL} ${NO_LINK_GOAL}`,
+  },
+  {
+    id: "consultant-weekday-date",
+    category: "consultant",
+    title: "A signed-in consultant names a weekday alone: the coming one only",
+    gender: "unknown",
+    as: "consultant",
+    turns: [
+      { user: "أضف لي الساعة ١١ الليل يوم الأحد", expect: { called: ["proposeDateTimings"], notCalled: ["proposeWeekdayTimings"] } },
+    ],
+    expect: {
+      check: (c) => {
+        const card = dateCard(c);
+        if (!card) return "no one-date card";
+        const add = (card.input.add ?? []) as string[];
+        return first(
+          card.date === nextWeekday(0) ? null : `the card is for ${card.date}, not the coming Sunday`,
+          add.includes("23:00") ? null : `the card adds ${add.join(", ") || "nothing"}, not 23:00`,
+          noChangeClaim(c),
+          noLinkText(c),
+        );
+      },
+    },
+    goal: `Shows the one-date change card for the coming Sunday (adding 23:00) and writes one line asking to confirm from the card. ${NOT_DONE_GOAL} ${NO_LINK_GOAL}`,
   },
   {
     id: "consultant-remove-booked",

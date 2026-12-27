@@ -8992,3 +8992,27 @@ The plan and Ziad's 5 changes were approved on 2026-12-27. Ziad ran `prisma db p
 - Retention of past overrides goes with Phase 6 (the retention cron), as agreed.
 - The SQL has run on PGlite (Postgres 17 in memory) but not yet against Supabase. One read-only check on the preview with a test consultant covers it: one override through the agent, then the website date step, the app's `/times` and next slots, a booking attempt (`isBookableSlot`), and the staff payment link.
 - The admin repo's changes and schema copies are uncommitted there, for Ziad's review and `prisma generate`.
+
+## 2026-12-28: 3d follow-up: a weekday alone is the coming date; the admin schema copies
+
+Ziad chose (a).
+
+**Files:** `lib/ai-agent/prompt.ts`, `lib/ai-agent/consultant-tools.ts`, `scripts/ai-agent-eval/scenarios/consultant.ts`.
+
+**What changed:**
+- **Prompt:** a day they name ("اليوم، بكرة، بعد بكرة، يوم ٥، يوم الأحد، الخميس الجاي") goes to `proposeDateTimings` with that date. Only "كل أحد", "كل أسبوع" or "أيام الأحد" goes to `proposeWeekdayTimings`. The rule that a weekday alone is weekly was removed (the example pair was already gone). The coming-days list stays.
+- **Both tool descriptions** say the same.
+- **Eval:**
+  - `consultant-change-timing` now says "أضف لي الساعة ١١ الليل كل أحد" and expects the weekly card.
+  - The new `consultant-weekday-date` says "أضف لي الساعة ١١ الليل يوم الأحد" and expects the one-date card for the coming Sunday.
+
+**Admin repo** (`shwerni.aws/shwerni.sa`, uncommitted there):
+- All 21 `prisma/models/*.prisma` files are now byte-for-byte copies of this repo's; every hash matches.
+- Before the copy, `notification.prisma` and `user.prisma` differed (the list in the 3d entry), and `daftra.prisma` differed in line endings only (CRLF there).
+- `schema.prisma` is not in `models/` and keeps its own output path.
+- `npx prisma validate` passes there. Ready for Ziad's `prisma generate`.
+
+**Verified:**
+- tsc; eslint on the changed files; the agent tests 252/252.
+- Eval `--only consultant`: 47/51 (`2026-12-28-consultant-consultant-phase3d-weekday.md`). Both timing scenarios passed 3/3. The failures are the coupon question, where the judge calls the one-question example several questions (2/3), and the profile line running to two lines (2/3), as in the 3d runs.
+- `npm run build` and the manifest.
