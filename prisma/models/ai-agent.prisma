@@ -1,7 +1,11 @@
-// the shwerni ai agent's booking drafts: prepareBooking saves one (the price and slot checked on
-// the server), the summary card's confirm uses it once to create the order and its payment link.
-// no relations, so no existing table changes. the main site owns this model; the admin
-// dashboard keeps a copy so its db push never drops the table
+// the shwerni ai agent's own tables: booking drafts, the consultant's pending changes and their
+// log, and the saved chats (consent, conversations, messages). no relations to existing models
+// (userId and cid are plain columns), so no existing table changes. the main site owns these
+// models; the admin dashboard keeps a copy so its db push never drops the tables
+
+// ---------- booking drafts ----------
+// prepareBooking saves one (the price and slot checked on the server), the summary card's confirm
+// uses it once to create the order and its payment link
 
 enum AiAgentDraftState {
   OPEN // saved by prepareBooking, waiting for the client's confirm
@@ -35,4 +39,109 @@ model AiAgentBookingDraft {
   @@index([guestKey, createdAt])
   @@index([userId, createdAt])
   @@map("ai_agent_booking_drafts")
+}
+
+// ---------- the consultant's changes ----------
+// a write tool only saves a pending change (checked on the server) and shows its card; the card's
+// confirm applies it once, with the dashboard's own functions, and logs it
+
+enum AiAgentChangeKind {
+  WEEKDAY_TIMINGS // one weekday's weekly times
+  COUPON_CREATE
+  COUPON_DELETE
+  PRICES // base costs and packages
+  DISCOUNT_MEMBERSHIP // join or leave a discount
+}
+
+enum AiAgentChangeState {
+  PENDING // saved by a write tool, waiting for the card's confirm
+  APPLYING // claimed by a confirm (compare-and-set from PENDING)
+  APPLIED // applied and logged
+  FAILED // the confirm stopped (changed since, limit, refused …)
+}
+
+model AiAgentPendingChange {
+  id        String             @id @default(cuid()) // the changeId the card sends back
+  userId    String // the session's user
+  cid       Int // the session's platform consultant
+  kind      AiAgentChangeKind
+  payload   Json // what to apply, checked on the server
+  before    Json // the current state when proposed (compared again at confirm)
+  after     Json // the state once applied (the card's after)
+  warnings  Json               @default("[]") // the card's warnings
+  state     AiAgentChangeState @default(PENDING)
+  failure   String? // the reason code when FAILED
+  expiresAt DateTime
+  appliedAt DateTime?
+  createdAt DateTime           @default(now())
+
+  @@index([cid, createdAt])
+  @@map("ai_agent_pending_changes")
+}
+
+// one row per applied change
+model AiAgentChangeLog {
+  id        String            @id @default(cuid())
+  changeId  String            @unique // the AiAgentPendingChange it applied
+  cid       Int
+  userId    String
+  kind      AiAgentChangeKind
+  before    Json
+  after     Json
+  source    String            @default("ai-agent")
+  createdAt DateTime          @default(now())
+
+  @@index([cid, createdAt])
+  @@map("ai_agent_change_logs")
+}
+
+// ---------- saved chats ----------
+// a signed-in user's conversations, kept only after consent
+
+enum AiAgentMode {
+  CLIENT
+  CONSULTANT
+}
+
+enum AiAgentRole {
+  USER
+  ASSISTANT
+}
+
+model AiAgentConsent {
+  id         String   @id @default(cuid())
+  userId     String
+  version    String // AI_AGENT_TERMS_VERSION
+  acceptedAt DateTime @default(now())
+
+  @@unique([userId, version])
+  @@map("ai_agent_consents")
+}
+
+model AiAgentConversation {
+  id              String           @id @default(cuid())
+  userId          String
+  mode            AiAgentMode
+  topic           String // set by code from a constants list, never from the client's text (sidebar label)
+  hadBooking      Boolean          @default(false) // prepareBooking returned a draft here
+  safetyTriggered Boolean          @default(false)
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  messages        AiAgentMessage[]
+
+  @@index([userId, updatedAt])
+  @@index([updatedAt])
+  @@map("ai_agent_conversations")
+}
+
+model AiAgentMessage {
+  id             String              @id @default(cuid())
+  conversationId String
+  role           AiAgentRole
+  parts          Json // cleaned text plus tool parts in their stored shape (no urls, tokens or draft ids)
+  createdAt      DateTime            @default(now())
+  conversation   AiAgentConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+  @@map("ai_agent_messages")
 }

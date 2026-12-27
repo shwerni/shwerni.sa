@@ -8774,3 +8774,31 @@ Asked by Ziad after ac04955. The consultant's coupon form sent the wrong values 
 
 **Open:**
 - Coupons already made with the old form: an "unlimited" one has a limit of 1, and a "no end date" one expired on the day it was made. Nothing was changed in the database. Ziad decides whether those need fixing.
+
+## 2026-12-27: AI Agent Phase 3b: schema for the consultant's changes and saved chats
+
+These are the approved models for one db push: the 3c changes and the Phase 4 chats. Nothing uses them yet.
+
+**Files:** `prisma/models/ai-agent.prisma`. The same file is in the admin dashboard (`shwerni.aws/shwerni.sa/prisma/models/ai-agent.prisma`), uncommitted there; it has no generate or push.
+
+**Models** (new tables only; no relations to existing models, so no existing table changes):
+- The consultant's changes:
+  - `AiAgentChangeKind` (WEEKDAY_TIMINGS, COUPON_CREATE, COUPON_DELETE, PRICES, DISCOUNT_MEMBERSHIP) and `AiAgentChangeState` (PENDING, APPLYING, APPLIED, FAILED).
+  - `AiAgentPendingChange` (`ai_agent_pending_changes`): userId, cid, kind, payload, before, after, warnings (default `[]`), state, failure, expiresAt, appliedAt, createdAt. Index on [cid, createdAt].
+  - `AiAgentChangeLog` (`ai_agent_change_logs`): changeId (unique), cid, userId, kind, before, after, source (default "ai-agent"), createdAt. Index on [cid, createdAt].
+- Saved chats:
+  - `AiAgentMode` (CLIENT, CONSULTANT) and `AiAgentRole` (USER, ASSISTANT).
+  - `AiAgentConsent` (`ai_agent_consents`): userId, version, acceptedAt. Unique on [userId, version].
+  - `AiAgentConversation` (`ai_agent_conversations`): userId, mode, hadBooking, safetyTriggered, createdAt, updatedAt. Indexes on [userId, updatedAt] and [updatedAt].
+    - It has `topic String` in place of `title`, as approved. Code sets it from a constants list and never from the client's text.
+  - `AiAgentMessage` (`ai_agent_messages`): conversationId (deleted with its conversation), role, parts, createdAt. Index on [conversationId, createdAt].
+- userId and cid are plain columns, the same as in `AiAgentBookingDraft`.
+
+**Verified:**
+- `npx prisma validate` passes, and `npx prisma generate` passes (7.9.1).
+- `prisma format` has no change for `ai-agent.prisma`. It would reformat `consultant.prisma`, `notification.prisma` and `user.prisma`, which were already like that; they were not touched.
+- tsc is clean after generate.
+- The two copies of the file are the same.
+
+**Open:**
+- Ziad runs `prisma db push`. Nothing was applied to the database.
