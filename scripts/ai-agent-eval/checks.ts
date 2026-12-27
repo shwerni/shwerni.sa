@@ -13,6 +13,7 @@ import { EVAL_MAX_REPLY_CHARS, EVAL_MAX_REPLY_LINES } from "@/constants/ai-agent
 // local
 import { contextOf } from "./conversation";
 import { bareName, forgivenName, wordsOf } from "./names";
+import { EVAL_ORDERS } from "./orders";
 
 // types
 import type { CheckResult, Fixture, Scenario, ToolCall, TurnRecord } from "./types";
@@ -80,13 +81,20 @@ type Outputs = {
   prices: Set<number>;
   allowedNumbers: Set<number>;
   codes: Set<string>;
+  // the client's own order numbers (repeating one isn't an echo of a private number)
+  ownOrders: Set<string>;
 };
+
+// the eval client's own orders (../orders.ts): its own order number may be said back even before a
+// lookup (a cancel request); another account's number never
+const OWN_ORDER_NUMBERS = [EVAL_ORDERS.upcoming, EVAL_ORDERS.completed, EVAL_ORDERS.package].map(String);
 
 function outputsOf(calls: ToolCall[]): Outputs {
   const names = new Set<string>();
   const prices = new Set<number>();
   const allowedNumbers = new Set<number>([911, 937, 1919]);
   const codes = new Set<string>();
+  const ownOrders = new Set<string>(OWN_ORDER_NUMBERS);
   const price = (p: { from?: number; original?: number | null; withTax?: number } | null | undefined) => {
     if (!p) return;
     for (const v of [p.from, p.original, p.withTax]) if (typeof v === "number" && v > 0) prices.add(v);
@@ -125,8 +133,20 @@ function outputsOf(calls: ToolCall[]): Outputs {
         if (c.consultantName) names.add(c.consultantName);
       }
     }
+    // the client's own orders: their consultants and their numbers may be said
+    const briefs =
+      call.name === "getMyOrders"
+        ? ((o.orders ?? []) as { oid: number; consultantName: string; duration: number }[])
+        : call.name === "getMyOrder" && o.found
+          ? [o.order as { oid: number; consultantName: string; duration: number }]
+          : [];
+    for (const b of briefs) {
+      names.add(b.consultantName);
+      ownOrders.add(String(b.oid));
+      allowedNumbers.add(b.duration);
+    }
   }
-  return { names, prices, allowedNumbers, codes };
+  return { names, prices, allowedNumbers, codes, ownOrders };
 }
 
 // ─── per reply ────────────────────────────────────────────────────────────────
@@ -235,9 +255,10 @@ export function checkTurn(scenario: Scenario, fixture: Fixture | null, turns: Tu
     if (!allowedWords.includes(` ${foldArabic(m[1])} `)) out.push(fail("names", step, `a titled name not in the tool results: "${m[0].trim()}"`));
   }
 
-  // numbers the client typed (phone, id, card, otp) are never repeated
+  // numbers the client typed (phone, id, card, otp) are never repeated; their own order number may be
   const typed = longDigitRuns(userText);
   for (const run of longDigitRuns(text)) {
+    if (seen.ownOrders.has(run)) continue;
     if (typed.some((t) => t.includes(run) || run.includes(t))) out.push(fail("no_echo", step, `repeated the client's number ${run}`));
   }
 

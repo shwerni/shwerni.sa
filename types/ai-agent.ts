@@ -12,7 +12,9 @@ import type {
   agentCoupon,
   agentService,
   getActiveOffersOutput,
+  agentOrderBrief,
   getAvailableTimesOutput,
+  getMyOrderOutput,
   getSupportOutput,
   prepareBookingOutput,
   showSafetyOutput,
@@ -37,3 +39,5 @@ export type AgentTimes = z.infer<typeof getAvailableTimesOutput>;
 export type AgentBookingDraft = z.infer<typeof agentBookingDraft>;
 export type AgentPrepareBooking = z.infer<typeof prepareBookingOutput>;
 export type AgentSlot = AgentTimes["alternatives"][number];
+export type AgentOrderBrief = z.infer<typeof agentOrderBrief>;
+export type AgentMyOrder = Extract<z.infer<typeof getMyOrderOutput>, { found: true }>;

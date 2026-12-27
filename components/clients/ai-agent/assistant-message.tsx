@@ -15,6 +15,8 @@ import { TimeSlots } from "@/components/clients/ai-agent/time-slots";
 import { SlotChips } from "@/components/clients/ai-agent/slot-chips";
 import { BookingSummary } from "@/components/clients/ai-agent/booking-summary";
 import { SignInCard } from "@/components/clients/ai-agent/sign-in-card";
+import { OrderCards } from "@/components/clients/ai-agent/order-cards";
+import { OrderDetails } from "@/components/clients/ai-agent/order-details";
 
 // constants
 import { SUPPORT_LABEL, SUPPORT_WHATSAPP } from "@/constants/ai-agent/copy";
@@ -83,6 +85,15 @@ function Part({ part, running, onSend, disabled }: Omit<Props, "message"> & { pa
       return <SlotChips slots={part.output.alternatives} onSend={onSend} disabled={disabled} />;
     case "tool-showSignIn":
       return <SignInCard signIn={part.output} />;
+    case "tool-getMyOrders":
+      if (part.output.note === "limit")
+        return <SupportCard support={{ url: SUPPORT_WHATSAPP, label: SUPPORT_LABEL, reason: "other" }} />;
+      return <OrderCards orders={part.output.orders} onSend={onSend} disabled={disabled} />;
+    case "tool-getMyOrder":
+      if (part.output.found) return <OrderDetails details={part.output} />;
+      if (part.output.reason === "limit")
+        return <SupportCard support={{ url: SUPPORT_WHATSAPP, label: SUPPORT_LABEL, reason: "other" }} />;
+      return null;
     default:
       return null;
   }

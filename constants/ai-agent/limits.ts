@@ -36,6 +36,9 @@ export const MAX_HISTORY_MESSAGES = 12;
 // requests per ip (the chat endpoint's burst limit, lib/rate-limit.ts)
 export const AI_AGENT_BURST: RateLimitConfig = { limit: 20, window: "1 m" };
 
+// link checker requests per ip (/shwerni-ai-agent/go/…, its burst limit)
+export const AI_AGENT_GO_BURST: RateLimitConfig = { limit: 20, window: "1 m" };
+
 // client messages per day: a guest per guest cookie, and per ip (a cleared cookie doesn't reset
 // it; higher, since many phones share a carrier's ip); a signed-in account per user. over a cap
 // the reply is the customer service card and the model doesn't run
@@ -102,6 +105,20 @@ export const AI_AGENT_CONFIRM_BURST: RateLimitConfig = { limit: 10, window: "1 m
 
 // free slots offered when the asked one is taken (same consultant, nearest first)
 export const MAX_SLOT_ALTERNATIVES = 3;
+
+// ─── orders ───────────────────────────────────────────────────────────────────
+
+// order lookups per signed-in client per day: getMyOrders, getMyOrder and each link checker
+// redirect (/shwerni-ai-agent/go/…) count. over it → the support card (the link checker: 429)
+export const AI_AGENT_ORDER_LOOKUPS_DAY: RateLimitConfig = { limit: 40, window: "1 d" };
+
+// the order cards getMyOrders shows, and the client's latest paid orders it reads to pick them
+export const MAX_ORDER_CARDS = 3;
+export const ORDER_CANDIDATES = 20;
+
+// a completed session can be reviewed for this many days (acceptNewreview publishes a review only
+// when the consultant had a paid order with that name in the last 10 days)
+export const REVIEW_WINDOW_DAYS = 10;
 
 // the guest's own cookie (a random id; the guest's daily message count is bound to its hash), set
 // by the chat endpoint

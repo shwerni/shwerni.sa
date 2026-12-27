@@ -103,7 +103,8 @@ export default function AddYourReview({
     );
 
   return (
-    <div className="w-10/12 mx-auto">
+    // add-review: the anchor the ai agent's review button opens (/consultants/<cid>#add-review)
+    <div id="add-review" className="w-10/12 mx-auto">
       {/* header — matches ConsultantReviews title style */}
       <div className="inline-flex items-center gap-2 mb-3">
         <Send className="w-4 h-4 text-theme" />

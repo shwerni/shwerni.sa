@@ -38,11 +38,13 @@ export async function getEvalConsultantPool(limit: number, audience: GenderPrefe
   });
 }
 
-// the rate-limit keys prepareBooking writes for an eval client (lib/ai-agent/booking.ts)
+// the rate-limit keys prepareBooking (lib/ai-agent/booking.ts) and the order tools
+// (lib/ai-agent/orders.ts) write for an eval client
 const EVAL_RATE_KEYS = [
   `ai-agent:draft:user:${EVAL_KEY_PREFIX}`,
   `ai-agent:draft:guest:${EVAL_KEY_PREFIX}`,
   `ai-agent:draft-ip:${EVAL_KEY_PREFIX}`,
+  `ai-agent:orders:${EVAL_KEY_PREFIX}`,
 ];
 
 /**

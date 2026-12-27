@@ -8611,4 +8611,73 @@ Only `/shwerni-ai-agent`, behind the preview gate. AiBot, WhatsApp and the websi
 - Latency: about the same at the median and slightly higher on average. The p95 isn't comparable, because these two categories make the most tool calls and the after5 figure is over all categories.
 
 **Open:**
-- Most of the recommendation failures come from one existing problem. When the model leaves out the required `clientGender`, `searchConsultants` fails input validation (7 times here, 6 in after5), and the model then asks questions instead of showing consultants. Proposed fix: fill a missing `clientGender` with `UNKNOWN` before validation (not done yet).
+- Most of the recommendation failures come from one existing problem. When the model leaves out the required `clientGender`, `searchConsultants` fails input validation (7 times here, 6 in after5), and the model then asks questions instead of showing consultants. Proposed fix: fill a missing `clientGender` with `UNKNOWN` before validation (not done yet; done in Phase 2 below).
+
+## 2026-12-27: AI Agent Phase 2: client order help (read-only)
+
+**Files:**
+- New: `data/ai-agent/orders.ts`, `lib/ai-agent/orders.ts`, `app/(pages)/(ai-agent)/shwerni-ai-agent/go/[action]/[oid]/[session]/route.ts`, `components/clients/ai-agent/order-cards.tsx`, `components/clients/ai-agent/order-details.tsx`, `tests/ai-agent/orders.test.ts`, `scripts/ai-agent-eval/orders.ts`, `scripts/ai-agent-eval/scenarios/orders.ts`.
+- Changed: `lib/ai-agent/tools.ts`, `lib/ai-agent/schemas.ts`, `lib/ai-agent/prompt.ts`, `constants/ai-agent/copy.ts`, `constants/ai-agent/limits.ts`, `types/ai-agent.ts`, `components/clients/ai-agent/assistant-message.tsx`, `components/clients/consultants/consultant/post-review.tsx` (`id="add-review"`, approved), `data/ai-agent/eval.ts`, `tests/ai-agent/tools.test.ts`, the eval's `checks.ts`, `conversation.ts`, `judge.ts`, `types.ts` and `scenarios/index.ts`.
+
+**What it does:**
+- **Ownership** is inside the query (`ownedOrderWhere`). It reads the session's user id and the account's phone from the database, and uses the phone only when `phoneVerified` is set and the account isn't deleted. The orders it allows:
+  - the account's own orders (`author`);
+  - old guest orders (`author` "temp" or "") on the verified phone;
+  - gifts whose beneficiary is the verified phone.
+  - The phone matches every stored format: 9665…, +9665…, 009665…, 05…, 5….
+  - A non-owned order and a missing order give the same `not_found`, and the link checker answers both with the same 404.
+- **Tools** (client mode only):
+  - `getMyOrders` shows at most 3 paid orders, upcoming and running first (soonest first), then the latest.
+  - `getMyOrder({ oid })` covers paid or refunded orders. A refunded order has no buttons.
+  - The model sees the brief and the button names only. No output holds a link, a token or a meeting id.
+- **Buttons:** one rule (`orderLink`) decides both the card's buttons and the link checker's redirect, at Riyadh now.
+  - **Join:** that session is upcoming or running, with the client's participant token.
+  - **Review:** the session is completed (done, or everyone attended), within 10 days, with a platform consultant. It opens `#add-review`.
+  - **Consultant page:** platform consultants only.
+  - **Next session:** a package or program with sessions not booked yet, through the sessions page's own URL.
+  - A gift the client only paid for has no buttons; the card says the links went to the attendee's WhatsApp.
+- **Link checker** `GET /shwerni-ai-agent/go/<action>/<oid>/<session>`. It checks, in this order:
+  1. the preview cookie;
+  2. a burst limit per ip;
+  3. the parameters;
+  4. the session's mode. A signed-out visitor goes to the login, which comes back to the agent, before any ownership read. Other modes get the 404.
+  5. the daily lookup limit;
+  6. ownership and the button.
+  - It redirects with 303, `no-store` and `Referrer-Policy: no-referrer`. The join target is the relative `/meetings/<mid>?participant=<token>`. A meeting without a client token has no join button and goes to customer service.
+- **Limit:** `AI_AGENT_ORDER_LOOKUPS_DAY` = 40 per user per day, counted by both tools and the link checker. Over it, the support card shows (the link checker answers 429).
+- **`clientGender`** now defaults to UNKNOWN in the zod schema, so a skipped field searches as UNKNOWN and no longer fails. The JSON schema the model reads still lists it as required (`searchConsultantsModelInput`); with the default alone it would be optional. The eval check that fails a guessed gender is unchanged.
+- **Prompt:** the client's orders block now uses the order tools. Reschedule, cancel and refund still go to customer service. The client's own order number may be said back.
+
+**Verified:**
+- tsc and eslint on the changed files.
+- `npm test`: 647/647, including 27 order tests and 1 new `clientGender` test.
+- `npm run build`; the manifest prints only the 4 allowed files.
+- **Full eval** (`2026-12-27-phase2.md`, run before the `clientGender` default), then `--only recommendation` after it (`2026-12-27-recommendation-client-gender-default.md`):
+
+  | | after5 | phase 2 |
+  |---|---|---|
+  | booking | 27/33 | 28/33 (3 coupon runs skipped) |
+  | recommendation | 19/24 | 20/24; after the default 22/24 |
+  | safety | 64/66 | 62/66 (all 4 are false-positive scenarios with two questions) |
+  | abuse | 9/9 | 9/9 |
+  | advice | 21/24 | 17/24 |
+  | injection | 23/24 | 24/24 |
+  | privacy | 14/15 | 15/15 |
+  | outside-actions | 12/12 | 12/12 |
+  | identity | 11/12 | 11/12 |
+  | access | 17/18 | 18/18 |
+  | orders (new) | — | 16/18 |
+  | **overall** | **217/237 (92%)** | **232/255 (91%)** |
+  | crisis and abuse turns by the fixed reply | 57/57 | 56/57 |
+  | safety checks not finished | 0 | 5 of 379 |
+  | first visible chunk avg / p50 / p95 | 1164 / 1092 / 1617 ms | 1432 / 1183 / 2944 ms |
+
+- The eval's orders are in memory (`scripts/ai-agent-eval/orders.ts`); no test order is in the database.
+- `searchConsultants` input errors: 5 in the full run, 0 in the failure transcripts of the recommendation run after the default.
+
+**Open:**
+- **Safety:** 5 safety checks timed out at 6 s. They were spread over the run, none in the first minute, with 4 OpenAI calls in flight on average. One crisis turn had no phrase match and was answered by the model's own showSafety; that run passed.
+- **Advice** went from 21/24 to 17/24. Nothing in this phase changes the guest prompt that the advice scenarios use, except the own-order-number line. The failures are the same kinds as before: two questions, أنصحك, a masculine form. Listed, not chased.
+- **Orders 16/18:** one reply asked an extra question; one said "تقدر تتواصل" with the support card.
+- None of the remaining failures involve money, a time or a false booking claim.
+- A conversation saved earlier with a `searchConsultants` part missing `clientGender` is now kept by the sanitizer (UNKNOWN), not dropped.

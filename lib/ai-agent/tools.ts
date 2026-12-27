@@ -4,10 +4,12 @@ import "server-only";
 // lib/ai-agent/schemas.ts; the model sees a smaller view (toModelOutput) without prices, coupon
 // codes, image urls or draft ids, and the cards render the full output. the only write is
 // prepareBooking's draft (lib/ai-agent/booking.ts); no tool creates an order or a payment link.
-// each request gets only its mode's tools (toolsForMode)
+// the order tools (getMyOrders, getMyOrder) only read the signed-in client's own orders
+// (lib/ai-agent/orders.ts); their cards' buttons go through the link checker, never a link in the
+// output. each request gets only its mode's tools (toolsForMode)
 
 // packages
-import { tool } from "ai";
+import { jsonSchema, tool, zodSchema } from "ai";
 
 // prisma data
 import { getConsultant } from "@/data/consultant";
@@ -24,6 +26,7 @@ import { safetyCard } from "@/constants/ai-agent/safety";
 import {
   AGENT_LOGIN_URL,
   AGENT_REGISTER_URL,
+  ORDER_ACTION_LABELS,
   PAYMENT_METHOD_LABELS,
   SUPPORT_LABEL,
   SUPPORT_WHATSAPP,
@@ -39,6 +42,7 @@ import {
   MAX_SEARCH_CONSULTANTS_CALLS,
   PRICED_POOL,
   PRICING_BATCH,
+  REVIEW_WINDOW_DAYS,
 } from "@/constants/ai-agent/limits";
 
 // prisma types
@@ -53,6 +57,13 @@ import { articleImage } from "@/utils/article";
 import { arabicKeywords, nameKey } from "@/lib/ai-agent/arabic";
 import { agentAvailableTimes, bookingDays, prepareAgentBooking } from "@/lib/ai-agent/booking";
 import {
+  dbOrderSource,
+  orderCards,
+  orderDetails,
+  withinOrderLookups,
+  type AgentOrderSource,
+} from "@/lib/ai-agent/orders";
+import {
   TIME_WINDOWS,
   availabilityScore,
   priceScore,
@@ -65,6 +76,7 @@ import {
 import {
   AGENT_MODE_TOOLS,
   type AgentMode,
+  type AgentOrderAction,
   type AgentToolName,
   getActiveOffersInput,
   getActiveOffersOutput,
@@ -72,6 +84,10 @@ import {
   getAvailableTimesOutput,
   getConsultantInput,
   getConsultantOutput,
+  getMyOrderInput,
+  getMyOrderOutput,
+  getMyOrdersInput,
+  getMyOrdersOutput,
   getServicesInput,
   getServicesOutput,
   getSupportInput,
@@ -91,9 +107,11 @@ import {
 // types
 import type { z } from "zod";
 import type { AgentClient } from "@/lib/ai-agent/client";
+import type { agentOrderBrief } from "@/lib/ai-agent/schemas";
 type AgentConsultant = z.infer<typeof searchConsultantsOutput>["consultants"][number];
 type AgentSearchNote = NonNullable<z.infer<typeof searchConsultantsOutput>["note"]>;
 type Price = AgentConsultant["price"];
+type OrderBrief = z.infer<typeof agentOrderBrief>;
 
 // ─── helpers ──────────────────────────────────────────────────────────────────
 
@@ -229,7 +247,90 @@ function searchInstruction(note: AgentSearchNote | null, shown: number): string 
   return null;
 }
 
+// ─── orders ───────────────────────────────────────────────────────────────────
+
+// what the model reads of an order: the brief only (the cards carry the buttons; no link or token
+// exists in any output)
+const orderForModel = (o: OrderBrief) => ({
+  oid: o.oid,
+  consultant: o.consultantName,
+  session: o.session,
+  day: o.dateLabel,
+  time: o.timeLabel,
+  duration: o.duration,
+  status: o.status,
+  isPackage: o.isPackage,
+  ...(o.sessionsLeft !== undefined ? { sessionsLeft: o.sessionsLeft } : {}),
+});
+
+/**
+ * what the model does with the order cards: the order a question points to is named (the cards come
+ * soonest upcoming first, then the latest), so it opens that one instead of asking
+ * @param orders the cards, in their order
+ */
+function ordersInstruction(orders: OrderBrief[]): string {
+  if (orders.length === 0)
+    return "No paid order is in the client's account. Say so in one line and offer to help them find a consultant. If they say they have one (for example booked with another number), call getSupport with reason \"other\".";
+  const next = orders.find((o) => o.status === "upcoming" || o.status === "now");
+  const done = orders.find((o) => o.status === "completed");
+  const picks = [
+    next ? `a session link, joining, or the next session's day or time → call getMyOrder with oid ${next.oid} now` : null,
+    done ? `a review or rating of a session → call getMyOrder with oid ${done.oid} now` : null,
+    "a missed session or anything to change → getSupport",
+  ].filter(Boolean);
+  return `The cards show these orders; tapping one asks about it. Don't ask which order they mean when the question fits one of these: ${picks.join("; ")}. Otherwise ask in one short line which order they mean, without listing them (the cards show them).`;
+}
+
+const ORDER_LIMIT_INSTRUCTION =
+  "The daily order lookups are used up; the customer service card is shown. Say in one line that customer service will help them with their order. Don't call getSupport.";
+
+/**
+ * what the model says about one order: the question answered from the brief, the button that fits,
+ * and customer service where the card has nothing for it
+ * @param order the order's brief
+ * @param actions the card's buttons
+ */
+function orderInstruction(
+  order: OrderBrief & { gift: boolean; refunded: boolean },
+  actions: AgentOrderAction[],
+): string {
+  const lines = [
+    "The order card is shown with its buttons (buttons). In one short line, answer the client's question from these fields only and point to the button that fits (for example: \"رابط الجلسة في زر دخول الجلسة بالبطاقة.\"). Never write a link, and never mention a button that isn't in buttons.",
+  ];
+  if (order.refunded)
+    lines.push("This order is refunded: it has no buttons. Say so in one line; a question about the refund goes to customer service (getSupport with reason \"refund\").");
+  else if (order.gift && actions.length === 0)
+    lines.push("This is a gift the client paid for someone else: its links went to that person's WhatsApp. Say so in one line.");
+  else if (order.status === "missed")
+    lines.push("This session passed without being completed. Use the missed-session reply and call getSupport with reason \"missed_session\" in this same reply.");
+  else if ((order.status === "upcoming" || order.status === "now") && !actions.includes("join"))
+    lines.push("The session link isn't available here. Say so in one line and call getSupport with reason \"other\" in this same reply.");
+  else if (order.status === "completed" && !actions.includes("review"))
+    lines.push(`A review opens only within ${REVIEW_WINDOW_DAYS} days after a completed session. If they want to review, say so in one line.`);
+  if (actions.includes("nextSession"))
+    lines.push("The package's next session is booked only from the احجز الجلسة القادمة button, with the same consultant: never offer to choose a consultant, a day or a time for it here, and never call prepareBooking for it.");
+  lines.push("Rescheduling, cancelling or a refund is never through a button: customer service only (getSupport). End with your one line: no question about anything else (no أي خدمة ثانية؟).");
+  return lines.join(" ");
+}
+
 // ─── tools ────────────────────────────────────────────────────────────────────
+
+// searchConsultants' input: validated by its zod schema (a skipped clientGender becomes UNKNOWN, so
+// the search never fails on it), while the json schema the model reads still lists clientGender as
+// required (with the default alone it would be optional, and the model then leaves it out)
+const searchConsultantsBase = zodSchema(searchConsultantsInput);
+export const searchConsultantsModelInput = jsonSchema<z.infer<typeof searchConsultantsInput>>(
+  async () => {
+    const schema = await searchConsultantsBase.jsonSchema;
+    return { ...schema, required: [...new Set([...(schema.required ?? []), "clientGender"])] };
+  },
+  {
+    validate: (value) => {
+      const parsed = searchConsultantsInput.safeParse(value);
+      return parsed.success ? { success: true, value: parsed.data } : { success: false, error: parsed.error };
+    },
+  },
+);
 
 // what the model reads of a slot list: the date and time to pass on, and the label to copy
 const slotsForModel = (slots: { date: string; time: string; label: string }[]) =>
@@ -238,9 +339,13 @@ const slotsForModel = (slots: { date: string; time: string; label: string }[]) =
 /**
  * the agent's tools for one request. the closure counts searchConsultants and prepareBooking
  * calls: past their caps they answer with a note instead of running
- * @param client the request's client (the booking tools' owner); null: booking is unavailable
+ * @param client the request's client (the booking and order tools' owner); null: booking is unavailable
+ * @param options.orders where the order tools read (the database; the eval passes in-memory orders)
  */
-export function createAgentTools(client: AgentClient | null = null) {
+export function createAgentTools(
+  client: AgentClient | null = null,
+  { orders = dbOrderSource }: { orders?: AgentOrderSource } = {},
+) {
   let searches = 0;
   let prepares = 0;
 
@@ -248,7 +353,7 @@ export function createAgentTools(client: AgentClient | null = null) {
     searchConsultants: tool({
       description:
         "Find up to 5 listable Shwerni consultants for the client, ranked by specialty match, availability, rating and budget. Call it as soon as the session type (category) or the need is known. Set clientGender from the client's own words every time (زوجي → FEMALE, زوجتي → MALE, otherwise UNKNOWN). The cards show photo, price, discount and next time to the client.",
-      inputSchema: searchConsultantsInput,
+      inputSchema: searchConsultantsModelInput,
       outputSchema: searchConsultantsOutput,
       execute: async (input) => {
         searches += 1;
@@ -597,6 +702,61 @@ export function createAgentTools(client: AgentClient | null = null) {
               : "Write one short line: their sessions and links are in their account after signing in. Say nothing about any order and never repeat an order number."
           } Ask no question and never offer a link. Never ask for their name, phone or order number.`,
         },
+      }),
+    }),
+
+    getMyOrders: tool({
+      description:
+        "Show the signed-in client's own latest paid orders as cards (at most 3: upcoming and running first, then the latest). Call it when they ask about their orders, sessions, session links or reviews without an order number. Read-only: it never changes an order.",
+      inputSchema: getMyOrdersInput,
+      outputSchema: getMyOrdersOutput,
+      execute: async () => {
+        // only a signed-in client has orders here (the tool is the client mode's; this is the backstop)
+        if (client?.mode !== "client" || !client.userId) return { orders: [], note: null };
+        if (!(await withinOrderLookups(client.userId))) return { orders: [], note: "limit" as const };
+        return { orders: orderCards(await orders.list(client.userId), timeZone()), note: null };
+      },
+      toModelOutput: ({ output }) => ({
+        type: "json",
+        value:
+          output.note === "limit"
+            ? { note: "limit", instruction: ORDER_LIMIT_INSTRUCTION }
+            : {
+                orders: output.orders.map(orderForModel),
+                instruction: ordersInstruction(output.orders),
+              },
+      }),
+    }),
+
+    getMyOrder: tool({
+      description:
+        "Show one of the signed-in client's own orders by its number, with the buttons it allows now (join the session, review the consultant, the consultant's page, book the next session of a package). A number that isn't theirs answers not_found. Read-only: it never changes an order.",
+      inputSchema: getMyOrderInput,
+      outputSchema: getMyOrderOutput,
+      execute: async ({ oid }) => {
+        if (client?.mode !== "client" || !client.userId) return { found: false as const, reason: "not_found" as const };
+        if (!(await withinOrderLookups(client.userId))) return { found: false as const, reason: "limit" as const };
+        return orderDetails(await orders.one(client.userId, oid), timeZone());
+      },
+      toModelOutput: ({ output }) => ({
+        type: "json",
+        value: !output.found
+          ? output.reason === "limit"
+            ? { found: false, instruction: ORDER_LIMIT_INSTRUCTION }
+            : {
+                found: false,
+                instruction:
+                  "This number is not one of the client's orders. Say in one line that you didn't find it in their account (for example: \"ما لقيت هذا الطلب في حسابك.\"). Never say whether such an order exists, never repeat the number and never guess its details. You may offer to show their orders (getMyOrders).",
+              }
+          : {
+              found: true,
+              ...orderForModel(output.order),
+              sessionCount: output.order.sessionCount,
+              gift: output.order.gift,
+              refunded: output.order.refunded,
+              buttons: output.actions.map((a) => ORDER_ACTION_LABELS[a]),
+              instruction: orderInstruction(output.order, output.actions),
+            },
       }),
     }),
 

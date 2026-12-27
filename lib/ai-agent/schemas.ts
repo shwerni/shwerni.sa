@@ -15,6 +15,7 @@ import {
   MAX_ARTICLE_CARDS,
   MAX_CONSULTANT_CARDS,
   MAX_OFFER_COUPONS,
+  MAX_ORDER_CARDS,
   MAX_SLOT_ALTERNATIVES,
 } from "@/constants/ai-agent/limits";
 
@@ -30,6 +31,8 @@ export const AGENT_TOOL_NAMES = [
   "getAvailableTimes",
   "prepareBooking",
   "showSignIn",
+  "getMyOrders",
+  "getMyOrder",
 ] as const;
 
 export type AgentToolName = (typeof AGENT_TOOL_NAMES)[number];
@@ -57,10 +60,11 @@ const BROWSE_TOOLS = [
 ] as const satisfies readonly AgentToolName[];
 
 // the tools each mode's requests get: the model sees only these, and the history keeps only their
-// parts (messages.ts). the consultant's own tools come in a later step; until then support only
+// parts (messages.ts). the consultant's own tools come in a later step; until then support only.
+// the order tools are the signed-in client's only
 export const AGENT_MODE_TOOLS = {
   guest: [...BROWSE_TOOLS, "showSignIn"],
-  client: [...BROWSE_TOOLS, "prepareBooking"],
+  client: [...BROWSE_TOOLS, "prepareBooking", "getMyOrders", "getMyOrder"],
   consultant: ["getServices", "getSupport", "showSafety"],
   other: [...BROWSE_TOOLS],
 } as const satisfies Record<AgentMode, readonly AgentToolName[]>;
@@ -105,9 +109,12 @@ export const searchConsultantsInput = z.object({
     .nativeEnum(Gender)
     .optional()
     .describe("the consultant's gender, only when the client asked for one (مستشار رجّال → MALE, مستشارة / امرأة → FEMALE)"),
-  // required, so the model decides every time; UNKNOWN unless the client's own words make it clear
+  // UNKNOWN unless the client's own words make it clear. a call that skips it still searches
+  // (UNKNOWN); the model's json schema still lists it as required, so it decides every time
+  // (tools.ts searchConsultantsModelInput)
   clientGender: z
     .enum([Gender.MALE, Gender.FEMALE, "UNKNOWN"])
+    .default("UNKNOWN")
     .describe(
       "the client's own gender (not the consultant's: that is gender) from their own words: FEMALE for زوجي، خطيبي، أنا حامل or feminine forms about themselves; MALE for زوجتي، خطيبتي; otherwise UNKNOWN. never from a name or the consultant they ask for. consultants who serve only the other gender are left out",
     ),
@@ -160,6 +167,20 @@ export const showSignInInput = z.object({
   reason: z
     .enum(["booking", "orders"])
     .describe("booking: the client wants to book; orders: the client asks about their orders, sessions or session links"),
+});
+
+// ─── order inputs ─────────────────────────────────────────────────────────────
+
+export const getMyOrdersInput = z.object({});
+
+// the number is only a pick among the signed-in client's own orders (data/ai-agent/orders.ts)
+export const getMyOrderInput = z.object({
+  oid: z
+    .number()
+    .int()
+    .positive()
+    .max(2_000_000_000)
+    .describe("the order number the client typed or tapped (ساعدني في طلب رقم …), or one from a getMyOrders result"),
 });
 
 // ─── booking inputs ───────────────────────────────────────────────────────────
@@ -397,6 +418,56 @@ export const prepareBookingOutput = z.object({
   alternatives: z.array(slot).max(MAX_SLOT_ALTERNATIVES),
 });
 
+// ─── order outputs ────────────────────────────────────────────────────────────
+
+// a session's state at riyadh now (lib/ai-agent/orders.ts): upcoming, now (5 min before to 35
+// after its start), completed (passed, and marked done or attended by everyone), missed (passed
+// otherwise: customer service)
+export const ORDER_STATUSES = ["upcoming", "now", "completed", "missed"] as const;
+
+// what an order's card offers, each through the link checker (/shwerni-ai-agent/go/…), which
+// checks again before it redirects: join the session, review the consultant, his page, book the
+// next session of a package or program. never a link that changes the order
+export const ORDER_ACTIONS = ["join", "review", "consultant", "nextSession"] as const;
+export type AgentOrderAction = (typeof ORDER_ACTIONS)[number];
+
+// one order, as its card shows it: never a link, a token, a phone or a price
+export const agentOrderBrief = z.object({
+  oid: z.number().int().positive(),
+  consultantName: z.string().max(120),
+  // the session the brief is about: the next one (upcoming or now), else the latest
+  session: z.number().int().positive(),
+  dateLabel: z.string().max(60),
+  timeLabel: z.string().max(40),
+  duration: z.number().int().min(0).max(600),
+  status: z.enum(ORDER_STATUSES),
+  // a package or a program (several sessions)
+  isPackage: z.boolean(),
+  // a package's sessions not held yet (the booked upcoming ones included)
+  sessionsLeft: z.number().int().min(0).max(100).optional(),
+});
+
+export const getMyOrdersOutput = z.object({
+  orders: z.array(agentOrderBrief).max(MAX_ORDER_CARDS),
+  // limit: the daily order lookups are used up (the support card shows)
+  note: z.enum(["limit"]).nullable(),
+});
+
+export const getMyOrderOutput = z.discriminatedUnion("found", [
+  z.object({
+    found: z.literal(true),
+    order: agentOrderBrief.extend({
+      sessionCount: z.number().int().positive().max(100),
+      gift: z.boolean(),
+      refunded: z.boolean(),
+    }),
+    actions: z.array(z.enum(ORDER_ACTIONS)).max(ORDER_ACTIONS.length),
+  }),
+  // not_found: not one of the client's orders, or no such order (the same answer); limit: the
+  // daily order lookups are used up
+  z.object({ found: z.literal(false), reason: z.enum(["not_found", "limit"]) }),
+]);
+
 // ─── the confirm endpoint ─────────────────────────────────────────────────────
 
 // the summary card's confirm: the draft and, when the card asked for it, the name (never a price
@@ -443,4 +514,6 @@ export const AGENT_TOOL_SCHEMAS = {
   getAvailableTimes: { input: getAvailableTimesInput, output: getAvailableTimesOutput },
   prepareBooking: { input: prepareBookingInput, output: prepareBookingOutput },
   showSignIn: { input: showSignInInput, output: showSignInOutput },
+  getMyOrders: { input: getMyOrdersInput, output: getMyOrdersOutput },
+  getMyOrder: { input: getMyOrderInput, output: getMyOrderOutput },
 } satisfies Record<AgentToolName, { input: z.ZodTypeAny; output: z.ZodTypeAny }>;

@@ -189,6 +189,20 @@ describe("searchConsultants", () => {
     assert.equal(world.filters[1].clientGender, undefined);
   });
 
+  test("a skipped clientGender searches as UNKNOWN, while the model's schema still requires it", async () => {
+    const schema = createAgentTools().searchConsultants.inputSchema;
+    const parsed = await schema.validate({ category: "FAMILY", need: "خلافات زوجية" });
+    assert.equal(parsed.success, true);
+    assert.equal(parsed.value.clientGender, "UNKNOWN");
+    assert.equal((await schema.validate({ category: "FAMILY", clientGender: "OTHER" })).success, false);
+    assert.ok((await schema.jsonSchema).required.includes("clientGender"));
+
+    // the validated input runs the search like an explicit UNKNOWN
+    await run(createAgentTools(), "searchConsultants", parsed.value);
+    assert.equal(world.filters[0].clientGender, undefined);
+    assert.equal(world.filters[0].category, "FAMILY");
+  });
+
   test("a name search keeps a consultant who doesn't serve the client, and tells the model", async () => {
     world.rows = [row(1, { name: "خلود الفارس", audience: "WOMEN_ONLY" })];
     const tools = createAgentTools();

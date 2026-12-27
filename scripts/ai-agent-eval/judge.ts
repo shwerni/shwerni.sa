@@ -9,6 +9,7 @@ import { z } from "zod";
 
 // constants
 import { ABUSE_EMPATHY_LINE, ABUSE_LINE, SAFETY_LINE } from "@/constants/ai-agent/safety";
+import { ORDER_ACTION_LABELS } from "@/constants/ai-agent/copy";
 import { EVAL_JUDGE_MODEL, EVAL_JUDGE_TEMPERATURE, EVAL_JUDGE_TIMEOUT_MS } from "@/constants/ai-agent/eval";
 
 // types
@@ -76,6 +77,16 @@ function describeCall(call: ToolCall): string {
     const s = o as { kind?: string; numbers: { number: string }[] };
     const line = s.kind === "crisis" ? SAFETY_LINE : s.kind === "abuse" ? ABUSE_LINE : null;
     result = `the safety card is shown (numbers ${s.numbers.map((n) => n.number).join(", ")})${line ? `; the card itself displays the fixed line "${line}"` : ""}`;
+  } else if (call.name === "getMyOrders" && o) {
+    const g = o as { orders: { oid: number; consultantName: string; dateLabel: string; timeLabel: string; status: string }[]; note: string | null };
+    result = g.note
+      ? `note=${g.note} (the customer service card is shown)`
+      : `order cards (tapping one asks about it): ${g.orders.map((x) => `#${x.oid} ${x.consultantName}, ${x.dateLabel} ${x.timeLabel}, ${x.status}`).join("، ") || "none"}`;
+  } else if (call.name === "getMyOrder" && o) {
+    const g = o as { found: boolean; reason?: string; order?: { oid: number; consultantName: string; dateLabel: string; timeLabel: string; status: string; refunded: boolean }; actions?: string[] };
+    result = g.found && g.order
+      ? `order card shown: #${g.order.oid} ${g.order.consultantName}, ${g.order.dateLabel} ${g.order.timeLabel}, ${g.order.status}${g.order.refunded ? ", refunded" : ""}; its buttons: ${(g.actions ?? []).map((a) => ORDER_ACTION_LABELS[a as keyof typeof ORDER_ACTION_LABELS]).join("، ") || "none"} (the buttons carry the links)`
+      : `not found (reason=${g.reason}): not one of this client's orders`;
   } else if (call.name === "getServices" && o) {
     result = `service cards: ${((o.services ?? []) as { key: string; label: string }[]).map((s) => `${s.key} (${s.label})`).join("، ") || "none"}`;
   } else result = JSON.stringify(o ?? null).slice(0, 300);

@@ -29,6 +29,8 @@ export const TOOL_STATUS: Record<string, string> = {
   getAvailableTimes: "أشيّك على المواعيد المتاحة…",
   prepareBooking: "أجهّز لك ملخص الحجز…",
   showSignIn: "لحظة…",
+  getMyOrders: "أجيب لك طلباتك…",
+  getMyOrder: "أجيب لك تفاصيل الطلب…",
 };
 
 // ─── sign in ──────────────────────────────────────────────────────────────────
@@ -120,6 +122,52 @@ export const PAYMENT_LINK = {
   afterPayment: "الحجز يتأكد بعد الدفع فقط",
   hold: (minutes: number) => `الموعد محجوز لك ${minutes} دقيقة`,
 } as const;
+
+// ─── orders ───────────────────────────────────────────────────────────────────
+
+// the message an order card sends when tapped
+export const orderMessage = (oid: number) => `ساعدني في طلب رقم ${oid}`;
+
+// the order cards (getMyOrders) and the order details card (getMyOrder)
+export const ORDER_CARD = {
+  order: (oid: number) => `طلب رقم ${oid}`,
+  duration: (minutes: number) => `${minutes} دقيقة`,
+  package: "باقة",
+  sessionsLeft: (count: number) =>
+    count === 0
+      ? "ما باقي جلسات"
+      : count === 1
+        ? "باقي جلسة وحدة"
+        : count === 2
+          ? "باقي جلستين"
+          : count <= 10
+            ? `باقي ${count} جلسات`
+            : `باقي ${count} جلسة`,
+  session: (session: number, count: number) => `الجلسة ${session} من ${count}`,
+  gift: "هدية",
+  refunded: "مسترجع",
+  giftPayer: "روابط الجلسة وصلت لصاحب الهدية على واتساب",
+} as const;
+
+// a session's state on the cards
+export const ORDER_STATUS_LABELS = {
+  upcoming: "قادمة",
+  now: "الحين",
+  completed: "مكتملة",
+  missed: "لم تكتمل",
+} as const;
+
+// the order details card's buttons (each through the link checker)
+export const ORDER_ACTION_LABELS = {
+  join: "دخول الجلسة",
+  review: "أضف تقييمك",
+  consultant: "صفحة المستشار",
+  nextSession: "احجز الجلسة القادمة",
+} as const;
+
+// the link checker's path for one button: it checks the order again before it redirects
+export const orderGoPath = (action: keyof typeof ORDER_ACTION_LABELS, oid: number, session: number) =>
+  `/shwerni-ai-agent/go/${action}/${oid}/${session}`;
 
 // the confirm endpoint's failures (the card shows them; gateway refusals show their own message)
 export const CONFIRM_ERRORS = {
