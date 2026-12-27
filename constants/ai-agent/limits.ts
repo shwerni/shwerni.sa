@@ -9,8 +9,9 @@ export const AI_AGENT_MODEL = "gpt-4.1-mini";
 
 // the safety pre-check (lib/ai-agent/safety-check.ts): a small model reads the latest client
 // message (and the 2 before it) while the agent runs; nothing is sent until it answers. past the
-// timeout, or on any failure, the crisis phrase list decides (lib/ai-agent/safety-fallback.ts),
-// then the agent's output goes out as usual (its showSafety tool is the last fallback)
+// timeout, or on any failure, it runs once more; when that fails too the crisis phrase list
+// decides (lib/ai-agent/safety-fallback.ts), then the agent's output goes out as usual (its
+// showSafety tool is the last fallback)
 export const AI_AGENT_SAFETY_MODEL = "gpt-4.1-mini";
 export const SAFETY_CHECK_TIMEOUT_MS = 6000;
 // earlier client messages the pre-check reads with the latest one
@@ -119,6 +120,19 @@ export const ORDER_CANDIDATES = 20;
 // a completed session can be reviewed for this many days (acceptNewreview publishes a review only
 // when the consultant had a paid order with that name in the last 10 days)
 export const REVIEW_WINDOW_DAYS = 10;
+
+// ─── consultant mode ──────────────────────────────────────────────────────────
+
+// the consultant's reads per day: getDayTimings, getDayOrders, getOrderLinks and each link checker
+// redirect of his buttons (/shwerni-ai-agent/go/cjoin|cchat/…) count. over it → the support card
+export const AI_AGENT_CONSULTANT_LOOKUPS_DAY: RateLimitConfig = { limit: 100, window: "1 d" };
+
+// the days a consultant can ask about: riyadh today and this many days after it
+export const CONSULTANT_DAYS_AHEAD = 30;
+
+// a day's sessions and times at most (a day has 48 half-hour times)
+export const MAX_DAY_ORDERS = 24;
+export const MAX_DAY_SLOTS = 48;
 
 // the guest's own cookie (a random id; the guest's daily message count is bound to its hash), set
 // by the chat endpoint

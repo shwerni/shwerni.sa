@@ -26,6 +26,7 @@ import { MAX_HISTORY_MESSAGES, MAX_MESSAGE_CHARS } from "@/constants/ai-agent/li
 
 // types
 import type { AgentUIMessage } from "@/types/ai-agent";
+import type { AgentMode } from "@/lib/ai-agent/schemas";
 
 // icons
 import { SquarePen } from "lucide-react";
@@ -43,12 +44,14 @@ const transport = new DefaultChatTransport<AgentUIMessage>({
 
 // props
 interface Props {
-  // the page's session (the sign-in card hides once signed in); the endpoint decides the mode
+  // the page's session (the sign-in card hides once signed in)
   signedIn: boolean;
+  // the page's mode, for the empty state only; the endpoint decides the mode of every message
+  mode: AgentMode;
 }
 
 // the shwerni ai agent page: empty state, the conversation, the sticky composer
-export function AgentChat({ signedIn }: Props) {
+export function AgentChat({ signedIn, mode }: Props) {
   const { messages, sendMessage, status, stop, regenerate, error, clearError, setMessages } =
     useChat<AgentUIMessage>({ transport });
   const { ref, toBottom } = useAutoScroll<HTMLDivElement>();
@@ -120,7 +123,7 @@ export function AgentChat({ signedIn }: Props) {
       <div ref={ref} className="flex-1 overflow-y-auto overscroll-contain">
         <div className="mx-auto flex min-h-full max-w-3xl flex-col gap-6 px-4 py-4">
           {messages.length === 0 ? (
-            <EmptyState onPick={send} />
+            <EmptyState consultant={mode === "consultant"} onPick={send} />
           ) : (
             <AgentSessionContext.Provider value={session}>
               <MessageList messages={messages} status={status} error={error} onSend={send} onRetry={retry} />

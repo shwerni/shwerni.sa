@@ -53,10 +53,13 @@ export type RiyadhNow = { date: string; time: string };
 /**
  * a session's state at riyadh now: meetingTime (the meeting page's window: 5 minutes before to 35
  * after the start), then completed when marked done or attended by everyone, else missed
- * @param meeting the session
+ * @param meeting the session (a client's or a consultant's)
  * @param now riyadh now
  */
-export function sessionStatus(meeting: Meeting, now: RiyadhNow): OrderStatus {
+export function sessionStatus(
+  meeting: Pick<Meeting, "date" | "time" | "done" | "attended">,
+  now: RiyadhNow,
+): OrderStatus {
   const window = meetingTime(now.time, now.date, meeting.time, meeting.date);
   if (window === null) return "upcoming";
   if (window) return "now";

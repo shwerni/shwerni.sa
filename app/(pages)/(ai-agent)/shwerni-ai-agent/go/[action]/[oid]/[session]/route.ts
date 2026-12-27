@@ -5,7 +5,13 @@ import { NextResponse, type NextRequest } from "next/server";
 import { getAgentClient } from "@/lib/ai-agent/client";
 import { hasPreviewAccess } from "@/lib/ai-agent/preview";
 import { dbOrderSource, orderLink, withinOrderLookups } from "@/lib/ai-agent/orders";
-import { ORDER_ACTIONS, type AgentOrderAction } from "@/lib/ai-agent/schemas";
+import { consultantLink, dbConsultantSource, withinConsultantLookups } from "@/lib/ai-agent/consultant";
+import {
+  CONSULTANT_ACTIONS,
+  ORDER_ACTIONS,
+  type AgentConsultantAction,
+  type AgentOrderAction,
+} from "@/lib/ai-agent/schemas";
 import { getClientIp, rateLimit } from "@/lib/rate-limit";
 
 // constants
@@ -29,6 +35,8 @@ const redirectTo = (path: string, request: NextRequest) => {
 };
 
 const isAction = (value: string): value is AgentOrderAction => (ORDER_ACTIONS as readonly string[]).includes(value);
+const isConsultantAction = (value: string): value is AgentConsultantAction =>
+  (CONSULTANT_ACTIONS as readonly string[]).includes(value);
 
 // a positive whole number of at most `digits` digits, else null
 const positive = (value: string, digits: number) =>
@@ -36,10 +44,12 @@ const positive = (value: string, digits: number) =>
 
 type Props = { params: Promise<{ action: string; oid: string; session: string }> };
 
-// GET /shwerni-ai-agent/go/<action>/<oid>/<session>: an order card's button (OrderDetails). it
-// checks everything again before it redirects: the preview cookie, the session (a signed-in client
-// only), the order being the client's own (the same query as getMyOrder) and the button being
-// allowed now (orderLink). each redirect counts as an order lookup (AI_AGENT_ORDER_LOOKUPS_DAY)
+// GET /shwerni-ai-agent/go/<action>/<oid>/<session>: an order card's button (OrderDetails, the
+// consultant's session cards). it checks everything again before it redirects: the preview cookie,
+// the session (a client's buttons: a signed-in client only; cjoin and cchat: a signed-in platform
+// consultant only, never by the link alone), the order being the asker's own (the same queries as
+// the tools: the client's ownership, or the session consultant's cid) and the button being allowed
+// now (orderLink, consultantLink). each redirect counts as a lookup of that mode
 export async function GET(request: NextRequest, { params }: Props) {
   if (!hasPreviewAccess(request.cookies.get(PREVIEW_COOKIE)?.value)) return notFound();
 
@@ -51,15 +61,24 @@ export async function GET(request: NextRequest, { params }: Props) {
   // within postgres int (Order.oid)
   const oid = positive(rawOid, 9);
   const session = positive(rawSession, 3);
-  if (!isAction(action) || oid === null || session === null) return notFound();
+  if ((!isAction(action) && !isConsultantAction(action)) || oid === null || session === null) return notFound();
 
   // the session decides who asks (never the link): signed out → sign in, then back to the agent
   const client = await getAgentClient(request.cookies.get(GUEST_COOKIE)?.value);
   if (client.mode === "guest") return redirectTo(AGENT_LOGIN_URL, request);
-  if (client.mode !== "client" || !client.userId) return notFound();
-  if (!(await withinOrderLookups(client.userId))) return tooMany();
 
   try {
+    // the consultant's buttons: his login and his own cid only
+    if (isConsultantAction(action)) {
+      if (client.mode !== "consultant" || !client.userId || !client.cid) return notFound();
+      if (!(await withinConsultantLookups(client.userId))) return tooMany();
+      const order = await dbConsultantSource.order(client.cid, oid);
+      const target = order ? consultantLink(order, action, session, timeZone()) : null;
+      return target ? redirectTo(target, request) : notFound();
+    }
+
+    if (!isAction(action) || client.mode !== "client" || !client.userId) return notFound();
+    if (!(await withinOrderLookups(client.userId))) return tooMany();
     const order = await dbOrderSource.one(client.userId, oid);
     const target = order ? orderLink(order, action, session, timeZone()) : null;
     return target ? redirectTo(target, request) : notFound();

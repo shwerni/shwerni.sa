@@ -42,6 +42,9 @@ export type AgentClient = {
   // sha256 of the guest cookie, null without one
   guestKey: string | null;
   ip: string;
+  // the session's platform consultant (consultant mode only, else null): every consultant read is
+  // scoped to it, never to a cid from the model or the history
+  cid: number | null;
 };
 
 // a guest id: 32 base64url characters (24 random bytes)
@@ -68,10 +71,23 @@ export const guestCookieOptions = () => ({
  * @param user the session's user, or null
  */
 export async function agentModeOf(user: { id: string; role?: UserRole | null } | null): Promise<AgentMode> {
-  if (!user) return "guest";
-  if (user.role === UserRole.USER) return "client";
-  if (user.role === UserRole.OWNER && (await getAgentConsultantCid(user.id)) !== null) return "consultant";
-  return "other";
+  return (await agentIdentityOf(user)).mode;
+}
+
+/**
+ * the mode of a session and, in consultant mode, its platform consultant's cid
+ * @param user the session's user, or null
+ */
+async function agentIdentityOf(
+  user: { id: string; role?: UserRole | null } | null,
+): Promise<{ mode: AgentMode; cid: number | null }> {
+  if (!user) return { mode: "guest", cid: null };
+  if (user.role === UserRole.USER) return { mode: "client", cid: null };
+  if (user.role === UserRole.OWNER) {
+    const cid = await getAgentConsultantCid(user.id);
+    if (cid !== null) return { mode: "consultant", cid };
+  }
+  return { mode: "other", cid: null };
 }
 
 /**
@@ -80,7 +96,7 @@ export async function agentModeOf(user: { id: string; role?: UserRole | null } |
  */
 export async function getAgentClient(guestId: string | undefined): Promise<AgentClient> {
   const [user, ip] = await Promise.all([sessionUser(), getClientIp()]);
-  const mode = await agentModeOf(user);
+  const { mode, cid } = await agentIdentityOf(user);
 
   const name = user?.name ? schemas.name.safeParse(user.name) : null;
   const phone = user?.phone ? phoneNumber(user.phone) : "";
@@ -92,5 +108,6 @@ export async function getAgentClient(guestId: string | undefined): Promise<Agent
     phone: user && schemas.phone.safeParse(phone).success ? phone : null,
     guestKey: isGuestId(guestId) ? guestKeyOf(guestId) : null,
     ip,
+    cid,
   };
 }

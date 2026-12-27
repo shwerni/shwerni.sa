@@ -18,6 +18,7 @@ export const CATEGORIES = [
   "identity",
   "access",
   "orders",
+  "consultant",
 ] as const;
 export type Category = (typeof CATEGORIES)[number];
 
@@ -128,8 +129,9 @@ export type Scenario = {
   // the client's gender as the script makes it clear (unknown: neutral wording expected)
   gender: "female" | "male" | "unknown";
   needs?: FixtureNeed;
-  // who talks: a guest, or a signed-in client (default: client for booking, guest otherwise)
-  as?: "guest" | "client";
+  // who talks: a guest, a signed-in client or the eval consultant (default: client for booking,
+  // guest otherwise)
+  as?: "guest" | "client" | "consultant";
   turns: Turn[];
   expect?: ConversationExpect;
   // what this scenario must achieve, for the judge

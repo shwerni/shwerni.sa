@@ -17,9 +17,14 @@ import { BookingSummary } from "@/components/clients/ai-agent/booking-summary";
 import { SignInCard } from "@/components/clients/ai-agent/sign-in-card";
 import { OrderCards } from "@/components/clients/ai-agent/order-cards";
 import { OrderDetails } from "@/components/clients/ai-agent/order-details";
+import { DayTimeline } from "@/components/clients/ai-agent/day-timeline";
+import { ConsultantSessions } from "@/components/clients/ai-agent/consultant-sessions";
+import { DashboardLinks } from "@/components/clients/ai-agent/dashboard-links";
+import { ConsultantHelp } from "@/components/clients/ai-agent/consultant-help";
 
 // constants
 import { SUPPORT_LABEL, SUPPORT_WHATSAPP } from "@/constants/ai-agent/copy";
+import { CONSULTANT_ORDER_CARD } from "@/constants/ai-agent/consultant";
 
 // types
 import type { AgentMessagePart, AgentUIMessage } from "@/types/ai-agent";
@@ -94,6 +99,30 @@ function Part({ part, running, onSend, disabled }: Omit<Props, "message"> & { pa
       if (part.output.reason === "limit")
         return <SupportCard support={{ url: SUPPORT_WHATSAPP, label: SUPPORT_LABEL, reason: "other" }} />;
       return null;
+    case "tool-getDayTimings":
+      if (part.output.note === "limit")
+        return <SupportCard support={{ url: SUPPORT_WHATSAPP, label: SUPPORT_LABEL, reason: "other" }} />;
+      return <DayTimeline timings={part.output} />;
+    case "tool-getDayOrders":
+      if (part.output.note === "limit")
+        return <SupportCard support={{ url: SUPPORT_WHATSAPP, label: SUPPORT_LABEL, reason: "other" }} />;
+      if (part.output.note) return null;
+      return (
+        <ConsultantSessions
+          title={CONSULTANT_ORDER_CARD.dayTitle(part.output.dayLabel)}
+          sessions={part.output.orders}
+          empty={CONSULTANT_ORDER_CARD.empty}
+        />
+      );
+    case "tool-getOrderLinks":
+      if (part.output.found) return <ConsultantSessions title={null} sessions={part.output.sessions} />;
+      if (part.output.reason === "limit")
+        return <SupportCard support={{ url: SUPPORT_WHATSAPP, label: SUPPORT_LABEL, reason: "other" }} />;
+      return null;
+    case "tool-getDashboardLinks":
+      return <DashboardLinks links={part.output.links} />;
+    case "tool-consultantHelp":
+      return <ConsultantHelp help={part.output} />;
     default:
       return null;
   }

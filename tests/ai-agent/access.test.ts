@@ -143,6 +143,23 @@ describe("agentModeOf", () => {
     assert.equal(guest.userId, null);
     assert.equal(guest.guestKey, guestKeyOf(GUEST_ID));
   });
+
+  test("getAgentClient: the platform consultant's cid comes from the session, null in every other mode", async () => {
+    world.consultantOf.set("o1", 12);
+    world.session = { ...CLIENT, id: "o1", role: "OWNER" };
+    const consultant = await getAgentClient(GUEST_ID);
+    assert.equal(consultant.mode, "consultant");
+    assert.equal(consultant.cid, 12);
+
+    // an OWNER without a platform consultant, a client (even one linked to a consultant), a guest
+    world.session = { ...CLIENT, id: "o2", role: "OWNER" };
+    assert.equal((await getAgentClient(GUEST_ID)).cid, null);
+    world.consultantOf.set("u1", 13);
+    world.session = CLIENT;
+    assert.equal((await getAgentClient(GUEST_ID)).cid, null);
+    world.session = null;
+    assert.equal((await getAgentClient(GUEST_ID)).cid, null);
+  });
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -163,10 +180,16 @@ describe("instructions per mode", () => {
     assert.ok(!prompt.includes("showSignIn"));
   });
 
-  test("a consultant: support only, no booking, recommending or client details", () => {
+  test("a consultant: his own reads, nothing changed, no booking, no client details beyond the cards", () => {
     const prompt = buildInstructions("consultant");
-    assert.ok(prompt.includes("signed in as a Shwerni consultant"));
-    assert.ok(prompt.includes("Never share or look up any client's details"));
+    assert.ok(prompt.includes("a signed-in Shwerni consultant"));
+    for (const tool of ["getDayTimings", "getDayOrders", "getOrderLinks", "getDashboardLinks", "consultantHelp"])
+      assert.ok(prompt.includes(tool), tool);
+    assert.ok(prompt.includes("You change nothing"));
+    assert.ok(prompt.includes("Never say or imply that anything was changed"));
+    assert.ok(prompt.includes("Never edit, write or suggest the consultant's profile"));
+    assert.ok(prompt.includes("Never a phone, an email, a full name"));
+    assert.ok(prompt.includes("The consultant's gender is unknown: neutral wording"));
     assert.ok(!prompt.includes("prepareBooking"));
     assert.ok(!prompt.includes("showSignIn"));
     assert.ok(!prompt.includes("## Booking"));

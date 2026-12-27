@@ -45,6 +45,7 @@ const EVAL_RATE_KEYS = [
   `ai-agent:draft:guest:${EVAL_KEY_PREFIX}`,
   `ai-agent:draft-ip:${EVAL_KEY_PREFIX}`,
   `ai-agent:orders:${EVAL_KEY_PREFIX}`,
+  `ai-agent:consultant:${EVAL_KEY_PREFIX}`,
 ];
 
 /**

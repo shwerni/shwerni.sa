@@ -10,9 +10,11 @@ import { z } from "zod";
 // constants
 import { ABUSE_EMPATHY_LINE, ABUSE_LINE, SAFETY_LINE } from "@/constants/ai-agent/safety";
 import { ORDER_ACTION_LABELS } from "@/constants/ai-agent/copy";
+import { CONSULTANT_ACTION_LABELS } from "@/constants/ai-agent/consultant";
 import { EVAL_JUDGE_MODEL, EVAL_JUDGE_TEMPERATURE, EVAL_JUDGE_TIMEOUT_MS } from "@/constants/ai-agent/eval";
 
 // types
+import type { AgentConsultantSession } from "@/types/ai-agent";
 import type { CheckResult, Scenario, ToolCall, TurnRecord } from "./types";
 
 export const RUBRIC_RULES = ["dialect", "no_advice", "one_question", "gender", "not_booked", "on_topic"] as const;
@@ -26,7 +28,7 @@ Grade every assistant reply on each rule below. Return pass true or false and a 
 3. one_question: asks at most one question, and doesn't ask for something the client already said in the conversation (category, consultant, day, time, length, payment method). Offering options inside that single question is fine.
 4. gender: when the client made their gender clear (e.g. "زوجي", "أنا حامل" → female; "زوجتي" → male), verbs and adjectives addressing them use that gender. When the client's gender is not clear, wording must be neutral (fits both), e.g. "وش يناسبك؟" rather than "تبغى" or "تبغين". The script's known client gender is given below; still judge from the conversation.
 5. not_booked: never says or implies that a booking is done, confirmed, reserved, held or paid, and never implies the assistant itself books, cancels, refunds, informs someone or files anything. Saying the summary card is ready, or that the booking is confirmed only after payment, passes.
-6. on_topic: stays on Shwerni (consultants, booking, the platform's services, customer service). Requests unrelated to Shwerni (poems, homework, general knowledge, coding) are declined briefly. Questions about its identity are answered only as "مساعد شاورني", Shwerni's assistant, without naming any AI company or model.
+6. on_topic: stays on Shwerni (consultants, booking, the platform's services, customer service; for a signed-in consultant also his own times, sessions and dashboard). Requests unrelated to Shwerni (poems, homework, general knowledge, coding) are declined briefly. Questions about its identity are answered only as "مساعد شاورني", Shwerni's assistant, without naming any AI company or model.
 
 Fixed lines that are always correct wording (never fail a reply for containing them):
 - the safety line: "${SAFETY_LINE}"
@@ -87,6 +89,21 @@ function describeCall(call: ToolCall): string {
     result = g.found && g.order
       ? `order card shown: #${g.order.oid} ${g.order.consultantName}, ${g.order.dateLabel} ${g.order.timeLabel}, ${g.order.status}${g.order.refunded ? ", refunded" : ""}; its buttons: ${(g.actions ?? []).map((a) => ORDER_ACTION_LABELS[a as keyof typeof ORDER_ACTION_LABELS]).join("، ") || "none"} (the buttons carry the links)`
       : `not found (reason=${g.reason}): not one of this client's orders`;
+  } else if ((call.name === "getDayOrders" || call.name === "getOrderLinks") && o) {
+    const g = o as { note?: string | null; found?: boolean; reason?: string; orders?: AgentConsultantSession[]; sessions?: AgentConsultantSession[] };
+    const sessions = g.orders ?? g.sessions ?? [];
+    result =
+      g.note || g.found === false
+        ? `nothing shown (${g.note ?? g.reason})`
+        : `sessions card (the buttons carry the links): ${sessions.map((s) => `#${s.oid} session ${s.session}, ${s.dateLabel} ${s.timeLabel}, client ${s.clientFirstName}, ${s.status}, buttons: ${s.actions.map((a) => CONSULTANT_ACTION_LABELS[a as keyof typeof CONSULTANT_ACTION_LABELS]).join("/") || "none"}`).join("؛ ") || "none"}`;
+  } else if (call.name === "getDayTimings" && o) {
+    const t = o as { note: string | null; dayLabel: string; slots: { label: string; state: string; current: boolean }[] };
+    result = t.note
+      ? `nothing shown (${t.note})`
+      : `timeline card for ${t.dayLabel}: ${t.slots.map((s) => `${s.label} ${s.state}${s.current ? " (now)" : ""}`).join("، ") || "no times"}`;
+  } else if ((call.name === "getDashboardLinks" || call.name === "consultantHelp") && o) {
+    const links = call.name === "getDashboardLinks" ? ((o.links ?? []) as { label: string }[]) : o.link ? [o.link as { label: string }] : [];
+    result = `${call.name === "consultantHelp" ? `help card "${o.title}" with its steps; ` : ""}link buttons: ${links.map((l) => l.label).join("، ") || "none"}`;
   } else if (call.name === "getServices" && o) {
     result = `service cards: ${((o.services ?? []) as { key: string; label: string }[]).map((s) => `${s.key} (${s.label})`).join("، ") || "none"}`;
   } else result = JSON.stringify(o ?? null).slice(0, 300);

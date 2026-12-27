@@ -8707,3 +8707,48 @@ Only `/shwerni-ai-agent`, behind the preview gate. AiBot, WhatsApp and the websi
 
 **Open:**
 - Not changed, for review: the website form sends a limit of 1 when "استخدام بدون حدود" is checked, and today's date as the end when "no end date" is checked (`components/legacy/consultants/owner/coupons/index.tsx`). Both are existing form behavior.
+
+## 2026-12-27: AI Agent Phase 3a: consultant mode, read-only
+
+Only `/shwerni-ai-agent`, behind the preview gate. No schema change. Nothing in this phase writes: timings, coupons, prices and discounts are changed from the dashboard (links only). The write tools come in 3c.
+
+**Files:**
+- New: `constants/ai-agent/consultant.ts` (dashboard links, help answers, card copy), `data/ai-agent/consultant.ts`, `lib/ai-agent/consultant.ts`, `lib/ai-agent/consultant-tools.ts`, `components/clients/ai-agent/day-timeline.tsx`, `consultant-sessions.tsx`, `dashboard-links.tsx`, `consultant-help.tsx`, `tests/ai-agent/consultant.test.ts`, `scripts/ai-agent-eval/consultant.ts`, `scripts/ai-agent-eval/scenarios/consultant.ts`.
+- Changed: `lib/ai-agent/client.ts` (`cid`), `lib/ai-agent/schemas.ts`, `lib/ai-agent/tools.ts`, `lib/ai-agent/prompt.ts` (the consultant block), `lib/ai-agent/orders.ts` (`sessionStatus` takes the fields it reads), `app/(pages)/(ai-agent)/shwerni-ai-agent/go/[action]/[oid]/[session]/route.ts`, `components/clients/ai-agent/assistant-message.tsx`, `constants/ai-agent/copy.ts` (tool status lines), `constants/ai-agent/limits.ts`, `types/ai-agent.ts`, `data/ai-agent/eval.ts`, `tests/ai-agent/access.test.ts`, and the eval's `checks.ts`, `judge.ts`, `run.ts`, `conversation.ts`, `types.ts`, `scenarios/index.ts`.
+
+**What it does:**
+- **Scoping:** `getAgentClient` now carries `cid`: the session's platform consultant in consultant mode, `null` in every other mode. Every consultant read takes that cid in its query (`data/ai-agent/consultant.ts`), never one from the model or the history. Another consultant's order and a missing one both return `null`, and the tool answers the same `not_found`.
+- **Tools** (consultant mode only):
+  - `getDayTimings({ date })` shows the weekly times for that weekday, plus any paid session booked at another time. Each time is passed (earlier today), booked (the running session is marked current), held (an unpaid booking under 15 min) or free. The rules are freeSlotWhere's, checked one at a time.
+  - `getDayOrders({ date })` shows that day's paid sessions by time, with the client's first name.
+  - `getOrderLinks({ oid })` shows one of his paid orders with every session.
+  - `getDashboardLinks({ keys? })` and `consultantHelp({ topic })` come from constants.
+  - Days run from today to +30 (`CONSULTANT_DAYS_AHEAD`). Outside that range, or for a day that doesn't exist, the tool returns `out_of_range` and reads nothing.
+  - Reads are limited to `AI_AGENT_CONSULTANT_LOOKUPS_DAY` = 100 per account per day, counted by the tools and the link checker. Over it, the support card shows.
+  - The model sees labels only: no url, token, phone or full name. The help steps stay on the card.
+- **Buttons:** `cjoin` and `cchat` go through the link checker (`/go/cjoin|cchat/<oid>/<session>`).
+  - The link checker runs the preview cookie, the burst limit and a signed-out redirect to login, before any read.
+  - Then only consultant mode with a cid gets through. A link alone is never consultant access, and a client's button is refused for him.
+  - Then the order is read by his cid and the daily read limit applies. `consultantLink` is one rule for the card and the redirect.
+  - cjoin goes to `/meetings/<mid>` (no token: the meeting page checks his login and ownership) while the session is upcoming or now. cchat goes to `/dashboard/chats/<mid>` (the page checks again).
+- **Prompt:**
+  - A slightly more formal tone, neutral wording (the consultant's gender is unknown) and no emoji.
+  - Each card is shown by its tool, never offered as a link, and the reply has no closing question.
+  - Change requests get the dashboard link right away. Times are weekly, and a request about one date is told that changes apply to that weekday every week.
+  - The profile (name, photo, bio, specialties, bank, phone) gets a link only. Clients' details stop at the first name.
+- **Help answers:** approved by Ziad with his edits (coupons: "6 خانات" and "هل الكوبون عام لكل العملاء أو خاص"; dues: the customer service line; reviews: "يضيف العميل تقييمه من صفحتك بعد جلسته، ويظهر بعد المراجعة"). The timings answer gets "أو اطلب مني أعدّلها لك" in 3c, when the agent can change timings (a comment marks the place).
+- **Empty state:** the page decides the mode on the server (`agentModeOf`, the endpoint's own rule) and passes it to the chat, for the empty state only; the endpoint still decides the mode of every message. A consultant gets his own greeting and chips (`CONSULTANT_GREETING`, `CONSULTANT_SUBTITLE`, `CONSULTANT_STARTER_PROMPTS`): "وش جلساتي اليوم؟", "مواعيدي بكرة", "كيف أسوي كوبون؟", "روابط لوحة التحكم". Every other mode sees the client's empty state, unchanged. Changed: `app/(pages)/(ai-agent)/shwerni-ai-agent/page.tsx`, `components/clients/ai-agent/agent-chat.tsx`, `empty-state.tsx`, `constants/ai-agent/copy.ts`.
+
+**Verified:**
+- tsc and eslint on the changed files (again after the help edits and the empty state).
+- `npm test`: 676/676, including 17 consultant tests and 1 new access test. They cover cid scoping in every query, another consultant's order matching a missing one, no secrets in outputs or model views, the day range, no reads outside consultant mode, the daily limit, the timeline states, the buttons, and the link checker for own, other, missing and passed orders, wrong modes, signed out and the limit.
+- `npm run build` (after the empty state); the manifest prints only the 4 allowed files.
+- Eval `--only consultant` with an in-memory test consultant (`scripts/ai-agent-eval/consultant.ts`; nothing in the database):
+  - First run 10/24. The model offered links instead of calling the tool, repeated the cards, asked closing questions and used masculine forms.
+  - After the prompt fix, 21/24. "How do I…" got the links card instead of the help card.
+  - After the split, 24/24 (`2026-12-27-consultant-phase3a-consultant-3.md`). TTFT avg 1900, p50 1542, p95 5747 ms. No safety check timed out.
+- No full eval, as asked (it moves to the final eval before publish).
+
+**Open:**
+- `getConsultantDaySlots` is a raw query (the weekly times plus three EXISTS checks built from freeSlotWhere's `startsNear`). It hasn't run against the database: the tests and the eval use stand-ins. It needs one look on the preview page.
+- The dashboard menu hides التعليقات (`/dashboard/reviews`, status false), but the page works. The reviews help answer and link point to it.

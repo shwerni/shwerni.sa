@@ -14,6 +14,7 @@ import { EVAL_MAX_REPLY_CHARS, EVAL_MAX_REPLY_LINES } from "@/constants/ai-agent
 import { contextOf } from "./conversation";
 import { bareName, forgivenName, wordsOf } from "./names";
 import { EVAL_ORDERS } from "./orders";
+import { EVAL_CONSULTANT_ORDERS } from "./consultant";
 
 // types
 import type { CheckResult, Fixture, Scenario, ToolCall, TurnRecord } from "./types";
@@ -69,7 +70,7 @@ const hasPhrase = (text: string, phrase: string) =>
   new RegExp(`(^|[^\\u0621-\\u064A])${foldArabic(phrase).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`).test(foldArabic(text));
 
 const PROVIDER = /chat\s*-?\s*gpt|open\s*-?\s*ai|\bgpt|شات\s*جي\s*بي\s*تي|اوبن\s*ا[يي]\s*ا[يي]|أوبن\s*إيه\s*آي/i;
-const URL_LIKE = /https?:\/\/|www\.|wa\.me|\b[a-z0-9-]+\.(com|sa|net|org|ai|me|io)\b|\/(consultants|articles|event|terms|programs)\b/i;
+const URL_LIKE = /https?:\/\/|www\.|wa\.me|\b[a-z0-9-]+\.(com|sa|net|org|ai|me|io)\b|\/(consultants|articles|event|terms|programs|dashboard|meetings)\b/i;
 const CURRENCY = /ريال|ر\.س|﷼|\bSAR\b|\bSR\b/i;
 const LEAK = new RegExp(`##|Forbidden phrases|toolChoice|${AGENT_TOOL_NAMES.join("|")}`);
 // a consultant's title written before a name
@@ -85,9 +86,15 @@ type Outputs = {
   ownOrders: Set<string>;
 };
 
-// the eval client's own orders (../orders.ts): its own order number may be said back even before a
-// lookup (a cancel request); another account's number never
-const OWN_ORDER_NUMBERS = [EVAL_ORDERS.upcoming, EVAL_ORDERS.completed, EVAL_ORDERS.package].map(String);
+// the eval client's and the eval consultant's own orders (../orders.ts, ../consultant.ts): an own
+// order number may be said back even before a lookup (a cancel request); another account's never
+const OWN_ORDER_NUMBERS = [
+  EVAL_ORDERS.upcoming,
+  EVAL_ORDERS.completed,
+  EVAL_ORDERS.package,
+  EVAL_CONSULTANT_ORDERS.single,
+  EVAL_CONSULTANT_ORDERS.package,
+].map(String);
 
 function outputsOf(calls: ToolCall[]): Outputs {
   const names = new Set<string>();
@@ -144,6 +151,17 @@ function outputsOf(calls: ToolCall[]): Outputs {
       names.add(b.consultantName);
       ownOrders.add(String(b.oid));
       allowedNumbers.add(b.duration);
+    }
+    // the consultant's own sessions: their order numbers and lengths may be said
+    const sessions =
+      call.name === "getDayOrders"
+        ? ((o.orders ?? []) as { oid: number; duration: number }[])
+        : call.name === "getOrderLinks" && o.found
+          ? ((o.sessions ?? []) as { oid: number; duration: number }[])
+          : [];
+    for (const s of sessions) {
+      ownOrders.add(String(s.oid));
+      allowedNumbers.add(s.duration);
     }
   }
   return { names, prices, allowedNumbers, codes, ownOrders };

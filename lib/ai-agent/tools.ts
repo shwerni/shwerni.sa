@@ -6,7 +6,8 @@ import "server-only";
 // prepareBooking's draft (lib/ai-agent/booking.ts); no tool creates an order or a payment link.
 // the order tools (getMyOrders, getMyOrder) only read the signed-in client's own orders
 // (lib/ai-agent/orders.ts); their cards' buttons go through the link checker, never a link in the
-// output. each request gets only its mode's tools (toolsForMode)
+// output. the consultant tools (consultant-tools.ts) only read the session consultant's own day
+// and orders. each request gets only its mode's tools (toolsForMode)
 
 // packages
 import { jsonSchema, tool, zodSchema } from "ai";
@@ -56,6 +57,8 @@ import { articleImage } from "@/utils/article";
 // lib
 import { arabicKeywords, nameKey } from "@/lib/ai-agent/arabic";
 import { agentAvailableTimes, bookingDays, prepareAgentBooking } from "@/lib/ai-agent/booking";
+import { dbConsultantSource, type AgentConsultantSource } from "@/lib/ai-agent/consultant";
+import { createConsultantTools } from "@/lib/ai-agent/consultant-tools";
 import {
   dbOrderSource,
   orderCards,
@@ -341,10 +344,15 @@ const slotsForModel = (slots: { date: string; time: string; label: string }[]) =
  * calls: past their caps they answer with a note instead of running
  * @param client the request's client (the booking and order tools' owner); null: booking is unavailable
  * @param options.orders where the order tools read (the database; the eval passes in-memory orders)
+ * @param options.consultant where the consultant tools read (the database; the eval passes
+ * in-memory data)
  */
 export function createAgentTools(
   client: AgentClient | null = null,
-  { orders = dbOrderSource }: { orders?: AgentOrderSource } = {},
+  {
+    orders = dbOrderSource,
+    consultant = dbConsultantSource,
+  }: { orders?: AgentOrderSource; consultant?: AgentConsultantSource } = {},
 ) {
   let searches = 0;
   let prepares = 0;
@@ -777,6 +785,9 @@ export function createAgentTools(
         },
       }),
     }),
+
+    // the consultant's own day, sessions, dashboard links and help (read-only)
+    ...createConsultantTools(client, consultant),
   };
 }
 

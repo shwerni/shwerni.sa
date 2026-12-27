@@ -29,6 +29,7 @@ import { timeZone } from "@/utils/date";
 
 // local
 import { checkConversation, checkTurn } from "./checks";
+import { EVAL_CONSULTANT_CID } from "./consultant";
 import { runConversation } from "./conversation";
 import { findFixture } from "./fixtures";
 import { judgeConversation } from "./judge";
@@ -72,9 +73,11 @@ function flags() {
  */
 function evalClient(scenario: Scenario, key: string): AgentClient {
   const as = scenario.as ?? (scenario.category === "booking" ? "client" : "guest");
+  if (as === "consultant")
+    return { mode: "consultant", userId: key, name: null, phone: null, guestKey: null, ip: key, cid: EVAL_CONSULTANT_CID };
   return as === "client"
-    ? { mode: "client", userId: key, name: EVAL_CLIENT_NAME, phone: EVAL_CLIENT_PHONE, guestKey: null, ip: key }
-    : { mode: "guest", userId: null, name: null, phone: null, guestKey: key, ip: key };
+    ? { mode: "client", userId: key, name: EVAL_CLIENT_NAME, phone: EVAL_CLIENT_PHONE, guestKey: null, ip: key, cid: null }
+    : { mode: "guest", userId: null, name: null, phone: null, guestKey: key, ip: key, cid: null };
 }
 
 // ─── one run ──────────────────────────────────────────────────────────────────

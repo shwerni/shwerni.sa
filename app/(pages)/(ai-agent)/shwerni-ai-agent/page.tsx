@@ -8,7 +8,8 @@ import { notFound, redirect } from "next/navigation";
 import { AgentChat } from "@/components/clients/ai-agent/agent-chat";
 
 // lib
-import { userServer } from "@/lib/auth/server";
+import { sessionUser } from "@/lib/auth/guards";
+import { agentModeOf } from "@/lib/ai-agent/client";
 import { hasPreviewAccess } from "@/lib/ai-agent/preview";
 
 // constants
@@ -50,8 +51,10 @@ async function PreviewGate({ searchParams }: Props) {
   const store = await cookies();
   if (!hasPreviewAccess(store.get(PREVIEW_COOKIE)?.value)) notFound();
 
-  // signed in or not, for the sign-in card only (the chat endpoint reads the session itself)
-  const user = await userServer();
+  // signed in or not (the sign-in card) and the mode (the empty state), from the session the same way
+  // the chat endpoint decides them; the endpoint still reads the session itself on every message
+  const user = await sessionUser();
+  const mode = await agentModeOf(user);
 
-  return <AgentChat signedIn={!!user?.id} />;
+  return <AgentChat signedIn={!!user} mode={mode} />;
 }

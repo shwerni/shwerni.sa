@@ -15,6 +15,12 @@ import type {
   agentOrderBrief,
   getAvailableTimesOutput,
   getMyOrderOutput,
+  agentConsultantSession,
+  consultantHelpOutput,
+  getDashboardLinksOutput,
+  getDayOrdersOutput,
+  getDayTimingsOutput,
+  getOrderLinksOutput,
   getSupportOutput,
   prepareBookingOutput,
   showSafetyOutput,
@@ -41,3 +47,9 @@ export type AgentPrepareBooking = z.infer<typeof prepareBookingOutput>;
 export type AgentSlot = AgentTimes["alternatives"][number];
 export type AgentOrderBrief = z.infer<typeof agentOrderBrief>;
 export type AgentMyOrder = Extract<z.infer<typeof getMyOrderOutput>, { found: true }>;
+export type AgentDayTimings = z.infer<typeof getDayTimingsOutput>;
+export type AgentConsultantSession = z.infer<typeof agentConsultantSession>;
+export type AgentDayOrders = z.infer<typeof getDayOrdersOutput>;
+export type AgentOrderLinks = Extract<z.infer<typeof getOrderLinksOutput>, { found: true }>;
+export type AgentDashboardLink = z.infer<typeof getDashboardLinksOutput>["links"][number];
+export type AgentConsultantHelp = z.infer<typeof consultantHelpOutput>;

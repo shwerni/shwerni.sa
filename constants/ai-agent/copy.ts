@@ -17,6 +17,16 @@ export const STARTER_PROMPTS = [
   "وش العروض المتاحة الحين؟",
 ] as const;
 
+// the consultant's empty state (consultant mode): formal saudi, neutral wording
+export const CONSULTANT_GREETING = "أهلاً بك، أنا مساعد شاورني";
+export const CONSULTANT_SUBTITLE = "أعرض لك جلساتك ومواقيتك، وأوضّح لك خطوات لوحة التحكم.";
+export const CONSULTANT_STARTER_PROMPTS = [
+  "وش جلساتي اليوم؟",
+  "مواعيدي بكرة",
+  "كيف أسوي كوبون؟",
+  "روابط لوحة التحكم",
+] as const;
+
 // the line shown while a tool runs, by tool name
 export const TOOL_STATUS: Record<string, string> = {
   searchConsultants: "أدوّر لك على مستشارين مناسبين…",
@@ -31,6 +41,11 @@ export const TOOL_STATUS: Record<string, string> = {
   showSignIn: "لحظة…",
   getMyOrders: "أجيب لك طلباتك…",
   getMyOrder: "أجيب لك تفاصيل الطلب…",
+  getDayTimings: "لحظة، أجهّز المواقيت…",
+  getDayOrders: "لحظة، أجهّز الجلسات…",
+  getOrderLinks: "لحظة، أجهّز تفاصيل الطلب…",
+  getDashboardLinks: "لحظة…",
+  consultantHelp: "لحظة…",
 };
 
 // ─── sign in ──────────────────────────────────────────────────────────────────

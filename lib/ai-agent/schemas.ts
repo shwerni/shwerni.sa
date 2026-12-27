@@ -10,10 +10,13 @@ import { Categories, Gender, GenderPreference, Weekday } from "@/lib/generated/p
 
 // constants
 import { AGENT_LOGIN_URL, AGENT_REGISTER_URL, SUPPORT_WHATSAPP } from "@/constants/ai-agent/copy";
+import { CONSULTANT_HELP_TOPICS, DASHBOARD_LINK_KEYS } from "@/constants/ai-agent/consultant";
 import { SAFETY_KINDS } from "@/constants/ai-agent/safety";
 import {
   MAX_ARTICLE_CARDS,
   MAX_CONSULTANT_CARDS,
+  MAX_DAY_ORDERS,
+  MAX_DAY_SLOTS,
   MAX_OFFER_COUPONS,
   MAX_ORDER_CARDS,
   MAX_SLOT_ALTERNATIVES,
@@ -33,6 +36,11 @@ export const AGENT_TOOL_NAMES = [
   "showSignIn",
   "getMyOrders",
   "getMyOrder",
+  "getDayTimings",
+  "getDayOrders",
+  "getOrderLinks",
+  "getDashboardLinks",
+  "consultantHelp",
 ] as const;
 
 export type AgentToolName = (typeof AGENT_TOOL_NAMES)[number];
@@ -41,7 +49,8 @@ export type AgentToolName = (typeof AGENT_TOOL_NAMES)[number];
 // from the message or the history:
 // - guest: not signed in. questions, services, consultants and times; booking and orders → sign in
 // - client: a signed-in client (role USER). everything, booking included
-// - consultant: role OWNER with a platform consultant. no booking, recommendation or client tools
+// - consultant: role OWNER with a platform consultant. his own day, sessions, dashboard links and
+//   help (read-only); no booking, recommendation or client tools
 // - other: any other signed-in account (staff, center, an OWNER without a platform consultant).
 //   the guest's tools without the sign-in card; support for anything else
 export const AGENT_MODES = ["guest", "client", "consultant", "other"] as const;
@@ -60,12 +69,21 @@ const BROWSE_TOOLS = [
 ] as const satisfies readonly AgentToolName[];
 
 // the tools each mode's requests get: the model sees only these, and the history keeps only their
-// parts (messages.ts). the consultant's own tools come in a later step; until then support only.
-// the order tools are the signed-in client's only
+// parts (messages.ts). the order tools are the signed-in client's only; the consultant tools read
+// only the session consultant's own day and orders
 export const AGENT_MODE_TOOLS = {
   guest: [...BROWSE_TOOLS, "showSignIn"],
   client: [...BROWSE_TOOLS, "prepareBooking", "getMyOrders", "getMyOrder"],
-  consultant: ["getServices", "getSupport", "showSafety"],
+  consultant: [
+    "getServices",
+    "getSupport",
+    "showSafety",
+    "getDayTimings",
+    "getDayOrders",
+    "getOrderLinks",
+    "getDashboardLinks",
+    "consultantHelp",
+  ],
   other: [...BROWSE_TOOLS],
 } as const satisfies Record<AgentMode, readonly AgentToolName[]>;
 
@@ -468,6 +486,118 @@ export const getMyOrderOutput = z.discriminatedUnion("found", [
   z.object({ found: z.literal(false), reason: z.enum(["not_found", "limit"]) }),
 ]);
 
+// ─── consultant inputs ────────────────────────────────────────────────────────
+
+// every consultant tool reads the session consultant's own data only: no input names a consultant
+
+const consultantDate = dateString.describe(
+  "the day (yyyy-MM-dd, riyadh), from today up to 30 days ahead; today and the weekdays come from the prompt's Now line",
+);
+
+export const getDayTimingsInput = z.object({ date: consultantDate });
+
+export const getDayOrdersInput = z.object({ date: consultantDate });
+
+// the number is only a pick among the session consultant's own paid orders
+export const getOrderLinksInput = z.object({
+  oid: z
+    .number()
+    .int()
+    .positive()
+    .max(2_000_000_000)
+    .describe("the order number the consultant typed, or one from a getDayOrders result"),
+});
+
+export const getDashboardLinksInput = z.object({
+  keys: z
+    .array(z.enum(DASHBOARD_LINK_KEYS))
+    .min(1)
+    .max(4)
+    .optional()
+    .describe("the dashboard pages to link; omit for the main ones"),
+});
+
+export const consultantHelpInput = z.object({
+  topic: z.enum(CONSULTANT_HELP_TOPICS).describe("what the consultant asks how to do"),
+});
+
+// ─── consultant outputs ───────────────────────────────────────────────────────
+
+// a weekly time's state that day (constants/ai-agent/consultant.ts SLOT_STATE_LABELS)
+export const SLOT_STATES = ["free", "booked", "held", "passed"] as const;
+
+// the reads' failures: out_of_range (not today to 30 days ahead), limit (the daily reads are used
+// up: the support card shows)
+const consultantReadNote = z.enum(["out_of_range", "limit"]).nullable();
+
+export const getDayTimingsOutput = z.object({
+  date: dateString,
+  dayLabel: z.string().max(60),
+  weekday: z.nativeEnum(Weekday).nullable(),
+  slots: z
+    .array(
+      z.object({
+        time: timeString,
+        label: z.string().max(40),
+        state: z.enum(SLOT_STATES),
+        // a session running now at this time
+        current: z.boolean(),
+      }),
+    )
+    .max(MAX_DAY_SLOTS + MAX_DAY_ORDERS),
+  note: consultantReadNote,
+});
+
+// a session's buttons for the consultant, each through the link checker (/shwerni-ai-agent/go/…),
+// which checks his login and the order again: the meeting page (no token: his login) and the chat
+export const CONSULTANT_ACTIONS = ["cjoin", "cchat"] as const;
+export type AgentConsultantAction = (typeof CONSULTANT_ACTIONS)[number];
+
+// one of the consultant's sessions: the client's first name only, never a phone, a link or a token
+export const agentConsultantSession = z.object({
+  oid: z.number().int().positive(),
+  session: z.number().int().positive(),
+  sessionCount: z.number().int().positive().max(100),
+  dateLabel: z.string().max(60),
+  time: timeString,
+  timeLabel: z.string().max(40),
+  duration: z.number().int().min(0).max(600),
+  clientFirstName: z.string().max(40),
+  status: z.enum(ORDER_STATUSES),
+  actions: z.array(z.enum(CONSULTANT_ACTIONS)).max(CONSULTANT_ACTIONS.length),
+});
+
+export const getDayOrdersOutput = z.object({
+  date: dateString,
+  dayLabel: z.string().max(60),
+  orders: z.array(agentConsultantSession).max(MAX_DAY_ORDERS),
+  note: consultantReadNote,
+});
+
+export const getOrderLinksOutput = z.discriminatedUnion("found", [
+  z.object({
+    found: z.literal(true),
+    oid: z.number().int().positive(),
+    clientFirstName: z.string().max(40),
+    sessions: z.array(agentConsultantSession).max(100),
+  }),
+  // not_found: not one of his paid orders, or no such order (the same answer)
+  z.object({ found: z.literal(false), reason: z.enum(["not_found", "limit"]) }),
+]);
+
+export const getDashboardLinksOutput = z.object({
+  links: z
+    .array(z.object({ key: z.enum(DASHBOARD_LINK_KEYS), label: z.string().max(60), url: z.string().regex(/^\/dashboard(\/[a-z]+)?$/) }))
+    .max(DASHBOARD_LINK_KEYS.length),
+});
+
+export const consultantHelpOutput = z.object({
+  topic: z.enum(CONSULTANT_HELP_TOPICS),
+  title: z.string().max(80),
+  steps: z.array(z.string().max(300)).max(6),
+  link: getDashboardLinksOutput.shape.links.element.nullable(),
+});
+
 // ─── the confirm endpoint ─────────────────────────────────────────────────────
 
 // the summary card's confirm: the draft and, when the card asked for it, the name (never a price
@@ -516,4 +646,9 @@ export const AGENT_TOOL_SCHEMAS = {
   showSignIn: { input: showSignInInput, output: showSignInOutput },
   getMyOrders: { input: getMyOrdersInput, output: getMyOrdersOutput },
   getMyOrder: { input: getMyOrderInput, output: getMyOrderOutput },
+  getDayTimings: { input: getDayTimingsInput, output: getDayTimingsOutput },
+  getDayOrders: { input: getDayOrdersInput, output: getDayOrdersOutput },
+  getOrderLinks: { input: getOrderLinksInput, output: getOrderLinksOutput },
+  getDashboardLinks: { input: getDashboardLinksInput, output: getDashboardLinksOutput },
+  consultantHelp: { input: consultantHelpInput, output: consultantHelpOutput },
 } satisfies Record<AgentToolName, { input: z.ZodTypeAny; output: z.ZodTypeAny }>;
