@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-require-imports, @typescript-eslint/no-explicit-any */
 // the consultant's coupon action (actions/site.ts createConsultantsCoupon): the session's own cid,
-// never the one sent, and the form's rules (couponConsultantSchema) checked on the server, so a
+// never the one sent, and the form's rules (consultantCouponRules) checked on the server, so a
 // direct call can't create what the form refuses
 import { beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
@@ -48,8 +48,8 @@ test("createConsultantsCoupon: the form's rules on the server, the session's cid
     ["discount as text", ["SH2025", "20", 5, "2026-12-27", null, true]],
     ["short code", ["SH20", 20, 5, "2026-12-27", null, true]],
     ["long code", ["SH20255", 20, 5, "2026-12-27", null, true]],
-    ["limits 0", ["SH2025", 20, 0, "2026-12-27", null, true]],
     ["negative limits", ["SH2025", 20, -3, "2026-12-27", null, true]],
+    ["limits as text", ["SH2025", 20, "0", "2026-12-27", null, true]],
     ["bad start", ["SH2025", 20, 5, "not a date", null, true]],
     ["bad end", ["SH2025", 20, 5, "2026-12-27", "soon", true]],
     ["missing start", ["SH2025", 20, 5, undefined, null, true]],
@@ -63,4 +63,16 @@ test("createConsultantsCoupon: the form's rules on the server, the session's cid
   world.cid = null;
   assert.equal(await createConsultantsCoupon(7, ...FORM), null);
   assert.equal(world.created.length, 0);
+});
+
+test("createConsultantsCoupon: unlimited (limit 0) and no end date (null) are accepted and passed on", async () => {
+  // the form's "استخدام بدون حدود" sends 0, "بدون تاريخ انتهاء" sends null
+  assert.ok(await createConsultantsCoupon(999, "SH2025", 20, 0, "2026-12-27", "2027-01-10", true));
+  assert.ok(await createConsultantsCoupon(999, "SH2026", 20, 5, "2026-12-27", null, true));
+  assert.ok(await createConsultantsCoupon(999, "SH2027", 20, 0, "2026-12-27", null, false));
+  assert.deepEqual(world.created, [
+    [7, "SH2025", 20, 0, "2026-12-27", "2027-01-10", true],
+    [7, "SH2026", 20, 5, "2026-12-27", null, true],
+    [7, "SH2027", 20, 0, "2026-12-27", null, false],
+  ]);
 });

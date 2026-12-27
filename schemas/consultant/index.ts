@@ -12,3 +12,10 @@ export const couponConsultantSchema = z.object({
     starts_at: z.date().optional().nullable(),
     expires_at: z.date().optional().nullable(),
 });
+
+// the server's coupon rules (the consultant coupon action; later the agent's coupon tool): the
+// form's rules, plus a limit of 0 for "استخدام بدون حدود" (unlimited: createConsultantsCoupon stores
+// null). no end date ("بدون تاريخ انتهاء") is a null expires_at, which the form's rules allow
+export const consultantCouponRules = couponConsultantSchema.extend({
+    limits: z.union([z.literal(0), couponConsultantSchema.shape.limits]),
+});

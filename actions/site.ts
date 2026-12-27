@@ -56,7 +56,7 @@ import { RescheduleReason, UserRole } from "@/lib/generated/prisma/enums";
 import { COUPON_MESSAGES } from "@/utils/coupon";
 
 // schemas
-import { couponConsultantSchema } from "@/schemas/consultant";
+import { consultantCouponRules } from "@/schemas/consultant";
 
 // ---------- articles ----------
 
@@ -125,8 +125,9 @@ export async function applyCoupon(
 }
 
 // own consultant only; the consultantId argument is ignored. the form's own rules
-// (couponConsultantSchema: a 6 letter code, 1 to 50%, a limit of 1 or more, real dates) run here
-// too, so a direct call can't make what the form refuses; a refused one is the failed result
+// (consultantCouponRules: a 6 letter code, 1 to 50%, a limit of 1 or more or 0 for unlimited, real
+// dates, a null end for no end date) run here too, so a direct call can't make what the form
+// refuses; a refused one is the failed result
 export async function createConsultantsCoupon(
   ...[, code, discount, limits, startAt, endAt, isPublic]: Parameters<typeof createConsultantsCouponData>
 ) {
@@ -137,7 +138,7 @@ export async function createConsultantsCoupon(
     typeof startAt === "string" &&
     (endAt === null || typeof endAt === "string") &&
     typeof isPublic === "boolean" &&
-    couponConsultantSchema.safeParse({
+    consultantCouponRules.safeParse({
       code,
       discount,
       limits,

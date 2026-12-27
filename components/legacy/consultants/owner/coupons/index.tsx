@@ -100,14 +100,15 @@ export default function ConsultantCoupons({ cid }: Props) {
         return;
       }
 
-      // create
+      // create: "استخدام بدون حدود" is a limit of 0 (unlimited) and "بدون تاريخ انتهاء" no end
+      // date (null), as createConsultantsCoupon stores them
       const create = await createConsultantsCoupon(
         cid,
         data.code,
         data.discount,
-        data.limits,
+        noLimits ? 0 : data.limits,
         startAt || originDate.toISOString(),
-        FinalEndDate || originDate.toISOString(),
+        noEndDate ? null : FinalEndDate || originDate.toISOString(),
         isPublic,
       );
 

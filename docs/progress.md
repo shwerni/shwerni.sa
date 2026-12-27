@@ -8752,3 +8752,25 @@ Only `/shwerni-ai-agent`, behind the preview gate. No schema change. Nothing in 
 **Open:**
 - `getConsultantDaySlots` is a raw query (the weekly times plus three EXISTS checks built from freeSlotWhere's `startsNear`). It hasn't run against the database: the tests and the eval use stand-ins. It needs one look on the preview page.
 - The dashboard menu hides التعليقات (`/dashboard/reviews`, status false), but the page works. The reviews help answer and link point to it.
+
+## 2026-12-27: Coupon form: unlimited and no end date
+
+Asked by Ziad after ac04955. The consultant's coupon form sent the wrong values for its two checkboxes:
+- "استخدام بدون حدود" set the limit to 1 and sent 1, so the coupon worked once.
+- "بدون تاريخ انتهاء" sent today's date, so the coupon expired the same day.
+
+**Files:** `components/legacy/consultants/owner/coupons/index.tsx`, `schemas/consultant/index.ts`, `actions/site.ts`, `tests/coupon/consultant-coupon-action.test.ts`, `tests/coupon/consultant-coupon-data.test.ts` (new).
+
+**What changed:**
+- The form sends a limit of 0 for unlimited and a null end date for no end date. `createConsultantsCoupon` (data) already stores 0 as `limits: null` and a null end as `expires_at: null`, and the coupon checks treat both nulls as no limit and no expiry. The mobile route already sent these values.
+- The form keeps its own validation: its limit field still holds 1 while the checkbox is on, so the form's schema passes. Only the value sent changed. No markup or copy changed.
+- `consultantCouponRules` (new in `schemas/consultant`) holds the server's rules: the form's `couponConsultantSchema`, with a limit of 0 also allowed. The action from ac04955 checks it, so it now accepts a limit of 0 and a null end. The agent's coupon tool in 3c will use the same rules.
+
+**Verified:**
+- tsc and eslint on the changed files.
+- The action tests: 0 and a null end are accepted and passed on exactly, a negative or text limit is still refused, and every other rule from ac04955 still holds. The data tests: 0 is stored as `limits: null`, a null end as `expires_at: null`, a set limit and end are stored as sent, and an existing code stores nothing.
+- `npm test`: 680/680.
+- `npm run build`; the manifest prints only the 4 allowed files.
+
+**Open:**
+- Coupons already made with the old form: an "unlimited" one has a limit of 1, and a "no end date" one expired on the day it was made. Nothing was changed in the database. Ziad decides whether those need fixing.
