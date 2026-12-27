@@ -4,8 +4,9 @@ import "server-only";
 // latest client message (with the 2 client messages before it, for context) and answers only
 // { level }. any level but "none" makes the chat route answer with the fixed safety reply instead
 // of the agent (lib/ai-agent/safety-response.ts). it favours recall: a missed crisis costs more
-// than a safety card shown once too often. a failure or a timeout returns "none" (the agent's own
-// showSafety tool is the fallback) and is logged without the message text
+// than a safety card shown once too often. a failure or a timeout returns "none" with ok false
+// (agentTurn then runs the crisis phrase list, safety-fallback.ts, and the agent's own showSafety
+// tool is the last fallback) and is logged without the message text
 
 // packages
 import { openai } from "@ai-sdk/openai";

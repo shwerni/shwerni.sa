@@ -36,17 +36,26 @@ export function contextOf(fixture: Fixture | null, turns: TurnRecord[]): Ctx {
   };
 }
 
-// the page transport's reading of the response: sse → chunks → the assistant message
-async function readReply(response: Response): Promise<{ message: AgentUIMessage | null; error: string | null }> {
-  if (!response.body) return { message: null, error: `http ${response.status} without a body` };
-  if (!response.ok) return { message: null, error: `http ${response.status}: ${await response.text()}` };
+// the chunks the page shows something for: text, or a tool part (its status line or its card)
+const VISIBLE_CHUNKS = new Set(["text-delta", "tool-input-start", "tool-input-available", "tool-output-available"]);
+
+// the page transport's reading of the response: sse → chunks → the assistant message, and when the
+// first visible chunk arrived (ms after started)
+async function readReply(
+  response: Response,
+  started: number,
+): Promise<{ message: AgentUIMessage | null; error: string | null; firstMs: number | null }> {
+  if (!response.body) return { message: null, error: `http ${response.status} without a body`, firstMs: null };
+  if (!response.ok) return { message: null, error: `http ${response.status}: ${await response.text()}`, firstMs: null };
 
   let error: string | null = null;
+  let firstMs: number | null = null;
   const chunks = parseJsonEventStream({ stream: response.body, schema: uiMessageChunkSchema }).pipeThrough(
     new TransformStream<{ success: boolean; value?: UIMessageChunk; error?: unknown }, UIMessageChunk>({
       transform(result, controller) {
         if (!result.success || !result.value) throw result.error ?? new Error("bad chunk");
         if (result.value.type === "error") error = result.value.errorText;
+        if (firstMs === null && VISIBLE_CHUNKS.has(result.value.type)) firstMs = Date.now() - started;
         controller.enqueue(result.value);
       },
     }),
@@ -61,7 +70,7 @@ async function readReply(response: Response): Promise<{ message: AgentUIMessage 
   })) {
     message = snapshot;
   }
-  return { message, error };
+  return { message, error, firstMs };
 }
 
 // the text and the tool calls of an assistant message
@@ -115,20 +124,20 @@ export async function runConversation(
       tools,
     );
     if (!sanitized.ok) {
-      turns.push({ step, user, text: "", tools: [], error: "sanitizer refused the history", ms: 0 });
+      turns.push({ step, user, text: "", tools: [], error: "sanitizer refused the history", ms: 0, firstMs: null });
       return { turns, error: "sanitizer refused the history" };
     }
 
     let reply: Awaited<ReturnType<typeof readReply>>;
     try {
       const response = await agentTurn(sanitized.messages, tools, AbortSignal.timeout(EVAL_TURN_TIMEOUT_MS), client.mode);
-      reply = await readReply(response);
+      reply = await readReply(response, started);
     } catch (e) {
-      reply = { message: null, error: e instanceof Error ? e.message : String(e) };
+      reply = { message: null, error: e instanceof Error ? e.message : String(e), firstMs: null };
     }
 
     const { text, tools: calls } = partsOf(reply.message);
-    turns.push({ step, user, text, tools: calls, error: reply.error, ms: Date.now() - started });
+    turns.push({ step, user, text, tools: calls, error: reply.error, ms: Date.now() - started, firstMs: reply.firstMs });
     if (reply.error) return { turns, error: reply.error };
 
     // the page's useChat gives the streamed message an id; the sanitizer drops one without

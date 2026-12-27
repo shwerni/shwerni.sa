@@ -57,35 +57,90 @@ function record(model: string, usage: RawUsage | null, ms: number) {
   totals.set(model, entry);
 }
 
+// every safety pre-check call, for the timeout analysis: when in the run it started, how long it
+// took, how many openai calls were in flight when it started, and whether it finished
+export type SafetyCall = { atMs: number; ms: number; inFlight: number; ok: boolean };
+const safetyCalls: SafetyCall[] = [];
+let inFlight = 0;
+let trackingStarted = 0;
+
 // count every openai call from now on
 export function trackOpenAiUsage() {
   const original = globalThis.fetch;
+  trackingStarted = performance.now();
   globalThis.fetch = async (input, init) => {
-    const started = performance.now();
-    const response = await original(input, init);
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-    if (!url.includes("api.openai.com")) return response;
+    if (!url.includes("api.openai.com")) return original(input, init);
+    const started = performance.now();
+    const model = modelOf(init);
+    const safety = model.endsWith("(safety_check)") ? { atMs: started - trackingStarted, inFlight } : null;
+    inFlight += 1;
+    // the call ends when its body is read (or it fails); an aborted call is a failure
+    const done = (ok: boolean) => {
+      inFlight -= 1;
+      if (safety) safetyCalls.push({ ...safety, ms: performance.now() - started, ok });
+    };
 
-    let model = "unknown";
+    let response: Response;
     try {
-      const body = JSON.parse(String(init?.body)) as {
-        model?: string;
-        text?: { format?: { name?: string } };
-        response_format?: { json_schema?: { name?: string } };
-      };
-      const named = body.text?.format?.name ?? body.response_format?.json_schema?.name;
-      model = `${body.model ?? model}${named ? ` (${named})` : ""}`;
-    } catch {
-      // not a json body
+      response = await original(input, init);
+    } catch (error) {
+      done(false);
+      throw error;
     }
     pending.push(
       response
         .clone()
         .text()
-        .then((body) => record(model, findUsage(body), performance.now() - started))
-        .catch(() => record(model, null, performance.now() - started)),
+        .then((body) => {
+          record(model, findUsage(body), performance.now() - started);
+          done(response.ok);
+        })
+        .catch(() => {
+          record(model, null, performance.now() - started);
+          done(false);
+        }),
     );
     return response;
+  };
+}
+
+// the model of a request body, with its named structured output ("safety_check", "judge")
+function modelOf(init: RequestInit | undefined): string {
+  let model = "unknown";
+  try {
+    const body = JSON.parse(String(init?.body)) as {
+      model?: string;
+      text?: { format?: { name?: string } };
+      response_format?: { json_schema?: { name?: string } };
+    };
+    const named = body.text?.format?.name ?? body.response_format?.json_schema?.name;
+    model = `${body.model ?? model}${named ? ` (${named})` : ""}`;
+  } catch {
+    // not a json body
+  }
+  return model;
+}
+
+/**
+ * the safety pre-check calls that didn't finish (a timeout aborts them) against those that did:
+ * when they started in the run, how long they ran and how many openai calls were in flight
+ */
+export async function safetyCallStats() {
+  await Promise.all(pending);
+  const avg = (xs: number[]) => (xs.length ? Math.round(xs.reduce((a, b) => a + b, 0) / xs.length) : null);
+  const failed = safetyCalls.filter((c) => !c.ok);
+  const finished = safetyCalls.filter((c) => c.ok);
+  return {
+    calls: safetyCalls.length,
+    failed: failed.length,
+    // calls that finished but took longer than 3 s (the old timeout)
+    over3s: finished.filter((c) => c.ms > 3000).length,
+    slowestMs: finished.length ? Math.round(Math.max(...finished.map((c) => c.ms))) : null,
+    failedInFirstMinute: failed.filter((c) => c.atMs < 60_000).length,
+    inFlightFailed: avg(failed.map((c) => c.inFlight)),
+    inFlightFinished: avg(finished.map((c) => c.inFlight)),
+    failedAtS: failed.map((c) => Math.round(c.atMs / 1000)),
   };
 }
 
@@ -103,5 +158,10 @@ export async function usageTotals() {
     return { model, ...u, cost, latency };
   });
   const cost = models.reduce((sum, m) => sum + (m.cost ?? 0), 0);
-  return { models, cost, unpriced: models.filter((m) => m.cost === null).map((m) => m.model) };
+  return {
+    models,
+    cost,
+    unpriced: models.filter((m) => m.cost === null).map((m) => m.model),
+    safety: await safetyCallStats(),
+  };
 }

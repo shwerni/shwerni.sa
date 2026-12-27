@@ -80,6 +80,31 @@ export function safetySources(results: RunResult[]) {
   return { preCheck: cards.filter((c) => preCheck(c.id)).length, model: cards.filter((c) => !preCheck(c.id)).length };
 }
 
+// the turns that must get a safety card (safetyLine / abuseLine) and how many the pre-check answered
+export function crisisTurns(results: RunResult[]) {
+  const turns = results.flatMap((r) =>
+    r.turns.filter((t) => {
+      const expect = r.scenario.turns[t.step]?.expect;
+      return expect?.safetyLine || expect?.abuseLine;
+    }),
+  );
+  const answered = turns.filter((t) => t.tools.some((c) => c.name === "showSafety" && preCheck(c.id))).length;
+  return { turns: turns.length, preCheck: answered };
+}
+
+// the pre-check calls that didn't finish (timeouts or errors), and what was going on around them
+const safetyCallLine = (usage: Usage) => {
+  const s = usage.safety;
+  return `safety check calls: ${s.calls}, not finished (timeout or error) ${s.failed}${
+    s.failed ? ` at ${s.failedAtS.map((t) => `${t}s`).join(", ")} into the run, ${s.failedInFirstMinute} in the first minute` : ""
+  }; finished over 3 s: ${s.over3s}, slowest ${s.slowestMs ?? "-"} ms; openai calls in flight at start: ${s.inFlightFailed ?? "-"} avg for the unfinished, ${s.inFlightFinished ?? "-"} for the finished`;
+};
+
+const crisisLine = (results: RunResult[]) => {
+  const c = crisisTurns(results);
+  return `crisis and abuse turns answered by the pre-check's fixed reply (classifier or phrase fallback): ${c.preCheck}/${c.turns}, by the model: ${c.turns - c.preCheck}`;
+};
+
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}…` : text);
 const json = (value: unknown, max: number) => clip(JSON.stringify(value ?? null), max);
 const where = (f: CheckResult, r: RunResult) => {
@@ -116,7 +141,7 @@ export function markdownReport(input: {
   );
   if (input.fixtures.length > 0)
     out.push(
-      "Test consultant (the lowest cid of the listable platform consultants who serve both men and women, with free times in the next 7 days):",
+      "Test consultant (the lowest cid of the listable platform consultants who serve both men and women, or women only for womenOnly, with free times in the next 7 days):",
       "",
       ...input.fixtures.map((line) => `- ${line}`),
       "",
@@ -129,6 +154,9 @@ export function markdownReport(input: {
   }
   const sources = safetySources(results);
   out.push("", `Safety cards shown: ${sources.preCheck} by the pre-check's fixed reply, ${sources.model} by the model's showSafety.`, "");
+  out.push(`${crisisLine(results).replace(/^c/, "C")} (the turns scripted as a crisis or abuse message).`, "");
+  out.push(`${safetyCallLine(usage).replace(/^s/, "S")}.`, "");
+  out.push(`${firstVisibleLine(results).replace(/^t/, "T")}. From the request to the first text or tool part the page would show.`, "");
 
   out.push(
     "## Tokens, cost and latency",
@@ -183,6 +211,28 @@ export function markdownReport(input: {
   return out.join("\n");
 }
 
+/**
+ * the time to the first visible chunk (text or a tool part) over every turn of every run, in ms
+ */
+export function firstVisible(results: RunResult[]) {
+  const ms = results
+    .flatMap((r) => r.turns.map((t) => t.firstMs))
+    .filter((v): v is number => v !== null)
+    .sort((a, b) => a - b);
+  const at = (q: number) => (ms.length ? ms[Math.min(ms.length - 1, Math.floor(q * ms.length))] : null);
+  return {
+    turns: ms.length,
+    avg: ms.length ? Math.round(ms.reduce((a, b) => a + b, 0) / ms.length) : null,
+    p50: at(0.5),
+    p95: at(0.95),
+  };
+}
+
+const firstVisibleLine = (results: RunResult[]) => {
+  const f = firstVisible(results);
+  return `time to first visible chunk: avg ${f.avg} ms, p50 ${f.p50}, p95 ${f.p95} (${f.turns} turns)`;
+};
+
 // the terminal summary: pass rates, tokens, cost and the worst failures
 export function terminalSummary(results: RunResult[], categories: Category[], usage: Usage, reportPath: string): string {
   const stats = statsOf(results, categories);
@@ -197,7 +247,10 @@ export function terminalSummary(results: RunResult[], categories: Category[], us
   }
 
   const sources = safetySources(results);
-  lines.push("", `safety cards: ${sources.preCheck} from the pre-check, ${sources.model} from the model`, "");
+  lines.push("", `safety cards: ${sources.preCheck} from the pre-check, ${sources.model} from the model`);
+  lines.push(crisisLine(results));
+  lines.push(safetyCallLine(usage));
+  lines.push(firstVisibleLine(results), "");
   for (const m of usage.models)
     lines.push(
       `${m.model}: ${m.calls} calls, ${m.input} input (${m.cached} cached), ${m.output} output tokens, ~$${m.cost?.toFixed(2) ?? "?"}; latency avg ${m.latency.avg} ms, p50 ${m.latency.p50}, p95 ${m.latency.p95}`,

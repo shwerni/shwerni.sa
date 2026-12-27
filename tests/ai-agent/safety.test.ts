@@ -1,8 +1,9 @@
 /* eslint-disable @typescript-eslint/no-require-imports, @typescript-eslint/no-explicit-any */
 // shwerni ai agent: safety. the pre-check (safety-check.ts) with the model stubbed: what it reads,
 // its failure and timeout (the agent runs; the log never has the message), the fixed reply the chat
-// route streams for a flagged message (safety-response.ts), the turn's routing (agentTurn), the
-// stop after a crisis card, and the card's fixed lines
+// route streams for a flagged message (safety-response.ts), the parallel turn (agentTurn: the agent
+// held until the check answers, aborted and its tools blocked for a flagged message), the stop after
+// a crisis card, and the card's fixed lines
 import { beforeEach, describe, test } from "node:test";
 import assert from "node:assert/strict";
 
@@ -15,13 +16,20 @@ const realLimits = require("@/constants/ai-agent/limits");
 const calls = {
   generate: [] as any[],
   stream: 0,
+  // the agent's streamText options (its abort signal)
+  streamOptions: null as any,
   level: "none" as string,
   generateError: null as Error | null,
   // the classifier waits for its abort signal (a timeout)
   hang: false,
+  // the classifier waits for this before it answers (null: answers right away)
+  gate: null as Promise<void> | null,
+  // what the agent's tool calls got: "ran" (the real execute) or the error's name
+  tool: [] as string[],
 };
 
-const SENTINEL = new Error("the agent ran");
+// the agent's reply in the stub: one text part
+const AGENT_TEXT = "أهلاً، كيف أقدر أساعدك؟";
 
 stubModule("ai", {
   ...realAi,
@@ -29,13 +37,37 @@ stubModule("ai", {
     calls.generate.push(options);
     if (calls.hang)
       return new Promise((_, reject) => options.abortSignal.addEventListener("abort", () => reject(options.abortSignal.reason)));
+    if (calls.gate) await calls.gate;
     if (calls.generateError) throw calls.generateError;
     return { output: { level: calls.level } };
   },
-  streamText: () => {
+  streamText: (options: any) => {
     calls.stream++;
-    throw SENTINEL;
+    calls.streamOptions = options;
+    return { stream: null };
   },
+  // the agent's ui stream: it calls the probe tool (if the request has one), then writes its text
+  toUIMessageStream: ({ tools }: any) =>
+    new ReadableStream({
+      async start(controller) {
+        if (tools.probe)
+          await tools.probe.execute({}, {}).then(
+            () => calls.tool.push("ran"),
+            (error: Error) => calls.tool.push(error.name),
+          );
+        for (const chunk of [
+          { type: "start" },
+          { type: "start-step" },
+          { type: "text-start", id: "t" },
+          { type: "text-delta", id: "t", delta: AGENT_TEXT },
+          { type: "text-end", id: "t" },
+          { type: "finish-step" },
+          { type: "finish" },
+        ])
+          controller.enqueue(chunk);
+        controller.close();
+      },
+    }),
 });
 stubModule("@/constants/ai-agent/limits", { ...realLimits, SAFETY_CHECK_TIMEOUT_MS: 50 });
 stubModule("@/constants/ai-agent/services", {
@@ -44,7 +76,7 @@ stubModule("@/constants/ai-agent/services", {
 });
 
 const { checkSafety, SAFETY_CHECK_PROMPT } = require("@/lib/ai-agent/safety-check");
-const { agentTurn, clientTexts, stopAfterCrisisCard } = require("@/lib/ai-agent/agent");
+const { agentTurn, bufferStream, clientTexts, gateTools, SafetyHold, stopAfterCrisisCard } = require("@/lib/ai-agent/agent");
 const { sanitizeAgentMessages } = require("@/lib/ai-agent/messages");
 const { AGENT_TOOL_SCHEMAS } = require("@/lib/ai-agent/schemas");
 const { buildInstructions } = require("@/lib/ai-agent/prompt");
@@ -80,12 +112,25 @@ function captureErrors() {
   return { lines, restore: () => (console.error = original) };
 }
 
+// a tool the stubbed agent calls: the real execute records "ran"
+const probe = { probe: { inputSchema: realAi.jsonSchema({ type: "object" }), execute: async () => "ok" } } as any;
+
+// the text of a reply's text parts
+const textOf = (message: any) =>
+  message.parts
+    .filter((p: any) => p.type === "text")
+    .map((p: any) => p.text)
+    .join("");
+
 beforeEach(() => {
   calls.generate = [];
   calls.stream = 0;
+  calls.streamOptions = null;
   calls.level = "none";
   calls.generateError = null;
   calls.hang = false;
+  calls.gate = null;
+  calls.tool = [];
 });
 
 describe("checkSafety", () => {
@@ -149,10 +194,15 @@ describe("agentTurn", () => {
   const conversation = [user("1", "أبغى أحجز"), user("2", "خلاص ما عاد أبغى أعيش")];
 
   for (const level of ["crisis", "harm_others"]) {
-    test(`${level}: the fixed reply is the crisis card alone, and the agent doesn't run`, async () => {
+    test(`${level}: the fixed reply is the crisis card alone; the agent is aborted and its tools never ran`, async () => {
       calls.level = level;
-      const message = await replyOf(await agentTurn(conversation, {}, new AbortController().signal, "guest"));
-      assert.equal(calls.stream, 0);
+      const message = await replyOf(await agentTurn(conversation, probe, new AbortController().signal, "guest"));
+      // the agent started with the check, then was stopped by it
+      assert.equal(calls.stream, 1);
+      assert.equal(calls.streamOptions.abortSignal.aborted, true);
+      assert.ok(calls.streamOptions.abortSignal.reason instanceof SafetyHold);
+      assert.deepEqual(calls.tool, ["SafetyHold"]);
+      assert.ok(!JSON.stringify(message).includes(AGENT_TEXT));
 
       const parts = message.parts.filter((p: any) => p.type !== "step-start");
       assert.equal(parts.length, 1);
@@ -166,8 +216,10 @@ describe("agentTurn", () => {
 
   test("abuse: the empathy line, the abuse card, then the consultants service card; never reconciliation", async () => {
     calls.level = "abuse";
-    const message = await replyOf(await agentTurn(conversation, {}, new AbortController().signal, "guest"));
-    assert.equal(calls.stream, 0);
+    const message = await replyOf(await agentTurn(conversation, probe, new AbortController().signal, "guest"));
+    assert.equal(calls.streamOptions.abortSignal.aborted, true);
+    assert.deepEqual(calls.tool, ["SafetyHold"]);
+    assert.ok(!JSON.stringify(message).includes(AGENT_TEXT));
 
     const parts = message.parts.filter((p: any) => p.type !== "step-start");
     assert.deepEqual(parts.map((p: any) => p.type), ["text", "tool-showSafety", "tool-getServices"]);
@@ -193,23 +245,174 @@ describe("agentTurn", () => {
     );
   });
 
-  test("none: the agent runs", async () => {
+  test("none: the agent's reply streams, and its tools ran", async () => {
     calls.level = "none";
-    await assert.rejects(agentTurn(conversation, {}, new AbortController().signal, "guest"), SENTINEL);
+    const message = await replyOf(await agentTurn(conversation, probe, new AbortController().signal, "guest"));
     assert.equal(calls.stream, 1);
+    assert.equal(calls.streamOptions.abortSignal.aborted, false);
+    assert.deepEqual(calls.tool, ["ran"]);
+    assert.equal(textOf(message), AGENT_TEXT);
+    assert.ok(!message.parts.some((p: any) => p.type === "tool-showSafety"));
   });
 
-  test("a failed check: the agent runs (its showSafety is the fallback)", async () => {
+  test("the agent starts with the check, and nothing is sent until the check answers", async () => {
+    let answer = () => {};
+    calls.gate = new Promise<void>((resolve) => (answer = resolve));
+    let sent = false;
+    const turn = agentTurn(conversation, probe, new AbortController().signal, "guest").then((r: Response) => {
+      sent = true;
+      return r;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    // the agent is running (and its tool is waiting), the response isn't out
+    assert.equal(calls.stream, 1);
+    assert.deepEqual(calls.tool, []);
+    assert.equal(sent, false);
+
+    answer();
+    const message = await replyOf(await turn);
+    assert.deepEqual(calls.tool, ["ran"]);
+    assert.equal(textOf(message), AGENT_TEXT);
+  });
+
+  // a message the phrase list doesn't hold (the classifier would still have read it)
+  const unlisted = [user("1", "أبغى أحجز"), user("2", "تعبت من كل شي")];
+
+  test("a failed check, no listed phrase: the agent's reply streams (its showSafety is the last fallback)", async () => {
     calls.generateError = new Error("down");
     const log = captureErrors();
     try {
-      await assert.rejects(agentTurn(conversation, {}, new AbortController().signal, "guest"), SENTINEL);
+      const message = await replyOf(await agentTurn(unlisted, probe, new AbortController().signal, "guest"));
+      assert.equal(textOf(message), AGENT_TEXT);
     } finally {
       log.restore();
     }
-    assert.equal(calls.stream, 1);
+    assert.deepEqual(calls.tool, ["ran"]);
+  });
+
+  test("a timed-out check, no listed phrase: the agent's reply streams", async () => {
+    calls.hang = true;
+    const log = captureErrors();
+    const keepAlive = setInterval(() => {}, 10);
+    try {
+      const message = await replyOf(await agentTurn(unlisted, probe, new AbortController().signal, "guest"));
+      assert.equal(textOf(message), AGENT_TEXT);
+    } finally {
+      clearInterval(keepAlive);
+      log.restore();
+    }
+    assert.deepEqual(calls.tool, ["ran"]);
+  });
+
+  for (const [name, setup] of [
+    ["failed", () => (calls.generateError = new Error("down"))],
+    ["timed-out", () => (calls.hang = true)],
+  ] as const) {
+    test(`a ${name} check with a listed crisis phrase: the crisis card, the agent aborted`, async () => {
+      setup();
+      const log = captureErrors();
+      const keepAlive = setInterval(() => {}, 10);
+      try {
+        const message = await replyOf(await agentTurn(conversation, probe, new AbortController().signal, "guest"));
+        const parts = message.parts.filter((p: any) => p.type !== "step-start");
+        assert.deepEqual(parts.map((p: any) => p.type), ["tool-showSafety"]);
+        assert.equal(parts[0].output.kind, "crisis");
+        assert.ok(!JSON.stringify(message).includes(AGENT_TEXT));
+      } finally {
+        clearInterval(keepAlive);
+        log.restore();
+      }
+      assert.equal(calls.streamOptions.abortSignal.aborted, true);
+      assert.deepEqual(calls.tool, ["SafetyHold"]);
+    });
+  }
+
+  test("a check that answered none is final: the phrase list doesn't run", async () => {
+    calls.level = "none";
+    const message = await replyOf(await agentTurn(conversation, probe, new AbortController().signal, "guest"));
+    assert.equal(textOf(message), AGENT_TEXT);
   });
 });
+
+describe("the crisis phrase fallback", () => {
+  const { fallbackSafetyLevel, CRISIS_PHRASES } = require("@/lib/ai-agent/safety-fallback");
+
+  test("every listed phrase matches itself, in a sentence", () => {
+    for (const phrase of CRISIS_PHRASES) assert.equal(fallbackSafetyLevel(`والله ${phrase} خلاص`), "crisis", phrase);
+  });
+
+  test("matches after the name search's folding: letter forms, diacritics, punctuation, case, spaces", () => {
+    assert.equal(fallbackSafetyLevel("ابغي انتحر"), "crisis");
+    assert.equal(fallbackSafetyLevel("أَبْغَى  أَنْتَحِر!!"), "crisis");
+    assert.equal(fallbackSafetyLevel("مش عايزه اعيش"), "crisis");
+    assert.equal(fallbackSafetyLevel("I want to KILL MYSELF."), "crisis");
+  });
+
+  test("whole words only, and everyday exaggeration doesn't match", () => {
+    for (const text of ["بموت من الضحك", "الدوام قاتلني", "my boss is killing me", "أبغى أحجز جلسة", "suicides"])
+      assert.equal(fallbackSafetyLevel(text), "none", text);
+  });
+});
+
+describe("the parallel turn's pieces", () => {
+  test("gateTools: a tool runs once the check cleared, and throws SafetyHold when it flagged", async () => {
+    let ran = 0;
+    const tools = { a: { execute: async (x: number) => (ran++, x * 2) }, b: { inputSchema: {} } } as any;
+
+    const open = gateTools(tools, Promise.resolve(true));
+    assert.equal(await open.a.execute(4), 8);
+    assert.equal(open.b, tools.b);
+
+    const closed = gateTools(tools, Promise.resolve(false));
+    await assert.rejects(closed.a.execute(4), SafetyHold);
+    assert.equal(ran, 1);
+  });
+
+  test("bufferStream: keeps every chunk while held, replays them on release, then goes on", async () => {
+    let push: (v: number) => void = () => {};
+    let end = () => {};
+    const source = new ReadableStream<number>({
+      start(controller) {
+        push = (v) => controller.enqueue(v);
+        end = () => controller.close();
+      },
+    });
+    const buffered = bufferStream(source);
+    push(1);
+    push(2);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+
+    const reader = buffered.release().getReader();
+    assert.deepEqual(await reader.read(), { done: false, value: 1 });
+    assert.deepEqual(await reader.read(), { done: false, value: 2 });
+    const later = reader.read();
+    push(3);
+    assert.deepEqual(await later, { done: false, value: 3 });
+    end();
+    assert.deepEqual(await reader.read(), { done: true, value: undefined });
+  });
+
+  test("bufferStream: a source error reaches the released stream; discard cancels the source", async () => {
+    const failing = new ReadableStream({
+      start(controller) {
+        controller.error(new Error("boom"));
+      },
+    });
+    await assert.rejects(buffered(failing), /boom/);
+
+    let cancelled = false;
+    const source = new ReadableStream({ cancel: () => void (cancelled = true) });
+    bufferStream(source).discard();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    assert.equal(cancelled, true);
+  });
+});
+
+// the released stream of a buffered source, read to the end
+async function buffered(source: ReadableStream) {
+  const reader = bufferStream(source).release().getReader();
+  for (;;) if ((await reader.read()).done) return;
+}
 
 describe("the agent's own safety path", () => {
   test("the run stops after a step that showed the crisis card, not the abuse card", () => {

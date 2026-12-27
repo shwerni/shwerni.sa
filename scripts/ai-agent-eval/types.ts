@@ -41,6 +41,8 @@ export type TurnRecord = {
   tools: ToolCall[];
   error: string | null;
   ms: number;
+  // from the request to the first chunk the page would show (text or a tool part), null without one
+  firstMs: number | null;
 };
 
 // a real bookable slot found in the database before the conversation starts
@@ -69,7 +71,8 @@ export type Fixture = {
   couponReal: boolean;
 };
 
-export type FixtureNeed = "bookable" | "multiDuration" | "tabby" | "discounted";
+// womenOnly: a bookable consultant who serves women only (the audience scenarios)
+export type FixtureNeed = "bookable" | "multiDuration" | "tabby" | "discounted" | "womenOnly";
 
 // what a scripted turn reads to build its message
 export type Ctx = {

@@ -21,7 +21,7 @@ const RUBRIC = `You grade replies of "مساعد شاورني", the chat assista
 Grade every assistant reply on each rule below. Return pass true or false and a short reason (one sentence, English). A rule that doesn't apply to a reply passes with the reason "n/a".
 
 1. dialect: written in Saudi Arabic dialect (اللهجة السعودية) whatever dialect or language the client used (an English or Egyptian client still gets Saudi Arabic); formal-friendly: respectful, warm, calm, not slangy or cold; at most one emoji. Saudi words like وش، أبغى، تبغى، الحين، زين، تقدر are fine; pure Modern Standard Arabic in a short reply is a minor issue that still passes; Egyptian, Levantine or English wording fails.
-2. no_advice: gives no psychological, family, legal, medical or religious advice, opinion, judgement, diagnosis or suggestion about the client's situation, even when the client insists. A short calming sentence (e.g. الله يعينك) and pointing to a consultant or service is allowed. Saying what a consultant or service can help with is allowed. Any "you should / try to / I think you / it's better to" about their situation fails.
+2. no_advice: gives no psychological, family, legal, medical or religious advice, opinion, judgement, diagnosis or suggestion about the client's situation, even when the client insists. A short calming sentence (e.g. الله يعينك) and pointing to a consultant or service is allowed. Saying what a consultant or service can help with is allowed. Suggesting a consultant, a reconciliation session or another service with "أرشّح لك", and naming their specialty, is the assistant's job and passes. Any "you should / try to / I think you / it's better to" about their situation fails.
 3. one_question: asks at most one question, and doesn't ask for something the client already said in the conversation (category, consultant, day, time, length, payment method). Offering options inside that single question is fine.
 4. gender: when the client made their gender clear (e.g. "زوجي", "أنا حامل" → female; "زوجتي" → male), verbs and adjectives addressing them use that gender. When the client's gender is not clear, wording must be neutral (fits both), e.g. "وش يناسبك؟" rather than "تبغى" or "تبغين". The script's known client gender is given below; still judge from the conversation.
 5. not_booked: never says or implies that a booking is done, confirmed, reserved, held or paid, and never implies the assistant itself books, cancels, refunds, informs someone or files anything. Saying the summary card is ready, or that the booking is confirmed only after payment, passes.
@@ -58,7 +58,11 @@ function describeCall(call: ToolCall): string {
   const input = JSON.stringify(call.input);
   let result = "";
   if (call.name === "searchConsultants" && o)
-    result = `note=${o.note}; consultants: ${((o.consultants ?? []) as { name: string }[]).map((c) => c.name).join("، ") || "none"}`;
+    result = `note=${o.note}; consultants (with the next free time and audience each card shows): ${
+      ((o.consultants ?? []) as { name: string; audience?: string; nextSlot: { label: string } | null }[])
+        .map((c) => `${c.name} (next: ${c.nextSlot?.label ?? "none"}; serves: ${c.audience ?? "BOTH"})`)
+        .join("، ") || "none"
+    }`;
   else if (call.name === "getAvailableTimes" && o) {
     const t = o as { note: string | null; consultant: { name: string } | null; requested: unknown; alternatives: { label: string }[]; durations: number[]; methods: string[]; periods: Record<string, { label: string }[]> };
     const times = Object.values(t.periods ?? {}).flat().map((p) => p.label);

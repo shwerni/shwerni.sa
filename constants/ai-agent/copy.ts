@@ -38,6 +38,13 @@ export const TOOL_STATUS: Record<string, string> = {
 export const AGENT_LOGIN_URL = "/login?callbackUrl=%2Fshwerni-ai-agent";
 export const AGENT_REGISTER_URL = "/register?callbackUrl=%2Fshwerni-ai-agent";
 
+// the consultant card's audience badge (Consultant.preference), the profile page's own wording;
+// none for BOTH
+export const AUDIENCE_BADGE: Record<"WOMEN_ONLY" | "MEN_ONLY", string> = {
+  WOMEN_ONLY: "للنساء فقط",
+  MEN_ONLY: "للرجال فقط",
+};
+
 // the sign-in card (showSignIn), by reason
 export const SIGN_IN_CARD = {
   title: {

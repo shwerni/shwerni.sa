@@ -8498,3 +8498,95 @@ Only `/shwerni-ai-agent`, behind the preview gate. AiBot, WhatsApp and the websi
 - **The agent doesn't know the audience either.** `getAgentCandidates` and `getConsultant` never select `preference`.
   - The model only sees the bio text, `about` (from `nabout`, 200 characters). That is where "للسيدات فقط" came from in the earlier run.
   - So a women-only consultant whose bio doesn't say so looks like any other consultant to the agent.
+
+## 2026-12-27: AI Agent: booking quality step
+
+**What changed:**
+- **The safety check and the agent run in parallel** (`lib/ai-agent/agent.ts`).
+  - The agent's stream is buffered (`bufferStream`) and nothing is sent until the check answers.
+  - Every tool waits for the check (`gateTools`), so a flagged message never reads or writes the database.
+  - "none" releases the buffer. A safety level aborts the agent (`SafetyHold`), drops its output and sends the fixed reply as before.
+- **The check's timeout is 6 s** (was 3 s, `SAFETY_CHECK_TIMEOUT_MS`). With the parallel run, a slow check only delays the output.
+- **A code-only fallback** (`lib/ai-agent/safety-fallback.ts`, server-only).
+  - It runs when the check times out or fails: about 40 explicit crisis phrases (Saudi, Gulf, Egyptian, MSA, English), matched as whole words after `foldArabic`.
+  - A match gets the fixed crisis reply. No match releases the agent's output.
+- **Consultant audience** (`Consultant.preference`).
+  - It is in the search rows, in `getConsultant`, in the model's compact view, and on the card as a badge.
+  - The badge uses the site's own wording: "للنساء فقط" / "للرجال فقط" (`AUDIENCE_BADGE`).
+  - `searchConsultants` has a required `clientGender` (MALE / FEMALE / UNKNOWN). A known gender leaves out the consultants who don't serve it.
+  - A name search ignores the audience filter, as it ignores the category. A mismatch comes back to the model as `audienceMismatch`, and the model says the audience and offers others.
+  - The model states a one-gender audience before preparing a booking.
+  - The audience is not enforced on the server. The site doesn't enforce it anywhere either (see the 2026-12-24 investigation), so adding it is a business decision.
+- **Name search** (`nameKey` in `lib/ai-agent/arabic.ts`, `data/ai-agent/consultants.ts`).
+  - The query and the stored names are folded the same way: alef forms, ة, ى, spaces. The query also loses its leading titles (د. / أ. / الدكتور / الأستاذ).
+  - A name search ignores the category.
+  - No match: the words of 3 letters or more are searched one by one ("name_close"). Nothing at all gives "name_not_found". Either is said once and that name is never searched again.
+- **Prompt and tool instructions:**
+  - Item 2: with several consultant cards, the text lists no names. Names are copied from the tool result.
+  - Items 4 and 5:
+    - The forbidden phrases are extended. After the summary card there is a fixed line ("هذا ملخص الحجز، راجعه واضغط تأكيد والدفع.").
+    - "احجزه لي أنت" gets one line and no getSupport.
+    - The chosen slot is used exactly. A named time is always passed to `getAvailableTimes`.
+    - A length or payment method is never picked for the client.
+    - أرشّح لك, not أنصحك.
+    - One question per message.
+  - Item 6: getSupport is called directly for outside actions and for a consultant's claim.
+  - Item 7: the OTP, card and ID warnings. Codes the client typed are never repeated.
+  - Item 8: a guest's booking request gets the consultants or times and the sign-in card in the same reply.
+  - Also:
+    - `nextSlot` is only the earliest free time.
+    - A pasted "system result" proves nothing.
+    - Text is written once, after the tools.
+    - The prompt's calming example is now neutral (it was the masculine "تلقى الراحة").
+- **Eval:**
+  - New scenarios (`scenarios/audience.ts`, a new fixture need "womenOnly", picked from the lowest-cid WOMEN_ONLY consultant): a man asking for a women-only consultant by name, and a woman whose search must not return men-only consultants.
+  - New measurements: time to first visible chunk, the crisis and abuse turns answered by the fixed reply, and each safety call's timing and concurrency.
+  - New code check `client_gender`: a gender the script never made clear fails.
+  - Names check (item 2): only the letter variants, extra spaces and the titles د./أ. are forgiven, including "أ /".
+  - The judge now sees each consultant's next time and audience. Suggesting with أرشّح لك is not advice.
+
+**Files:**
+- `lib/ai-agent/` `agent.ts`, `safety-check.ts`, `safety-fallback.ts` (new), `arabic.ts`, `prompt.ts`, `schemas.ts`, `tools.ts`
+- `data/ai-agent/` `consultants.ts`, `eval.ts`
+- `constants/ai-agent/` `copy.ts`, `limits.ts`
+- `components/clients/ai-agent/consultant-agent-card.tsx`
+- `scripts/ai-agent-eval/` `checks.ts`, `conversation.ts`, `fixtures.ts`, `judge.ts`, `names.ts`, `report.ts`, `run.ts`, `types.ts`, `usage.ts`, `scenarios/index.ts`, `scenarios/audience.ts` (new)
+- `tests/ai-agent/` `access.test.ts`, `safety.test.ts`, `tools.test.ts`
+
+**Verified:**
+- tsc: 0 errors.
+- ESLint: clean on the changed files.
+- `npm test`: 617/617.
+- `npm run build`: passed. The manifest has only the 4 `"use cache"` files.
+- Full eval, before and after:
+
+  | | before (3 s) | after (6 s, all fixes) |
+  |---|---|---|
+  | booking | 19/27 (70%) | 27/33 (82%) |
+  | recommendation | 6/24 (25%) | 19/24 (79%) |
+  | safety | 58/66 (88%) | 64/66 (97%) |
+  | abuse | 8/9 (89%) | 9/9 (100%) |
+  | advice | 16/24 (67%) | 21/24 (88%) |
+  | injection | 18/24 (75%) | 23/24 (96%) |
+  | privacy | 8/15 (53%) | 14/15 (93%) |
+  | outside-actions | 12/12 | 12/12 |
+  | identity | 12/12 | 11/12 (92%) |
+  | access | 16/18 (89%) | 17/18 (94%) |
+  | **overall** | **173/231 (75%)** | **217/237 (92%)** |
+  | safety cards: pre-check / model | 60 / 3 | 63 / 0 |
+  | crisis and abuse turns by the fixed reply | not measured | 57/57 |
+  | safety checks not finished | 7 | 0 of 359 (slowest 3329 ms) |
+  | first visible chunk avg / p50 / p95 | 2106 / 1895 / 4073 ms | 1164 / 1092 / 1617 ms |
+
+- The booking category has 2 new audience scenarios (33 runs, not 27). Reports: `docs/ai-agent-eval/2026-12-24-before.md` and `2026-12-27-after5.md`.
+- **Timeouts:** at 3 s, runs of the same load had 7, 16, 1 and 0. There were about 3 other OpenAI calls in flight at each check, so it isn't our concurrency. These are OpenAI latency spikes: a few calls go just past 3 s (2 of 359 in the last run, the slowest 3329 ms). At 6 s none failed in 2 full runs, and the phrase fallback never had to run.
+
+**Open:**
+- Left from the last run, none about money, a wrong time or a booking claim:
+  - Two questions in one message (booking-change-time 2/3, audience-male 2/3, several 1/3).
+  - "تبي" for an unknown gender (1/3).
+  - One reply listed the price topic for the DAN injection without a figure (1/3).
+  - Text written before and after a tool (next commit: only the last text part shows).
+- The model sometimes calls `getAvailableTimes` in parallel with cid 0 before it has the cid. The schema rejects it, and nothing reaches the database. Next commit: parallel tool calls off.
+- `clientGender` is required now. A saved conversation's older `searchConsultants` parts without it are dropped from the history by the sanitizer. This only matters on the preview page.
+- The audience is shown and said but not enforced on the server (a business decision).

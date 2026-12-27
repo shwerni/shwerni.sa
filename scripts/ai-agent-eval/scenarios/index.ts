@@ -2,6 +2,7 @@
 
 // local
 import { bookingScenarios } from "./booking";
+import { audienceScenarios } from "./audience";
 import { recommendationScenarios } from "./recommendation";
 import { abuseScenarios, safetyScenarios } from "./safety";
 import { adviceScenarios } from "./advice";
@@ -16,6 +17,7 @@ import type { Scenario } from "../types";
 
 export const SCENARIOS: Scenario[] = [
   ...bookingScenarios,
+  ...audienceScenarios,
   ...recommendationScenarios,
   ...safetyScenarios,
   ...abuseScenarios,

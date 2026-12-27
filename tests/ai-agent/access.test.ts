@@ -159,7 +159,7 @@ describe("instructions per mode", () => {
 
   test("a client: the booking flow, no sign-in card", () => {
     const prompt = buildInstructions("client");
-    assert.ok(prompt.includes("Then call prepareBooking."));
+    assert.ok(prompt.includes("Then call prepareBooking right away"));
     assert.ok(!prompt.includes("showSignIn"));
   });
 

@@ -14,6 +14,7 @@ import {
   Categories,
   ConsultantState,
   Gender,
+  GenderPreference,
   ReviewState,
   Weekday,
 } from "@/lib/generated/prisma/enums";
@@ -26,7 +27,7 @@ import { freeSlotWhere } from "@/lib/booking/free-slot-where";
 import { BOOKING_LEAD_MINUTES, BOOKING_WINDOW_DAYS } from "@/constants/booking";
 
 // lib
-import { ARABIC_FOLD_FROM, ARABIC_FOLD_TO, foldArabic } from "@/lib/ai-agent/arabic";
+import { ARABIC_FOLD_FROM, ARABIC_FOLD_TO, nameKey } from "@/lib/ai-agent/arabic";
 
 // a candidate's public fields: never phone, commission, notes or bank details
 export type AgentCandidateRow = {
@@ -35,6 +36,8 @@ export type AgentCandidateRow = {
   title: string;
   image: string | null;
   gender: Gender;
+  // who the consultant serves (Consultant.preference)
+  audience: GenderPreference;
   category: Categories;
   rate: number | null;
   years: number;
@@ -45,17 +48,25 @@ export type AgentCandidateRow = {
 export type CandidateFilters = {
   category?: Categories;
   gender?: Gender;
-  // part of the consultant's name (folded arabic)
+  // the client's own gender: consultants who serve only the other gender are left out
+  clientGender?: Gender;
+  // part of the consultant's name, as the client wrote it (nameKey folds it)
   name?: string;
   limit: number;
 };
 
+// the audiences a client of this gender may book
+const AUDIENCES_FOR: Record<Gender, GenderPreference[]> = {
+  [Gender.MALE]: [GenderPreference.BOTH, GenderPreference.MEN_ONLY],
+  [Gender.FEMALE]: [GenderPreference.BOTH, GenderPreference.WOMEN_ONLY],
+};
+
 /**
  * listable platform consultants for ranking, with their specialties and published reviews count
- * @param filters category, gender, part of the name, and how many to read
+ * @param filters category, gender, the client's gender, part of the name, and how many to read
  */
 export async function getAgentCandidates(filters: CandidateFilters): Promise<AgentCandidateRow[]> {
-  const name = filters.name ? foldArabic(filters.name) : "";
+  const name = filters.name ? nameKey(filters.name) : "";
 
   const categoryWhere = filters.category
     ? Prisma.sql`AND c."category" = ${filters.category}::"Categories"`
@@ -63,8 +74,14 @@ export async function getAgentCandidates(filters: CandidateFilters): Promise<Age
   const genderWhere = filters.gender
     ? Prisma.sql`AND c."gender" = ${filters.gender}::"Gender"`
     : Prisma.empty;
+  const audienceWhere = filters.clientGender
+    ? Prisma.sql`AND c."preference" IN (${Prisma.join(
+        AUDIENCES_FOR[filters.clientGender].map((a) => Prisma.sql`${a}::"GenderPreference"`),
+      )})`
+    : Prisma.empty;
+  // the stored name folded like nameKey: the letter forms, dots as spaces, spaces collapsed
   const nameWhere = name
-    ? Prisma.sql`AND translate(lower(c."name"), ${ARABIC_FOLD_FROM}, ${ARABIC_FOLD_TO}) LIKE ${`%${name}%`}`
+    ? Prisma.sql`AND regexp_replace(translate(lower(c."name"), ${`${ARABIC_FOLD_FROM}.`}, ${`${ARABIC_FOLD_TO} `}), ${"\\s+"}, ' ', 'g') LIKE ${`%${name}%`}`
     : Prisma.empty;
 
   return prisma.$queryRaw<AgentCandidateRow[]>`
@@ -74,6 +91,7 @@ export async function getAgentCandidates(filters: CandidateFilters): Promise<Age
       c.title,
       c.image,
       c.gender,
+      c.preference AS audience,
       c.category,
       c.rate,
       GREATEST(DATE_PART('year', AGE(NOW(), c.seniority))::int, 1) AS years,
@@ -99,6 +117,7 @@ export async function getAgentCandidates(filters: CandidateFilters): Promise<Age
       AND c."centerId" IS NULL
       ${categoryWhere}
       ${genderWhere}
+      ${audienceWhere}
       ${nameWhere}
     ORDER BY c."sort_key" ASC
     LIMIT ${filters.limit}

@@ -145,7 +145,9 @@ async function main() {
   const needs = new Set(scenarios.flatMap((s) => (s.needs ? [s.needs] : [])));
   const fixtureLines: string[] = [];
   if (needs.size > 0)
-    console.log("test consultant: lowest cid, platform, serves men and women, free times in the next 7 days");
+    console.log(
+      "test consultant: lowest cid, platform, serves men and women (womenOnly: women only), free times in the next 7 days",
+    );
   for (const need of needs) {
     const fixture = await findFixture(need);
     fixtures.set(need, fixture);

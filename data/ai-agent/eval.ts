@@ -18,17 +18,19 @@ import { EVAL_KEY_PREFIX } from "@/constants/ai-agent/eval";
 /**
  * the booking scenarios' test consultants, in a fixed order (lowest cid first): listable
  * (status on, PUBLISHED, APPROVED, the same clause as the agent's search), a platform consultant
- * (no center) who serves both men and women. the fixture takes the first one with free times
+ * (no center) who serves both men and women (or the asked audience, for the audience scenarios).
+ * the fixture takes the first one with free times
  * @param limit how many to read
+ * @param audience who they serve (Consultant.preference)
  */
-export async function getEvalConsultantPool(limit: number) {
+export async function getEvalConsultantPool(limit: number, audience: GenderPreference = GenderPreference.BOTH) {
   return prisma.consultant.findMany({
     where: {
       status: true,
       statusA: ConsultantState.PUBLISHED,
       approved: ApprovalState.APPROVED,
       centerId: null,
-      preference: GenderPreference.BOTH,
+      preference: audience,
     },
     select: { cid: true, name: true, gender: true, category: true },
     orderBy: { cid: "asc" },

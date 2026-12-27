@@ -51,7 +51,7 @@ async function evalCoupon() {
 }
 
 const fits = (need: FixtureNeed, f: Fixture) =>
-  need === "bookable"
+  need === "bookable" || need === "womenOnly"
     ? f.methods.includes("visaMoyasar")
     : need === "multiDuration"
       ? f.durations.length >= 2 && f.methods.includes("visaMoyasar")
@@ -71,7 +71,7 @@ export async function findFixture(need: FixtureNeed): Promise<Fixture | null> {
   const { date: today } = timeZone();
   const tomorrow = tomorrowOf(today);
   const days = bookingDays().filter((d) => d > today);
-  const candidates = await getEvalConsultantPool(SCAN);
+  const candidates = await getEvalConsultantPool(SCAN, need === "womenOnly" ? "WOMEN_ONLY" : "BOTH");
 
   for (const candidate of candidates) {
     // only a consultant the agent's name search finds by the name as a client types it (the

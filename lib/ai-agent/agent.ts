@@ -1,10 +1,14 @@
 import "server-only";
 
-// shwerni ai agent: one chat turn. the safety pre-check runs first (safety-check.ts): a flagged
-// message gets the fixed safety reply (safety-response.ts) and the agent doesn't run. otherwise
-// openai through the ai sdk (OPENAI_API_KEY), the tools, at most MAX_TOOL_STEPS steps; the last
-// step runs with toolChoice "none", so every request ends with text, and a step that shows the
-// crisis card ends the run. the reply streams back as ui message parts (text and tool parts)
+// shwerni ai agent: one chat turn. the safety pre-check (safety-check.ts) and the agent start
+// together; the agent's output is buffered and nothing is sent until the check answers, and every
+// tool waits for it too, so nothing is read or written for a flagged message. a failed or timed-out
+// check falls back to a code-only list of explicit crisis phrases (safety-fallback.ts). "none"
+// releases the buffer and the stream goes on; a safety level aborts the agent,
+// drops its output and sends the fixed safety reply (safety-response.ts). the agent: openai
+// through the ai sdk (OPENAI_API_KEY), the tools, at most MAX_TOOL_STEPS steps; the last step runs
+// with toolChoice "none", so every request ends with text, and a step that shows the crisis card
+// ends the run. the reply streams back as ui message parts (text and tool parts)
 
 // packages
 import { openai } from "@ai-sdk/openai";
@@ -28,6 +32,7 @@ import {
 // lib
 import { buildInstructions } from "@/lib/ai-agent/prompt";
 import { checkSafety } from "@/lib/ai-agent/safety-check";
+import { fallbackSafetyLevel } from "@/lib/ai-agent/safety-fallback";
 import { safetyResponse } from "@/lib/ai-agent/safety-response";
 
 // types
@@ -65,9 +70,90 @@ export const clientTexts = (messages: AgentUIMessage[]): string[] =>
         .trim(),
     );
 
+// a tool that runs only once the check cleared the message (a flagged one never reaches the database)
+export class SafetyHold extends Error {
+  constructor() {
+    super("the safety check flagged the message");
+    this.name = "SafetyHold";
+  }
+}
+
 /**
- * one chat turn, as the chat route runs it: the safety pre-check first; a flagged message gets
- * the fixed safety reply and the agent doesn't run. otherwise (or when the check fails) the agent
+ * the tools, each waiting for the safety check before it runs
+ * @param tools the request's tools
+ * @param cleared true when the check let the message through
+ */
+export function gateTools(tools: AgentTools, cleared: Promise<boolean>): AgentTools {
+  return Object.fromEntries(
+    Object.entries(tools).map(([name, t]) => {
+      const run = (t as { execute?: (...args: unknown[]) => unknown }).execute;
+      if (!run) return [name, t];
+      const execute = async (...args: unknown[]) => {
+        if (!(await cleared)) throw new SafetyHold();
+        return run(...args);
+      };
+      return [name, { ...t, execute }];
+    }),
+  ) as AgentTools;
+}
+
+/**
+ * a stream read to the end right away into memory (the agent keeps going while nothing is sent);
+ * release() replays what came and goes on, discard() stops reading
+ * @param source the agent's ui message stream
+ */
+export function bufferStream<T>(source: ReadableStream<T>) {
+  const reader = source.getReader();
+  const chunks: T[] = [];
+  let finished = false;
+  let failure: unknown = null;
+  // set by the reader below while it waits (the cast keeps ts from narrowing it to null)
+  let wake = null as (() => void) | null;
+
+  void (async () => {
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        chunks.push(value);
+        wake?.();
+      }
+    } catch (error) {
+      failure = error;
+    } finally {
+      finished = true;
+      wake?.();
+    }
+  })();
+
+  return {
+    release: (): ReadableStream<T> =>
+      new ReadableStream<T>({
+        async pull(controller) {
+          while (chunks.length === 0 && !finished)
+            await new Promise<void>((resolve) => {
+              wake = () => {
+                wake = null;
+                resolve();
+              };
+            });
+          if (chunks.length > 0) controller.enqueue(chunks.shift() as T);
+          else if (failure) controller.error(failure);
+          else controller.close();
+        },
+        cancel: (reason) => reader.cancel(reason),
+      }),
+    discard: () => {
+      void reader.cancel().catch(() => {});
+    },
+  };
+}
+
+/**
+ * one chat turn, as the chat route runs it: the safety pre-check and the agent together. nothing is
+ * sent until the check answers; a flagged message gets the fixed safety reply and the agent is
+ * aborted (its tools never ran). when the check fails or times out, the crisis phrase list decides
+ * the same way. otherwise the agent's reply
  * @param messages the conversation (sanitizeAgentMessages), ending with the client's message
  * @param tools the request's tools, its mode's only (toolsForMode)
  * @param abortSignal the request's signal
@@ -79,24 +165,41 @@ export async function agentTurn(
   abortSignal: AbortSignal,
   mode: AgentMode,
 ): Promise<Response> {
-  const { level } = await checkSafety(clientTexts(messages), abortSignal);
-  if (level !== "none") return safetyResponse(level);
-  return agentResponse(messages, tools, abortSignal, mode);
+  const texts = clientTexts(messages);
+  // the check's level; when it timed out or failed, the code-only phrase list decides
+  const check = checkSafety(texts, abortSignal).then(({ level, ok }) => ({
+    level: ok ? level : fallbackSafetyLevel(texts.at(-1) ?? ""),
+  }));
+  const cleared = check.then(({ level }) => level === "none");
+
+  // the agent starts now; its own signal also ends it when the check flags the message
+  const stop = new AbortController();
+  const agent = bufferStream(
+    await agentStream(messages, gateTools(tools, cleared), AbortSignal.any([abortSignal, stop.signal]), mode),
+  );
+
+  const { level } = await check;
+  if (level !== "none") {
+    stop.abort(new SafetyHold());
+    agent.discard();
+    return safetyResponse(level);
+  }
+  return createUIMessageStreamResponse({ stream: agent.release() });
 }
 
 /**
- * stream the agent's reply to a sanitized conversation
+ * the agent's reply to a sanitized conversation, as a ui message stream
  * @param messages the conversation (sanitizeAgentMessages), ending with the client's message
  * @param tools the request's tools, its mode's only (toolsForMode)
- * @param abortSignal the request's signal: the client's stop button ends the run
+ * @param abortSignal the request's signal (the client's stop button), joined with the safety stop
  * @param mode the request's mode: its instructions (prompt.ts)
  */
-export async function agentResponse(
+async function agentStream(
   messages: AgentUIMessage[],
   tools: AgentTools,
   abortSignal: AbortSignal,
   mode: AgentMode,
-): Promise<Response> {
+) {
   const modelMessages = await convertToModelMessages(messages, {
     tools,
     ignoreIncompleteToolCalls: true,
@@ -113,16 +216,16 @@ export async function agentResponse(
     temperature: AI_AGENT_TEMPERATURE,
     abortSignal,
     onError: ({ error }) => {
+      // a run the safety check stopped isn't an error
+      if (abortSignal.aborted && abortSignal.reason instanceof SafetyHold) return;
       console.error("[ai-agent]", error);
     },
   });
 
-  return createUIMessageStreamResponse({
-    stream: toUIMessageStream<AgentTools, AgentUIMessage>({
-      stream: result.stream,
-      tools,
-      // the client shows its own copy; no error details leave the server
-      onError: () => "server_error",
-    }),
+  return toUIMessageStream<AgentTools, AgentUIMessage>({
+    stream: result.stream,
+    tools,
+    // the client shows its own copy; no error details leave the server
+    onError: () => "server_error",
   });
 }

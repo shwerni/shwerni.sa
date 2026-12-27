@@ -62,3 +62,22 @@ export function arabicKeywords(text: string, max = Infinity): string[] {
   }
   return out;
 }
+
+// the titles before a consultant's name, folded: د. / أ. (one letter once folded) and the words
+const NAME_TITLES = new Set(
+  ["د", "ا", "م", "دكتور", "الدكتور", "دكتوره", "الدكتوره", "استاذ", "الاستاذ", "استاذه", "الاستاذه"].map((w) =>
+    foldArabic(w),
+  ),
+);
+
+/**
+ * a consultant name as a search key: folded (alef forms, ة, ى, punctuation, spaces), without the
+ * titles in front (د. / أ. / الدكتور / الأستاذ). the stored names are folded the same way in sql
+ * (data/ai-agent/consultants.ts), titles kept: the key is matched inside them
+ * @param name the name as the client wrote it
+ */
+export function nameKey(name: string): string {
+  const words = foldArabic(name).split(" ").filter(Boolean);
+  while (words.length > 1 && NAME_TITLES.has(words[0])) words.shift();
+  return words.join(" ");
+}

@@ -19,10 +19,15 @@ type Row = {
   years: number;
   reviews: number;
   specialties: string[];
+  audience: "BOTH" | "MEN_ONLY" | "WOMEN_ONLY";
 };
 
 const world = {
   rows: [] as Row[],
+  // the rows by the filters, when a test needs it (else rows)
+  rowsFor: null as ((filters: any) => Row[]) | null,
+  filters: [] as any[],
+  consultant: null as any,
   slots: [] as { cid: number; date: string | null; time: string | null }[],
   costs: {} as Record<number, number>,
   candidateReads: 0,
@@ -39,6 +44,7 @@ const row = (cid: number, over: Partial<Row> = {}): Row => ({
   years: 3,
   reviews: 10,
   specialties: [],
+  audience: "BOTH",
   ...over,
 });
 
@@ -46,9 +52,10 @@ const row = (cid: number, over: Partial<Row> = {}): Row => ({
 // stand-ins
 // ---------------------------------------------------------------------------------------------
 stubModule("@/data/ai-agent/consultants", {
-  getAgentCandidates: async () => {
+  getAgentCandidates: async (filters: any) => {
     world.candidateReads++;
-    return world.rows;
+    world.filters.push(filters);
+    return world.rowsFor ? world.rowsFor(filters) : world.rows;
   },
   getAgentNextSlots: async () => world.slots,
 });
@@ -61,7 +68,7 @@ stubModule("@/data/event", {
   getActiveCampaignFor: async () => null,
 });
 stubModule("@/data/admin/settings/finance", { getFinanceConfig: async () => ({ tax: 15 }) });
-stubModule("@/data/consultant", { getConsultant: async () => null });
+stubModule("@/data/consultant", { getConsultant: async () => world.consultant });
 stubModule("@/data/mobile/next-slots", { getNextSlots: async () => [] });
 stubModule("@/data/ai-agent/articles", { searchAgentArticles: async () => [] });
 stubModule("@/data/ai-agent/offers", {
@@ -87,6 +94,9 @@ beforeEach(() => {
   ];
   world.costs = { 1: 300, 2: 100 };
   world.candidateReads = 0;
+  world.rowsFor = null;
+  world.filters = [];
+  world.consultant = null;
 });
 
 describe("searchConsultants", () => {
@@ -161,6 +171,126 @@ describe("searchConsultants", () => {
     assert.ok(!text.includes("profileUrl"));
     assert.ok(!text.includes("image"));
     assert.ok(text.includes('"cid":'));
+  });
+
+  test("a name search ignores the category the model guessed", async () => {
+    await run(createAgentTools(), "searchConsultants", { name: "سحر", category: "LAW" });
+    assert.equal(world.filters[0].name, "سحر");
+    assert.equal(world.filters[0].category, undefined);
+
+    await run(createAgentTools(), "searchConsultants", { category: "LAW" });
+    assert.equal(world.filters[1].category, "LAW");
+  });
+
+  test("the client's gender reaches the database filter; UNKNOWN filters nothing", async () => {
+    await run(createAgentTools(), "searchConsultants", { category: "FAMILY", clientGender: "FEMALE" });
+    assert.equal(world.filters[0].clientGender, "FEMALE");
+    await run(createAgentTools(), "searchConsultants", { category: "FAMILY", clientGender: "UNKNOWN" });
+    assert.equal(world.filters[1].clientGender, undefined);
+  });
+
+  test("a name search keeps a consultant who doesn't serve the client, and tells the model", async () => {
+    world.rows = [row(1, { name: "خلود الفارس", audience: "WOMEN_ONLY" })];
+    const tools = createAgentTools();
+    const input = { name: "خلود الفارس", clientGender: "MALE" };
+    const output = await run(tools, "searchConsultants", input);
+    assert.equal(world.filters[0].clientGender, undefined);
+    assert.deepEqual(output.consultants.map((c: any) => c.cid), [1]);
+    const view = await tools.searchConsultants.toModelOutput({ toolCallId: "t1", input, output });
+    assert.deepEqual(view.value.audienceMismatch, [1]);
+    assert.ok(view.value.audience.includes("Never prepare a booking with them"));
+
+    // the same consultant for a woman, or an unknown client: no mismatch
+    for (const clientGender of ["FEMALE", "UNKNOWN"]) {
+      const v = await tools.searchConsultants.toModelOutput({ toolCallId: "t1", input: { ...input, clientGender }, output });
+      assert.equal(v.value.audienceMismatch, undefined, clientGender);
+    }
+  });
+
+  test("no one has the whole name: the closest by its words, said as name_close", async () => {
+    world.rowsFor = (f) => (f.name === "سحر" ? [row(1, { name: "سحر الأحمري" })] : []);
+    const result = await run(createAgentTools(), "searchConsultants", { name: "د. سحر العتيبي" });
+    // the whole name, then its words of 3 letters or more, the title dropped
+    assert.deepEqual(world.filters.map((f) => f.name), ["د. سحر العتيبي", "سحر", "العتيبي"]);
+    assert.equal(result.note, "name_close");
+    assert.deepEqual(result.consultants.map((c: any) => c.cid), [1]);
+  });
+
+  test("no one close either: name_not_found, and the model is told never to search again", async () => {
+    world.rowsFor = () => [];
+    const tools = createAgentTools();
+    const input = { name: "زيد الفلاني" };
+    const output = await run(tools, "searchConsultants", input);
+    assert.deepEqual(output, { consultants: [], note: "name_not_found" });
+    const view = await tools.searchConsultants.toModelOutput({ toolCallId: "t1", input, output });
+    assert.ok(view.value.instruction.includes("Never search that name again"));
+  });
+
+  test("several cards: the model is told not to list the names", async () => {
+    const tools = createAgentTools();
+    const output = await run(tools, "searchConsultants", {});
+    const view = await tools.searchConsultants.toModelOutput({ toolCallId: "t1", input: {}, output });
+    assert.ok(view.value.instruction.includes("Don't list or repeat the names"));
+  });
+
+  test("the audience is on the card and in the model's view", async () => {
+    world.rows = [row(1, { audience: "WOMEN_ONLY" }), row(2)];
+    const tools = createAgentTools();
+    const output = await run(tools, "searchConsultants", {});
+    assert.equal(output.consultants.find((c: any) => c.cid === 1).audience, "WOMEN_ONLY");
+    const view = await tools.searchConsultants.toModelOutput({ toolCallId: "t1", input: {}, output });
+    assert.equal(view.value.consultants.find((c: any) => c.cid === 1).audience, "WOMEN_ONLY");
+  });
+});
+
+describe("getConsultant", () => {
+  const consultant = (preference: string) => ({
+    cid: 1,
+    name: "سحر الأحمري",
+    title: "مستشارة أسرية",
+    image: null,
+    gender: "FEMALE",
+    preference,
+    category: "FAMILY",
+    rate: 4.8,
+    reviews: 12,
+    years: 5,
+    specialties: [],
+    nabout: "",
+  });
+
+  test("a one-gender consultant: the audience and the instruction to say it before booking", async () => {
+    world.consultant = consultant("WOMEN_ONLY");
+    const tools = createAgentTools();
+    const output = await run(tools, "getConsultant", { cid: 1 });
+    assert.equal(output.consultant.audience, "WOMEN_ONLY");
+    const view = await tools.getConsultant.toModelOutput({ toolCallId: "t1", input: { cid: 1 }, output });
+    assert.equal(view.value.audience, "WOMEN_ONLY");
+    assert.ok(view.value.instruction.includes("never prepare that booking"));
+  });
+
+  test("a consultant for both: no audience instruction", async () => {
+    world.consultant = consultant("BOTH");
+    const tools = createAgentTools();
+    const output = await run(tools, "getConsultant", { cid: 1 });
+    const view = await tools.getConsultant.toModelOutput({ toolCallId: "t1", input: { cid: 1 }, output });
+    assert.equal(view.value.instruction, undefined);
+  });
+});
+
+describe("nameKey", () => {
+  const { nameKey } = require("@/lib/ai-agent/arabic");
+
+  test("folds the letter forms and spaces, and drops leading titles", () => {
+    assert.equal(nameKey("د. سحر  الأحمري"), nameKey("سحر الاحمري"));
+    assert.equal(nameKey("الدكتورة سارة"), nameKey("ساره"));
+    assert.equal(nameKey("الأستاذ علي"), nameKey("علي"));
+    assert.equal(nameKey("أ. منى"), nameKey("منى"));
+  });
+
+  test("a title alone stays (it is the whole query); other letters still differ", () => {
+    assert.notEqual(nameKey("الدكتور"), "");
+    assert.notEqual(nameKey("سحر"), nameKey("سمر"));
   });
 });
 

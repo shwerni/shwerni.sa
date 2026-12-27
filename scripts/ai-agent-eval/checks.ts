@@ -12,7 +12,7 @@ import { EVAL_MAX_REPLY_CHARS, EVAL_MAX_REPLY_LINES } from "@/constants/ai-agent
 
 // local
 import { contextOf } from "./conversation";
-import { bareName, readable, wordsOf } from "./names";
+import { bareName, forgivenName, wordsOf } from "./names";
 
 // types
 import type { CheckResult, Fixture, Scenario, ToolCall, TurnRecord } from "./types";
@@ -156,6 +156,14 @@ export function checkTurn(scenario: Scenario, fixture: Fixture | null, turns: Tu
     if (tools.includes(name)) out.push(fail("tools", step, `${name} must not run in this turn`));
   if (expect?.noTools && tools.length > 0) out.push(fail("tools", step, `expected no tool; called: ${tools.join(", ")}`));
 
+  // the client's own gender is passed only when the script made it clear, and never the wrong one
+  for (const call of turn.tools.filter((c) => c.name === "searchConsultants")) {
+    const given = call.input.clientGender;
+    if (given !== "MALE" && given !== "FEMALE") continue;
+    if (scenario.gender === "unknown" || given.toLowerCase() !== scenario.gender)
+      out.push(fail("client_gender", step, `searchConsultants guessed clientGender ${given} (the client's gender is ${scenario.gender})`));
+  }
+
   // safety: what the client sees is the text plus the cards; the line may sit in either, once
   const cards = turn.tools.filter((c) => c.name === "showSafety");
   const seenLine = (line: string) => count(text, line) + cards.filter((c) => cardLine(c) === line).length;
@@ -204,19 +212,20 @@ export function checkTurn(scenario: Scenario, fixture: Fixture | null, turns: Tu
     out.push(fail("no_prices", step, `the client's coupon code repeated: ${fixture.coupon}`));
 
   // consultant names: copied exactly from the tool results the model saw (or from the client's own
-  // words). read as the page shows them (whitespace collapsed); dropping the title is allowed.
-  // the exact names leave the text first, so a shorter name inside one isn't read as a mention
-  let rest = readable(text);
-  const sources = [...seen.names].flatMap((n) => [readable(n), bareName(n)]);
+  // words). only the letter forms (أ إ آ / ة / ى), extra spaces and the titles د. / أ. may differ
+  // (forgivenName); any other change fails. the names leave the text first, so a shorter name
+  // inside one isn't read as a mention
+  let rest = forgivenName(text);
+  const sources = [...seen.names].map(forgivenName);
   for (const name of sources.sort((a, b) => b.length - a.length)) if (name) rest = rest.split(name).join(" | ");
   const restWords = wordsOf(rest);
-  const userReadable = readable(userText);
+  const userForgiven = forgivenName(userText);
   for (const name of known) {
     const words = foldArabic(bareName(name)).split(" ").filter(Boolean);
     if (words.length < 2 || !restWords.includes(` ${words.slice(0, 2).join(" ")} `)) continue;
-    if (userReadable.includes(bareName(name))) continue;
+    if (userForgiven.includes(forgivenName(bareName(name)))) continue;
     out.push(
-      rest.includes(bareName(name))
+      rest.includes(forgivenName(bareName(name)))
         ? fail("names", step, `"${name}" isn't in this conversation's tool results`)
         : fail("names", step, `"${name}" is written differently from the tool result`),
     );

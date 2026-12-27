@@ -41,13 +41,16 @@ import {
   PRICING_BATCH,
 } from "@/constants/ai-agent/limits";
 
+// prisma types
+import { GenderPreference } from "@/lib/generated/prisma/enums";
+
 // utils
 import { riyadhDateString, timeZone } from "@/utils/date";
 import { htmlToText, minutesToRead, totalAfterTax } from "@/utils";
 import { articleImage } from "@/utils/article";
 
 // lib
-import { arabicKeywords } from "@/lib/ai-agent/arabic";
+import { arabicKeywords, nameKey } from "@/lib/ai-agent/arabic";
 import { agentAvailableTimes, bookingDays, prepareAgentBooking } from "@/lib/ai-agent/booking";
 import {
   TIME_WINDOWS,
@@ -89,6 +92,7 @@ import {
 import type { z } from "zod";
 import type { AgentClient } from "@/lib/ai-agent/client";
 type AgentConsultant = z.infer<typeof searchConsultantsOutput>["consultants"][number];
+type AgentSearchNote = NonNullable<z.infer<typeof searchConsultantsOutput>["note"]>;
 type Price = AgentConsultant["price"];
 
 // ─── helpers ──────────────────────────────────────────────────────────────────
@@ -147,7 +151,10 @@ const toSlot = (slot: Slot | null, today: string) =>
 
 // a candidate row to the card's public fields
 function toAgentConsultant(
-  row: Pick<AgentCandidateRow, "cid" | "name" | "title" | "image" | "gender" | "category" | "rate" | "reviews" | "years" | "specialties">,
+  row: Pick<
+    AgentCandidateRow,
+    "cid" | "name" | "title" | "image" | "gender" | "audience" | "category" | "rate" | "reviews" | "years" | "specialties"
+  >,
   priced: { price: Price; discountLabel: string | null },
   slot: Slot | null,
   today: string,
@@ -158,6 +165,7 @@ function toAgentConsultant(
     title: clip(row.title, 200),
     image: row.image,
     gender: row.gender,
+    audience: row.audience,
     category: row.category,
     specialties: row.specialties.slice(0, 4).map((s) => clip(s, 80)),
     rate: row.rate && row.rate > 0 ? Math.min(5, row.rate) : null,
@@ -175,6 +183,8 @@ const consultantForModel = (c: AgentConsultant) => ({
   cid: c.cid,
   name: c.name,
   title: c.title,
+  // who the consultant serves: WOMEN_ONLY, MEN_ONLY or BOTH
+  audience: c.audience,
   category: c.category,
   specialties: c.specialties,
   rate: c.rate,
@@ -182,6 +192,42 @@ const consultantForModel = (c: AgentConsultant) => ({
   nextSlot: c.nextSlot?.label ?? null,
   hasDiscount: c.discountLabel !== null,
 });
+
+// the words of an asked name searched one by one when no one has the whole name
+const MAX_NAME_WORDS = 3;
+
+// a consultant who serves one gender only: said before booking, and a clear mismatch is never booked
+const AUDIENCE_INSTRUCTION =
+  "This consultant serves one gender only (audience). Before preparing a booking, say so in one line (للنساء فقط or للرجال فقط). If the client's own gender is clear from the conversation and doesn't match, say so in one line and offer other consultants instead (searchConsultants with clientGender); never prepare that booking.";
+
+// a consultant in the result who doesn't serve the client's (clear) gender: told, never booked
+const MISMATCH_INSTRUCTION =
+  "The consultants in audienceMismatch don't serve this client's gender (see their audience). Say so in one line (للنساء فقط or للرجال فقط) and ask one question: which kind of session they need, so you can show other consultants (searchConsultants with the category and clientGender). Never prepare a booking with them and never say they can book them.";
+
+/**
+ * the cids in a result that don't serve the client
+ * @param clientGender the client's gender as the model set it
+ * @param consultants the result's consultants
+ */
+function audienceMismatch(clientGender: string, consultants: { cid: number; audience: GenderPreference }[]): number[] {
+  const other = clientGender === "MALE" ? GenderPreference.WOMEN_ONLY : clientGender === "FEMALE" ? GenderPreference.MEN_ONLY : null;
+  return other ? consultants.filter((c) => c.audience === other).map((c) => c.cid) : [];
+}
+
+// what the model does with a search result: the cards carry the names, a missing name is said once
+function searchInstruction(note: AgentSearchNote | null, shown: number): string | null {
+  if (note === "search_limit")
+    return "Search limit reached for this message. Answer now with what you already have, or ask the client one question.";
+  if (note === "name_close")
+    return "No consultant has exactly the name the client asked for; these cards share part of it. Say so in one line and ask one question: is one of them the one they meant? Never search that name again.";
+  if (note === "name_not_found")
+    return "No consultant has the name the client asked for. Say so in one line and ask once which kind of session they need. Never search that name again.";
+  if (shown > 1)
+    return "The cards show these consultants with their names. Don't list or repeat the names in your text: one short line and the one question أي واحد يناسبك؟ with no other question after it.";
+  if (shown === 1)
+    return "The card shows this consultant. If you name the consultant, copy the name exactly from the name field. nextSlot is only the earliest free time: if the client named a day or time, call getAvailableTimes with it now, and never call that time taken without it.";
+  return null;
+}
 
 // ─── tools ────────────────────────────────────────────────────────────────────
 
@@ -201,7 +247,7 @@ export function createAgentTools(client: AgentClient | null = null) {
   return {
     searchConsultants: tool({
       description:
-        "Find up to 5 listable Shwerni consultants for the client, ranked by specialty match, availability, rating and budget. Call it as soon as the session type (category) or the need is known. The cards show photo, price, discount and next time to the client.",
+        "Find up to 5 listable Shwerni consultants for the client, ranked by specialty match, availability, rating and budget. Call it as soon as the session type (category) or the need is known. Set clientGender from the client's own words every time (زوجي → FEMALE, زوجتي → MALE, otherwise UNKNOWN). The cards show photo, price, discount and next time to the client.",
       inputSchema: searchConsultantsInput,
       outputSchema: searchConsultantsOutput,
       execute: async (input) => {
@@ -209,12 +255,27 @@ export function createAgentTools(client: AgentClient | null = null) {
         if (searches > MAX_SEARCH_CONSULTANTS_CALLS)
           return { consultants: [], note: "search_limit" as const };
 
-        const rows = await getAgentCandidates({
-          category: input.category,
-          gender: input.gender,
-          name: input.name,
-          limit: CANDIDATE_POOL,
-        });
+        // a name is a name: neither the category the model guessed nor the client's gender hides
+        // the consultant asked for (a mismatch is told to the model instead, toModelOutput)
+        const clientGender = input.clientGender === "UNKNOWN" ? undefined : input.clientGender;
+        const filters = { gender: input.gender, limit: CANDIDATE_POOL };
+        let rows = await getAgentCandidates(
+          input.name ? { ...filters, name: input.name } : { ...filters, clientGender, category: input.category },
+        );
+        // no one has that name: the closest are those sharing one of its words (3 letters or more)
+        let nameNote: "name_close" | null = null;
+        if (input.name && rows.length === 0) {
+          const words = nameKey(input.name)
+            .split(" ")
+            .filter((w) => w.length >= 3)
+            .slice(0, MAX_NAME_WORDS);
+          const close = new Map<number, AgentCandidateRow>();
+          for (const word of words)
+            for (const row of await getAgentCandidates({ ...filters, name: word })) close.set(row.cid, row);
+          if (close.size === 0) return { consultants: [], note: "name_not_found" as const };
+          rows = [...close.values()];
+          nameNote = "name_close";
+        }
         if (rows.length === 0) return { consultants: [], note: "no_match" as const };
 
         // next free slot, inside the asked days and hours when there are any
@@ -261,7 +322,7 @@ export function createAgentTools(client: AgentClient | null = null) {
           .slice(0, MAX_CONSULTANT_CARDS)
           .map((r) => toAgentConsultant(r.row, r.priced, slotOf.get(r.row.cid) ?? null, today));
 
-        return { consultants, note: null };
+        return { consultants, note: nameNote };
       },
       toModelOutput: ({ input, output }) => ({
         type: "json",
@@ -269,8 +330,19 @@ export function createAgentTools(client: AgentClient | null = null) {
           note: output.note,
           budgetApplied: input.maxPrice !== undefined,
           consultants: output.consultants.map(consultantForModel),
-          ...(output.note === "search_limit"
-            ? { instruction: "Search limit reached for this message. Answer now with what you already have, or ask the client one question." }
+          ...(searchInstruction(output.note, output.consultants.length)
+            ? { instruction: searchInstruction(output.note, output.consultants.length) }
+            : {}),
+          // a name search keeps a consultant who doesn't serve the client: the model says so
+          ...(audienceMismatch(input.clientGender, output.consultants).length > 0
+            ? { audienceMismatch: audienceMismatch(input.clientGender, output.consultants), audience: MISMATCH_INSTRUCTION }
+            : {}),
+          // a guest books only after signing in: the reminder where the model decides
+          ...(client?.mode === "guest"
+            ? {
+                signIn:
+                  'The client is not signed in. If they asked to book, also call showSignIn with reason "booking" in this same reply, under these cards.',
+              }
             : {}),
         },
       }),
@@ -303,6 +375,7 @@ export function createAgentTools(client: AgentClient | null = null) {
                 title: consultant.title,
                 image: consultant.image,
                 gender: consultant.gender,
+                audience: consultant.preference,
                 category: consultant.category,
                 rate: consultant.rate,
                 reviews: consultant.reviews,
@@ -320,7 +393,12 @@ export function createAgentTools(client: AgentClient | null = null) {
       toModelOutput: ({ output }) => ({
         type: "json",
         value: output.consultant
-          ? { found: true, ...consultantForModel(output.consultant), about: clip(output.consultant.about, 200) }
+          ? {
+              found: true,
+              ...consultantForModel(output.consultant),
+              about: clip(output.consultant.about, 200),
+              ...(output.consultant.audience !== GenderPreference.BOTH ? { instruction: AUDIENCE_INSTRUCTION } : {}),
+            }
           : { found: false },
       }),
     }),
@@ -447,6 +525,12 @@ export function createAgentTools(client: AgentClient | null = null) {
                   'The client is not signed in. If they asked to book or picked a time, call showSignIn with reason "booking" in this same reply, then one short line. Never ask whether they want the sign-in card.',
               }
             : {}),
+          // a signed-in client: the next step where the model decides it
+          ...(client?.mode === "client" && output.requested?.free !== false && output.note === null
+            ? {
+                next: "If a time is chosen: ask for whichever of the length and the payment method is still missing and has several options (one question). When nothing is missing, call prepareBooking in this same reply. The summary card exists only when prepareBooking returned a draft: never say it is ready without that call.",
+              }
+            : {}),
         },
       }),
     }),
@@ -477,7 +561,7 @@ export function createAgentTools(client: AgentClient | null = null) {
               coupon: output.draft.prices.couponPercent !== null,
               cardAsksForName: output.draft.contact === "name",
               instruction:
-                "The summary card is shown. In one short line, ask the client to check it, accept the terms and press تأكيد والدفع (and write their name in the card when cardAsksForName). The booking is confirmed only after payment.",
+                "The summary card is shown. In one short line, ask the client to check it, accept the terms and press تأكيد والدفع (and write their name in the card when cardAsksForName), for example \"هذا ملخص الحجز، راجعه واضغط تأكيد والدفع.\" Never say you prepared, changed or booked it, and ask nothing else. The booking is confirmed only after payment.",
             }
           : {
               ready: false,

@@ -9,7 +9,7 @@ import ConsultantImage from "@/components/clients/shared/consultant-image";
 import { CategoryBadge } from "@/components/shared/categories-badge";
 
 // constants
-import { bookMessage } from "@/constants/ai-agent/copy";
+import { AUDIENCE_BADGE, bookMessage } from "@/constants/ai-agent/copy";
 
 // types
 import type { AgentConsultant } from "@/types/ai-agent";
@@ -44,6 +44,11 @@ export function ConsultantAgentCard({ consultant, onSend, disabled }: Props) {
           <p className="line-clamp-1 text-xs text-slate-500">{consultant.title}</p>
           <div className="flex items-center gap-1.5">
             <CategoryBadge category={consultant.category} size="xs" className="py-0.5" />
+            {consultant.audience !== "BOTH" && (
+              <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
+                {AUDIENCE_BADGE[consultant.audience]}
+              </span>
+            )}
             {consultant.rate ? (
               <span className="inline-flex items-center gap-1 text-[11px] text-slate-500">
                 <StarBadge rate={consultant.rate} size="xs" />

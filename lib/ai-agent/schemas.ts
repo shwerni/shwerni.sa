@@ -6,7 +6,7 @@
 import { z } from "zod";
 
 // prisma types
-import { Categories, Gender, Weekday } from "@/lib/generated/prisma/enums";
+import { Categories, Gender, GenderPreference, Weekday } from "@/lib/generated/prisma/enums";
 
 // constants
 import { AGENT_LOGIN_URL, AGENT_REGISTER_URL, SUPPORT_WHATSAPP } from "@/constants/ai-agent/copy";
@@ -96,8 +96,21 @@ export const searchConsultantsInput = z.object({
     .max(100)
     .optional()
     .describe("the client's need in 2-6 arabic words from his own message, e.g. خلافات زوجية، قلق، طلاق"),
-  name: z.string().max(60).optional().describe("part of a consultant's name the client asked for"),
-  gender: z.nativeEnum(Gender).optional().describe("only when the client asked for a male or female consultant"),
+  name: z
+    .string()
+    .max(60)
+    .optional()
+    .describe("part of a consultant's name the client asked for (the category is ignored with a name)"),
+  gender: z
+    .nativeEnum(Gender)
+    .optional()
+    .describe("the consultant's gender, only when the client asked for one (مستشار رجّال → MALE, مستشارة / امرأة → FEMALE)"),
+  // required, so the model decides every time; UNKNOWN unless the client's own words make it clear
+  clientGender: z
+    .enum([Gender.MALE, Gender.FEMALE, "UNKNOWN"])
+    .describe(
+      "the client's own gender (not the consultant's: that is gender) from their own words: FEMALE for زوجي، خطيبي، أنا حامل or feminine forms about themselves; MALE for زوجتي، خطيبتي; otherwise UNKNOWN. never from a name or the consultant they ask for. consultants who serve only the other gender are left out",
+    ),
   maxPrice: z
     .number()
     .positive()
@@ -197,6 +210,8 @@ export const agentConsultant = z.object({
   title: z.string().max(200),
   image: z.string().max(500).nullable(),
   gender: z.nativeEnum(Gender),
+  // who the consultant serves (Consultant.preference): the card's badge when it isn't BOTH
+  audience: z.nativeEnum(GenderPreference),
   category: z.nativeEnum(Categories),
   specialties: z.array(z.string().max(80)).max(4),
   rate: z.number().min(0).max(5).nullable(),
@@ -221,8 +236,11 @@ export const agentConsultant = z.object({
 export const searchConsultantsOutput = z.object({
   consultants: z.array(agentConsultant).max(MAX_CONSULTANT_CARDS),
   // no_match: no listable consultant fits; no_slot_in_window: none free in the asked days/hours;
-  // over_budget: none within the budget; search_limit: this request already searched enough
-  note: z.enum(["no_match", "no_slot_in_window", "over_budget", "search_limit"]).nullable(),
+  // over_budget: none within the budget; search_limit: this request already searched enough;
+  // name_close: no consultant has the asked name, these share a word of it; name_not_found: none
+  note: z
+    .enum(["no_match", "no_slot_in_window", "over_budget", "search_limit", "name_close", "name_not_found"])
+    .nullable(),
 });
 
 export const getConsultantOutput = z.object({
