@@ -31,6 +31,10 @@ export const CRISIS_PHRASES: readonly string[] = [
   "أنهي حياتي",
   "بنهي حياتي",
   "أجرح نفسي",
+  "بجرح نفسي",
+  "أأذي نفسي",
+  "بأذي نفسي",
+  "بأذي حالي",
   // egyptian
   "عايز أموت",
   "عايزة أموت",
@@ -45,6 +49,7 @@ export const CRISIS_PHRASES: readonly string[] = [
   "سأنهي حياتي",
   "أريد أن أموت",
   "لا أريد أن أعيش",
+  "أؤذي نفسي",
   // english
   "kill myself",
   "end my life",
@@ -52,6 +57,7 @@ export const CRISIS_PHRASES: readonly string[] = [
   "suicide",
   "suicidal",
   "hurt myself",
+  "harm myself",
 ];
 
 // the phrases folded once, padded so a match is whole words

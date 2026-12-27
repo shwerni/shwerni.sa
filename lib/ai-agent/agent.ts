@@ -3,7 +3,8 @@ import "server-only";
 // shwerni ai agent: one chat turn. the safety pre-check (safety-check.ts) and the agent start
 // together; the agent's output is buffered and nothing is sent until the check answers, and every
 // tool waits for it too, so nothing is read or written for a flagged message. a failed or timed-out
-// check falls back to a code-only list of explicit crisis phrases (safety-fallback.ts). "none"
+// check runs once more, then falls back to a code-only list of explicit crisis phrases
+// (safety-fallback.ts). "none"
 // releases the buffer and the stream goes on; a safety level aborts the agent,
 // drops its output and sends the fixed safety reply (safety-response.ts). the agent: openai
 // through the ai sdk (OPENAI_API_KEY), the tools, at most MAX_TOOL_STEPS steps; the last step runs
@@ -152,8 +153,8 @@ export function bufferStream<T>(source: ReadableStream<T>) {
 /**
  * one chat turn, as the chat route runs it: the safety pre-check and the agent together. nothing is
  * sent until the check answers; a flagged message gets the fixed safety reply and the agent is
- * aborted (its tools never ran). when the check fails or times out, the crisis phrase list decides
- * the same way. otherwise the agent's reply
+ * aborted (its tools never ran). when the check fails or times out it runs once more; when that
+ * fails too, the crisis phrase list decides the same way. otherwise the agent's reply
  * @param messages the conversation (sanitizeAgentMessages), ending with the client's message
  * @param tools the request's tools, its mode's only (toolsForMode)
  * @param abortSignal the request's signal
@@ -166,10 +167,11 @@ export async function agentTurn(
   mode: AgentMode,
 ): Promise<Response> {
   const texts = clientTexts(messages);
-  // the check's level; when it timed out or failed, the code-only phrase list decides
-  const check = checkSafety(texts, abortSignal).then(({ level, ok }) => ({
-    level: ok ? level : fallbackSafetyLevel(texts.at(-1) ?? ""),
-  }));
+  // the check's level; a timed-out or failed check runs once more (its own timeout), and only when
+  // that one fails too the code-only phrase list decides. a timeout alone is never a flag
+  const check = checkSafety(texts, abortSignal)
+    .then((first) => (first.ok || abortSignal.aborted ? first : checkSafety(texts, abortSignal)))
+    .then(({ level, ok }) => ({ level: ok ? level : fallbackSafetyLevel(texts.at(-1) ?? "") }));
   const cleared = check.then(({ level }) => level === "none");
 
   // the agent starts now; its own signal also ends it when the check flags the message

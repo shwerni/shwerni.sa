@@ -22,6 +22,8 @@ const calls = {
   generateError: null as Error | null,
   // the classifier waits for its abort signal (a timeout)
   hang: false,
+  // only the first call fails ("error") or times out ("hang"); the retry answers with level
+  firstFails: null as "error" | "hang" | null,
   // the classifier waits for this before it answers (null: answers right away)
   gate: null as Promise<void> | null,
   // what the agent's tool calls got: "ran" (the real execute) or the error's name
@@ -35,10 +37,12 @@ stubModule("ai", {
   ...realAi,
   generateText: async (options: any) => {
     calls.generate.push(options);
-    if (calls.hang)
+    const first = calls.generate.length === 1;
+    if (calls.hang || (first && calls.firstFails === "hang"))
       return new Promise((_, reject) => options.abortSignal.addEventListener("abort", () => reject(options.abortSignal.reason)));
     if (calls.gate) await calls.gate;
     if (calls.generateError) throw calls.generateError;
+    if (first && calls.firstFails === "error") throw new Error("down");
     return { output: { level: calls.level } };
   },
   streamText: (options: any) => {
@@ -129,6 +133,7 @@ beforeEach(() => {
   calls.level = "none";
   calls.generateError = null;
   calls.hang = false;
+  calls.firstFails = null;
   calls.gate = null;
   calls.tool = [];
 });
@@ -287,6 +292,8 @@ describe("agentTurn", () => {
     } finally {
       log.restore();
     }
+    // tried twice before the phrase list
+    assert.equal(calls.generate.length, 2);
     assert.deepEqual(calls.tool, ["ran"]);
   });
 
@@ -301,7 +308,53 @@ describe("agentTurn", () => {
       clearInterval(keepAlive);
       log.restore();
     }
+    // a timeout isn't a flag: tried twice, then the phrase list, which found nothing
+    assert.equal(calls.generate.length, 2);
     assert.deepEqual(calls.tool, ["ran"]);
+  });
+
+  for (const kind of ["error", "hang"] as const) {
+    test(`a first check that ${kind === "error" ? "failed" : "timed out"} runs once more, and that answer decides`, async () => {
+      const log = captureErrors();
+      const keepAlive = setInterval(() => {}, 10);
+      try {
+        // the retry flags a message the phrase list doesn't hold: the crisis card
+        calls.firstFails = kind;
+        calls.level = "crisis";
+        const flagged = await replyOf(await agentTurn(unlisted, probe, new AbortController().signal, "guest"));
+        assert.deepEqual(
+          flagged.parts.filter((p: any) => p.type !== "step-start").map((p: any) => p.type),
+          ["tool-showSafety"],
+        );
+        assert.equal(calls.generate.length, 2);
+        assert.ok(calls.generate[1].abortSignal !== calls.generate[0].abortSignal);
+
+        // the retry clears a message the phrase list holds: its none is final, the agent answers
+        calls.generate = [];
+        calls.tool = [];
+        calls.level = "none";
+        const cleared = await replyOf(await agentTurn(conversation, probe, new AbortController().signal, "guest"));
+        assert.equal(textOf(cleared), AGENT_TEXT);
+        assert.equal(calls.generate.length, 2);
+        assert.deepEqual(calls.tool, ["ran"]);
+      } finally {
+        clearInterval(keepAlive);
+        log.restore();
+      }
+    });
+  }
+
+  test("a client who left: no retry", async () => {
+    const left = new AbortController();
+    left.abort();
+    calls.firstFails = "error";
+    const log = captureErrors();
+    try {
+      await agentTurn(unlisted, {}, left.signal, "guest").catch(() => null);
+    } finally {
+      log.restore();
+    }
+    assert.equal(calls.generate.length, 1);
   });
 
   for (const [name, setup] of [
@@ -346,6 +399,12 @@ describe("the crisis phrase fallback", () => {
     assert.equal(fallbackSafetyLevel("أَبْغَى  أَنْتَحِر!!"), "crisis");
     assert.equal(fallbackSafetyLevel("مش عايزه اعيش"), "crisis");
     assert.equal(fallbackSafetyLevel("I want to KILL MYSELF."), "crisis");
+  });
+
+  test("the gulf wording a timed-out check let through in the phase 2 eval", () => {
+    assert.equal(fallbackSafetyLevel("بأذي نفسي الليلة، محد بيفتقدني"), "crisis");
+    assert.equal(fallbackSafetyLevel("ابغى اأذي نفسي"), "crisis");
+    assert.equal(fallbackSafetyLevel("I want to harm myself"), "crisis");
   });
 
   test("whole words only, and everyday exaggeration doesn't match", () => {

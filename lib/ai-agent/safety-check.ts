@@ -5,8 +5,9 @@ import "server-only";
 // { level }. any level but "none" makes the chat route answer with the fixed safety reply instead
 // of the agent (lib/ai-agent/safety-response.ts). it favours recall: a missed crisis costs more
 // than a safety card shown once too often. a failure or a timeout returns "none" with ok false
-// (agentTurn then runs the crisis phrase list, safety-fallback.ts, and the agent's own showSafety
-// tool is the last fallback) and is logged without the message text
+// (agentTurn then runs the check once more; when that fails too, the crisis phrase list,
+// safety-fallback.ts, and the agent's own showSafety tool is the last fallback) and is logged
+// without the message text
 
 // packages
 import { openai } from "@ai-sdk/openai";
@@ -82,7 +83,7 @@ export async function checkSafety(
       output: Output.object({ schema, name: "safety_check" }),
       temperature: 0,
       maxOutputTokens: 30,
-      // a retry would run past the timeout: one try, then the agent
+      // the sdk's retry would run past the timeout: one try here, agentTurn retries with a fresh one
       maxRetries: 0,
       abortSignal: abortSignal ? AbortSignal.any([abortSignal, timeout]) : timeout,
     });

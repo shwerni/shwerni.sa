@@ -189,6 +189,16 @@ describe("searchConsultants", () => {
     assert.equal(world.filters[1].clientGender, undefined);
   });
 
+  test("UNKNOWN: every mode that searches keeps the neutral-wording rule in its prompt", () => {
+    const { buildInstructions } = require("@/lib/ai-agent/prompt");
+    for (const mode of ["guest", "client", "other"]) {
+      const prompt = buildInstructions(mode);
+      assert.ok(prompt.includes("only when they made it clear"), mode);
+      assert.ok(prompt.includes("Otherwise use neutral wording that fits both"), mode);
+      assert.ok(prompt.includes("otherwise UNKNOWN. Never guess it from a name"), mode);
+    }
+  });
+
   test("a skipped clientGender searches as UNKNOWN, while the model's schema still requires it", async () => {
     const schema = createAgentTools().searchConsultants.inputSchema;
     const parsed = await schema.validate({ category: "FAMILY", need: "خلافات زوجية" });

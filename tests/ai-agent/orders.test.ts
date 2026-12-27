@@ -416,6 +416,27 @@ describe("link checker", () => {
     assert.equal(world.reads, 0);
   });
 
+  test("signed in after the redirect: the same link still checks ownership", async () => {
+    world.stored = [{ author: ME, phone: MY_PHONE, gift: false, row: upcoming() }];
+    world.client = { ...CLIENT, mode: "guest", userId: null };
+    assert.equal((await go("join", "500")).status, 303);
+    assert.equal(world.reads, 0);
+
+    // back signed in as another account (another phone): the order is read, and it is a 404
+    world.client = { ...CLIENT, userId: "user-2", phone: "966559999999" };
+    world.ownerPhone = "966559999999";
+    const other = await go("join", "500");
+    assert.equal(other.status, 404);
+    assert.equal(other.headers.get("location"), null);
+    assert.equal(world.reads, 1);
+
+    // as the owner: the redirect
+    world.client = CLIENT;
+    world.ownerPhone = MY_PHONE;
+    assert.equal((await go("join", "500")).status, 303);
+    assert.equal(world.reads, 2);
+  });
+
   test("over the daily lookups: 429 without reading", async () => {
     world.stored = [{ author: ME, phone: MY_PHONE, gift: false, row: upcoming() }];
     world.blocked = ["ai-agent:orders:"];
