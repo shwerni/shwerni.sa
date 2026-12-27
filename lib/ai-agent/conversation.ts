@@ -55,11 +55,14 @@ export async function canSaveChats(client: Pick<AgentClient, "mode" | "userId">)
 
 // ─── topic and flags ──────────────────────────────────────────────────────────
 
-// the tools that name a topic, by rank (a later turn only raises it)
-const TOPIC_RANK: ChatTopicKey[] = ["chat", "today", "recommend", "order", "booking"];
+// the tools that name a topic, by rank (a later turn only raises it). the consultant's topics
+// (today, timings, pricing) and the client's never meet: each mode has its own tools
+const TOPIC_RANK: ChatTopicKey[] = ["chat", "today", "timings", "pricing", "recommend", "order", "booking"];
 const TOPIC_TOOLS: Record<ChatTopicKey, readonly string[]> = {
   chat: [],
-  today: ["getDayOrders", "getDayTimings", "getOrderLinks"],
+  today: ["getDayOrders", "getOrderLinks"],
+  timings: ["getDayTimings", "proposeWeekdayTimings", "proposeDateTimings"],
+  pricing: ["proposePrices", "proposeCoupon", "proposeDiscountMembership"],
   recommend: ["searchConsultants", "getConsultant"],
   order: ["getMyOrders", "getMyOrder"],
   booking: ["getAvailableTimes", "prepareBooking"],

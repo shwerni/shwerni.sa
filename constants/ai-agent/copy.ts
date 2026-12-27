@@ -149,6 +149,9 @@ export const CHAT_TOPICS = {
   order: "استفسار عن طلب",
   recommend: "ترشيح مستشار",
   today: "جلسات اليوم",
+  // the consultant's own times (any timings tool), and his prices, coupons and discounts
+  timings: "مواقيتي",
+  pricing: "أسعاري وكوبوناتي",
   chat: "محادثة",
 } as const;
 export type ChatTopicKey = keyof typeof CHAT_TOPICS;

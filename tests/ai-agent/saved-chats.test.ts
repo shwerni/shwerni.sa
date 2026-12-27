@@ -410,6 +410,12 @@ describe("partsForSave", () => {
     assert.equal(topicOf([user("a", "احجز لي")], null), CHAT_TOPICS.chat);
     assert.equal(topicOf([tool("getMyOrders")], null), CHAT_TOPICS.order);
     assert.equal(topicOf([tool("searchConsultants")], CHAT_TOPICS.booking), CHAT_TOPICS.booking);
+    // the consultant's: his day, his times, his prices and coupons
+    assert.equal(topicOf([tool("getDayOrders")], null), CHAT_TOPICS.today);
+    assert.equal(topicOf([tool("getDayTimings")], CHAT_TOPICS.today), CHAT_TOPICS.timings);
+    assert.equal(topicOf([tool("proposeDateTimings")], null), CHAT_TOPICS.timings);
+    assert.equal(topicOf([tool("proposeCoupon")], CHAT_TOPICS.timings), CHAT_TOPICS.pricing);
+    assert.equal(topicOf([tool("proposeDiscountMembership")], null), CHAT_TOPICS.pricing);
   });
 });
 

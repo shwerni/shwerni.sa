@@ -9097,3 +9097,25 @@ Saved chats apply to a signed-in client or platform consultant who accepted the 
 - **Account deletion:** the diff is proposed, not applied, waiting for Ziad. It deletes the account's `AiAgentConversation` rows (their messages cascade) and its `AiAgentConsent` rows in `anonymizeUserInTx`. That function also runs in the consultant closure. Should the account's unexpired `AiAgentBookingDraft` and pending-change rows go too?
 - **The consultant's change tools** (proposeWeekdayTimings and the rest) aren't in the topic list, so a consultant's chat about his times or prices is "محادثة". Should there be a topic for them (e.g. "تعديل حسابي")?
 - **A new terms version** (a new `AI_AGENT_TERMS_VERSION`) asks for consent again. Old chats stay listed and can be reopened or deleted, but nothing new is saved until the account accepts again.
+
+## 2026-12-28: Phase 5 follow-up: account deletion and the consultant's topics
+
+Ziad approved the deletion change and chose the two consultant topics.
+
+**What changed:**
+- **Account deletion:** `anonymizeUserInTx` (`data/account-deletion.ts`) now deletes the account's AI agent rows, each by `userId`:
+  - saved chats (`AiAgentConversation`; the messages cascade);
+  - consents;
+  - booking drafts;
+  - pending changes.
+
+  The `AiAgentChangeLog` rows stay (audit records). The doc comment says so. The same function also runs in a consultant's closure.
+- **Topics:** `CHAT_TOPICS` gets "مواقيتي" and "أسعاري وكوبوناتي", both set by code from the tools used:
+  - "مواقيتي": `getDayTimings`, `proposeWeekdayTimings`, `proposeDateTimings`.
+  - "أسعاري وكوبوناتي": `proposePrices`, `proposeCoupon`, `proposeDiscountMembership`.
+  - "جلسات اليوم" keeps `getDayOrders` and `getOrderLinks`.
+  - The rank for the consultant's topics is محادثة < جلسات اليوم < مواقيتي < أسعاري وكوبوناتي. The client's and the consultant's topics never meet, because each mode has its own tools.
+
+**Files:** `data/account-deletion.ts`, `constants/ai-agent/copy.ts`, `lib/ai-agent/conversation.ts`, `tests/ai-agent/account-deletion.test.ts` (new), `tests/ai-agent/saved-chats.test.ts`.
+
+**Verified:** tsc; eslint on the changed files; `npm test` 756/756 (the new deletion test: the four deletes by the account's id only, nothing on the change log); `npm run build`; the manifest prints only the 4 allowed files.

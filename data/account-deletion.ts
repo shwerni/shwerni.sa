@@ -198,6 +198,8 @@ export async function liveUserIdByPhone(phone: string): Promise<string | null> {
  * - the client's meeting links (participant tokens) are replaced, so old links stop working
  * - access ends: website (next-auth) and app (better auth) accounts and sessions, push and voip
  *   tokens and pending codes are removed (credentials, not records)
+ * - the ai agent's saved chats (with their messages), its consents, booking drafts and pending
+ *   changes are deleted; its change log rows are kept (audit records)
  * - kept as they are: every other record (payments, invoices, chats, wallet, favorites,
  *   notifications), signed pleading documents, daftra clients, the blocked list, whatsapp bot rows
  */
@@ -289,5 +291,12 @@ export async function anonymizeUserInTx(tx: DbTx, userId: string): Promise<void>
       },
     });
     if (user.phone) await tx.verificationToken.deleteMany({ where: { phone: user.phone } });
+
+    // the ai agent's saved chats (their messages go with them, onDelete cascade), its consents,
+    // booking drafts and pending changes. its change log rows stay (audit records)
+    await tx.aiAgentConversation.deleteMany({ where: { userId } });
+    await tx.aiAgentConsent.deleteMany({ where: { userId } });
+    await tx.aiAgentBookingDraft.deleteMany({ where: { userId } });
+    await tx.aiAgentPendingChange.deleteMany({ where: { userId } });
   }
 }
