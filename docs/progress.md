@@ -8878,3 +8878,23 @@ This is only on `/shwerni-ai-agent`, behind the preview gate. It uses the 3b tab
 - The website coupon form stores the code as it was typed, while the checkout uppercases it, so a lowercase code from the website form may never match. This is an existing issue and is not changed here. The agent uses the app's uppercase rule.
 - The old-form coupons (the list from 2026-12-27) are waiting for Ziad's decision. Nothing was changed in the database.
 - 3d (date overrides) comes next.
+
+## 2026-12-27: Coupon codes saved upper case; consultant empty-state line
+
+Asked by Ziad after 3c was approved.
+
+**Files:** `schemas/consultant/index.ts`, `actions/site.ts`, `constants/ai-agent/copy.ts`, `tests/coupon/consultant-coupon-action.test.ts`.
+
+**What changed:**
+- `consultantCouponRules` now normalizes the code with checkout's own `normalizeCouponCode` (trimmed, upper case, invisible characters removed), then checks the 6-character length. `createConsultantsCoupon` (the action) saves the code the rules give back, not the one sent.
+- The website form's validation is unchanged: it still uses `couponConsultantSchema` on the client. The agent's coupon tool already sent an upper case code, and it checks the same rules.
+- The consultant empty state's line is now "أعرض لك جلساتك ومواقيتك، وأوضّح لك خطوات لوحة التحكم، وأعدّل لك مواقيتك وأسعارك بعد تأكيدك." The timings help answer already had "أو اطلب مني أعدّلها لك" from 3c (46d9492).
+- **Correction to 3c's open item:** the website form does not store codes as typed. Its code input already uppercases and trims as the consultant types (`coupons/index.tsx`, the field's onChange), so the only lowercase path was a direct call to the action, which is closed now.
+
+**Read-only count** (Prisma findMany and count only; nothing changed in the database): no coupon of any type has a lowercase letter in its code (0 of 360). The old-form list stays as it was: 283 consultant coupons, 42 with (a) an end on the creation day and 277 with (b) a limit of 1.
+
+**Verified:**
+- tsc and eslint on the changed files.
+- The new tests: lowercase, padded and pasted codes (with an rtl mark) are saved in capitals; the length is checked after the trim; a code that isn't text is refused; the rules give back the normalized code.
+- `npm test`: 708/708.
+- `npm run build`; the manifest prints only the 4 allowed files.

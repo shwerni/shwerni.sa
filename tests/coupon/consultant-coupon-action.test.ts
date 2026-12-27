@@ -76,3 +76,27 @@ test("createConsultantsCoupon: unlimited (limit 0) and no end date (null) are ac
     [7, "SH2027", 20, 0, "2026-12-27", null, false],
   ]);
 });
+
+test("createConsultantsCoupon: the code is saved trimmed and upper case, the way checkout reads it", async () => {
+  // typed in lower case, with spaces around, or pasted with an rtl mark: stored in capitals
+  assert.ok(await createConsultantsCoupon(999, "sh2025", 20, 5, "2026-12-27", null, true));
+  assert.ok(await createConsultantsCoupon(999, "  Ab12cD ", 20, 5, "2026-12-27", null, true));
+  assert.ok(await createConsultantsCoupon(999, "\u200Fsave20", 20, 5, "2026-12-27", null, true));
+  assert.deepEqual(
+    world.created.map((args) => args[1]),
+    ["SH2025", "AB12CD", "SAVE20"],
+  );
+
+  // the length is checked after the trim: still 6 characters, and a code that isn't text is refused
+  world.created = [];
+  assert.equal(await createConsultantsCoupon(7, " sh20 ", 20, 5, "2026-12-27", null, true), null);
+  assert.equal(await createConsultantsCoupon(7, 202512, 20, 5, "2026-12-27", null, true), null);
+  assert.equal(world.created.length, 0);
+});
+
+test("consultantCouponRules: gives back the normalized code", () => {
+  const { consultantCouponRules } = require("@/schemas/consultant");
+  const parsed = consultantCouponRules.safeParse({ code: " eval20 ", discount: 20, limits: 0, starts_at: new Date(), expires_at: null });
+  assert.equal(parsed.success, true);
+  assert.equal(parsed.data.code, "EVAL20");
+});

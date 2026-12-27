@@ -127,27 +127,26 @@ export async function applyCoupon(
 // own consultant only; the consultantId argument is ignored. the form's own rules
 // (consultantCouponRules: a 6 letter code, 1 to 50%, a limit of 1 or more or 0 for unlimited, real
 // dates, a null end for no end date) run here too, so a direct call can't make what the form
-// refuses; a refused one is the failed result
+// refuses; a refused one is the failed result. the code is saved as the rules give it back (trimmed,
+// upper case), the way checkout looks it up
 export async function createConsultantsCoupon(
   ...[, code, discount, limits, startAt, endAt, isPublic]: Parameters<typeof createConsultantsCouponData>
 ) {
   const cid = await ownConsultantCid();
   if (!cid) return null;
 
-  const valid =
-    typeof startAt === "string" &&
-    (endAt === null || typeof endAt === "string") &&
-    typeof isPublic === "boolean" &&
-    consultantCouponRules.safeParse({
-      code,
-      discount,
-      limits,
-      starts_at: new Date(startAt),
-      expires_at: endAt === null ? null : new Date(endAt),
-    }).success;
-  if (!valid) return null;
+  if (typeof code !== "string" || typeof startAt !== "string") return null;
+  if ((endAt !== null && typeof endAt !== "string") || typeof isPublic !== "boolean") return null;
+  const rules = consultantCouponRules.safeParse({
+    code,
+    discount,
+    limits,
+    starts_at: new Date(startAt),
+    expires_at: endAt === null ? null : new Date(endAt),
+  });
+  if (!rules.success) return null;
 
-  return createConsultantsCouponData(cid, code, discount, limits, startAt, endAt, isPublic);
+  return createConsultantsCouponData(cid, rules.data.code, discount, limits, startAt, endAt, isPublic);
 }
 
 // own consultant only; another consultant's code looks like a failed delete

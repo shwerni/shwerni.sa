@@ -19,7 +19,8 @@ export const STARTER_PROMPTS = [
 
 // the consultant's empty state (consultant mode): formal saudi, neutral wording
 export const CONSULTANT_GREETING = "أهلاً بك، أنا مساعد شاورني";
-export const CONSULTANT_SUBTITLE = "أعرض لك جلساتك ومواقيتك، وأوضّح لك خطوات لوحة التحكم.";
+export const CONSULTANT_SUBTITLE =
+  "أعرض لك جلساتك ومواقيتك، وأوضّح لك خطوات لوحة التحكم، وأعدّل لك مواقيتك وأسعارك بعد تأكيدك.";
 export const CONSULTANT_STARTER_PROMPTS = [
   "وش جلساتي اليوم؟",
   "مواعيدي بكرة",
