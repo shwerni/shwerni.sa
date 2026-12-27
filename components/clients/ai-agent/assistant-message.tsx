@@ -104,16 +104,25 @@ export function AssistantShell({ children }: { children: React.ReactNode }) {
   );
 }
 
-// the assistant's reply: its parts in order; the typing dots until it shows something
+// the index of the reply's last non-empty text part (-1 when there is none)
+const lastTextIndex = (message: AgentUIMessage) =>
+  message.parts.reduce((last, p, i) => (p.type === "text" && p.text.trim().length > 0 ? i : last), -1);
+
+// the assistant's reply: its tool cards in order and only its last text part (text the model wrote
+// before a tool call is hidden; the saved message keeps every part); the typing dots until it
+// shows something
 export function AssistantMessage({ message, running, onSend, disabled }: Props) {
+  const lastText = lastTextIndex(message);
   return (
     <AssistantShell>
       {running && !hasVisibleParts(message) ? (
         <TypingIndicator />
       ) : (
-        message.parts.map((part, i) => (
-          <Part key={`${message.id}-${i}`} part={part} running={running} onSend={onSend} disabled={disabled} />
-        ))
+        message.parts.map((part, i) =>
+          part.type === "text" && i !== lastText ? null : (
+            <Part key={`${message.id}-${i}`} part={part} running={running} onSend={onSend} disabled={disabled} />
+          ),
+        )
       )}
     </AssistantShell>
   );

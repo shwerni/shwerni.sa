@@ -8590,3 +8590,25 @@ Only `/shwerni-ai-agent`, behind the preview gate. AiBot, WhatsApp and the websi
 - The model sometimes calls `getAvailableTimes` in parallel with cid 0 before it has the cid. The schema rejects it, and nothing reaches the database. Next commit: parallel tool calls off.
 - `clientGender` is required now. A saved conversation's older `searchConsultants` parts without it are dropped from the history by the sanitizer. This only matters on the preview page.
 - The audience is shown and said but not enforced on the server (a business decision).
+
+## 2026-12-27: AI Agent: last text part only, serial tool calls
+
+**Files:** `components/clients/ai-agent/assistant-message.tsx`, `lib/ai-agent/agent.ts`, `docs/ai-agent-eval/2026-12-27-booking-recommendation-serial-tools.md`.
+
+- An assistant message shows only its last non-empty text part. Text written before a tool call is hidden, tool cards still show in order, and the saved history is unchanged.
+- The agent's model runs with `providerOptions: { openai: { parallelToolCalls: false } }`. The name comes from `@ai-sdk/openai` 4.0.138 (`parallelToolCalls?: boolean` → `parallel_tool_calls`).
+
+**Verified:** tsc and eslint on the changed files, `npm run build`, the manifest prints only the 4 allowed files. Eval `--only booking,recommendation`, once:
+
+| | after5 (full run) | serial tools |
+|---|---|---|
+| booking | 27/33 (82%) | 29/33 (88%; 3 coupon runs skipped, no discounted consultant right now) |
+| recommendation | 19/24 (79%) | 16/24 (67%) |
+| first visible chunk avg / p50 / p95 | 1164 / 1092 / 1617 ms (all categories) | 1195 / 1102 / 2401 ms (these 2 categories) |
+| agent call latency avg / p50 | 1772 ms avg | 1939 / 1817 ms |
+| `getAvailableTimes` with cid 0 | 1 | 0 |
+
+- Latency: about the same at the median and slightly higher on average. The p95 isn't comparable, because these two categories make the most tool calls and the after5 figure is over all categories.
+
+**Open:**
+- Most of the recommendation failures come from one existing problem. When the model leaves out the required `clientGender`, `searchConsultants` fails input validation (7 times here, 6 in after5), and the model then asks questions instead of showing consultants. Proposed fix: fill a missing `clientGender` with `UNKNOWN` before validation (not done yet).

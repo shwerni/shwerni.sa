@@ -214,6 +214,9 @@ async function agentStream(
     prepareStep: prepareAgentStep,
     maxOutputTokens: MAX_OUTPUT_TOKENS,
     temperature: AI_AGENT_TEMPERATURE,
+    // one tool call at a time: the model reads each result before the next call (no getAvailableTimes
+    // with a made-up cid next to the search that finds it)
+    providerOptions: { openai: { parallelToolCalls: false } },
     abortSignal,
     onError: ({ error }) => {
       // a run the safety check stopped isn't an error
