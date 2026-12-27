@@ -104,6 +104,11 @@ function describeCall(call: ToolCall): string {
   } else if ((call.name === "getDashboardLinks" || call.name === "consultantHelp") && o) {
     const links = call.name === "getDashboardLinks" ? ((o.links ?? []) as { label: string }[]) : o.link ? [o.link as { label: string }] : [];
     result = `${call.name === "consultantHelp" ? `help card "${o.title}" with its steps; ` : ""}link buttons: ${links.map((l) => l.label).join("، ") || "none"}`;
+  } else if (call.name.startsWith("propose") && o) {
+    const p = o as { change: { title: string; subtitle: string | null; lines: { label: string; before: string | null; after: string | null }[]; warnings: string[] } | null; note: string | null; message: string | null; options: { name: string; joined: boolean }[] };
+    result = p.change
+      ? `change card shown (nothing changes until the consultant presses its تأكيد button): ${p.change.title}${p.change.subtitle ? ` (${p.change.subtitle})` : ""}; ${p.change.lines.map((l) => `${l.label}: ${l.before ?? "-"} → ${l.after ?? "-"}`).join("؛ ")}${p.change.warnings.length ? `; warnings: ${p.change.warnings.join("؛ ")}` : ""}`
+      : `no card: note=${p.note}${p.message ? `; rule: ${p.message}` : ""}${p.options.length ? `; campaigns: ${p.options.map((x) => `${x.name} (joined: ${x.joined})`).join("، ")}` : ""}`;
   } else if (call.name === "getServices" && o) {
     result = `service cards: ${((o.services ?? []) as { key: string; label: string }[]).map((s) => `${s.key} (${s.label})`).join("، ") || "none"}`;
   } else result = JSON.stringify(o ?? null).slice(0, 300);

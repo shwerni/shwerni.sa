@@ -18,7 +18,7 @@ import { EVAL_TURN_TIMEOUT_MS } from "@/constants/ai-agent/eval";
 
 // local
 import { evalOrderSource } from "./orders";
-import { evalConsultantSource } from "./consultant";
+import { evalChangeSource, evalConsultantSource } from "./consultant";
 
 // types
 import type { AgentClient } from "@/lib/ai-agent/client";
@@ -124,7 +124,7 @@ export async function runConversation(
     // the chat route: the mode's tools per request, the page's trim, the sanitizer, the agent core
     // (the order and consultant tools read the eval's in-memory data, never the database)
     const tools = toolsForMode(
-      createAgentTools(client, { orders: evalOrderSource, consultant: evalConsultantSource }),
+      createAgentTools(client, { orders: evalOrderSource, consultant: evalConsultantSource, changes: evalChangeSource }),
       client.mode,
     );
     const sanitized = await sanitizeAgentMessages(

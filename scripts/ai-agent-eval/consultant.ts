@@ -12,8 +12,15 @@ import { CONFLICT_WINDOW_MINUTES } from "@/lib/booking/free-slot-where";
 // utils
 import { timeZone } from "@/utils/date";
 
+// constants
+import { defaultPricingSettings } from "@/constants/pricing";
+
+// prisma types
+import { DiscountType } from "@/lib/generated/prisma/enums";
+
 // types
 import type { ConsultantOrderRow } from "@/data/ai-agent/consultant";
+import type { AgentChangeSource } from "@/lib/ai-agent/changes";
 import type { AgentConsultantSource } from "@/lib/ai-agent/consultant";
 
 // the eval consultant (made up, far above real cids) and another one
@@ -101,4 +108,74 @@ export const evalConsultantSource: AgentConsultantSource = {
       .map((o) => ({ ...o, meetings: o.meetings.filter((m) => m.date === date) }))
       .filter((o) => o.meetings.length > 0),
   order: async (cid, oid) => orders().find((o) => o.cid === cid && o.oid === oid) ?? null,
+};
+
+// ─── the change cards (in memory; the eval never confirms one) ────────────────
+
+// his coupon, his prices and packages, the platform's campaigns
+export const EVAL_CONSULTANT_COUPON = "EVAL20";
+export const EVAL_DISCOUNT = { joined: "خصم الشتاء", open: "خصم العودة" } as const;
+
+// the pending changes the cards saved (the eval reads none back)
+const pending = new Map<string, unknown>();
+
+const never = async (): Promise<never> => {
+  throw new Error("the eval never applies a change");
+};
+
+export const evalChangeSource: AgentChangeSource = {
+  approved: async (userId, cid) => !!userId && cid === EVAL_CONSULTANT_CID,
+  appliedSince: async () => 0,
+  save: async (data) => {
+    const id = `evalchange${pending.size + 1}`;
+    pending.set(id, data);
+    return { id };
+  },
+  load: async () => null,
+  claim: async () => false,
+  finish: never,
+  weekdayTimes: async (cid) => (cid === EVAL_CONSULTANT_CID ? [...WEEKLY_TIMES] : []),
+  paidSessionsAt: async (cid, times, fromDate) =>
+    orders()
+      .filter((o) => o.cid === cid)
+      .flatMap((o) => o.meetings)
+      .filter((m) => times.includes(m.time) && m.date >= fromDate)
+      .map(({ date, time }) => ({ date, time })),
+  coupon: async (cid, code) =>
+    cid === EVAL_CONSULTANT_CID && code === EVAL_CONSULTANT_COUPON
+      ? { code, discount: 20, limits: 1, startsAt: evalDay(-10), expiresAt: null, isPublic: true }
+      : null,
+  codeTaken: async (code) => code === EVAL_CONSULTANT_COUPON,
+  prices: async (cid) => ({
+    row:
+      cid === EVAL_CONSULTANT_CID
+        ? {
+            cost30: 150,
+            cost45: 200,
+            cost60: 250,
+            costs: null,
+            durations: [30, 60],
+            packages: [
+              { count: 3, cost: 450, isActive: true, updatedAt: new Date(Date.now() - 3 * 86_400_000) },
+              { count: 5, cost: 700, isActive: true, updatedAt: new Date(Date.now() - 2 * 86_400_000) },
+              { count: 8, cost: 1100, isActive: true, updatedAt: new Date(Date.now() - 86_400_000) },
+            ],
+          }
+        : null,
+    settings: defaultPricingSettings(),
+  }),
+  discounts: async (cid) => {
+    if (cid !== EVAL_CONSULTANT_CID) return [];
+    const range = { startDate: new Date(Date.now() - 5 * 86_400_000).toISOString(), endDate: new Date(Date.now() + 10 * 86_400_000).toISOString() };
+    return [
+      { did: 77, name: EVAL_DISCOUNT.joined, image: null, type: DiscountType.PERCENT, discount: 15, ...range, joined: true },
+      { did: 78, name: EVAL_DISCOUNT.open, image: null, type: DiscountType.PERCENT, discount: 10, ...range, joined: false },
+    ];
+  },
+  setWeekdayTimes: never,
+  createCoupon: never,
+  deleteCoupon: never,
+  setBaseCosts: never,
+  upsertPackage: never,
+  setDiscount: never,
 };

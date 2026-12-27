@@ -180,13 +180,25 @@ describe("instructions per mode", () => {
     assert.ok(!prompt.includes("showSignIn"));
   });
 
-  test("a consultant: his own reads, nothing changed, no booking, no client details beyond the cards", () => {
+  test("a consultant: his own reads, change cards he confirms, no booking, no client details beyond the cards", () => {
     const prompt = buildInstructions("consultant");
     assert.ok(prompt.includes("a signed-in Shwerni consultant"));
-    for (const tool of ["getDayTimings", "getDayOrders", "getOrderLinks", "getDashboardLinks", "consultantHelp"])
+    for (const tool of [
+      "getDayTimings",
+      "getDayOrders",
+      "getOrderLinks",
+      "getDashboardLinks",
+      "consultantHelp",
+      "proposeWeekdayTimings",
+      "proposeCoupon",
+      "proposePrices",
+      "proposeDiscountMembership",
+    ])
       assert.ok(prompt.includes(tool), tool);
-    assert.ok(prompt.includes("You change nothing"));
-    assert.ok(prompt.includes("Never say or imply that anything was changed"));
+    assert.ok(prompt.includes("You never change anything yourself"));
+    assert.ok(prompt.includes("only the card's «تأكيد» button applies it"));
+    assert.ok(prompt.includes("Never say or imply that something was changed"));
+    assert.ok(prompt.includes("Never guess a value"));
     assert.ok(prompt.includes("Never edit, write or suggest the consultant's profile"));
     assert.ok(prompt.includes("Never a phone, an email, a full name"));
     assert.ok(prompt.includes("The consultant's gender is unknown: neutral wording"));

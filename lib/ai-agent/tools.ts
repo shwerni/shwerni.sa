@@ -3,11 +3,12 @@ import "server-only";
 // shwerni ai agent: the tools. every output is a whitelist of public fields, shaped by
 // lib/ai-agent/schemas.ts; the model sees a smaller view (toModelOutput) without prices, coupon
 // codes, image urls or draft ids, and the cards render the full output. the only write is
-// prepareBooking's draft (lib/ai-agent/booking.ts); no tool creates an order or a payment link.
+// prepareBooking's draft (lib/ai-agent/booking.ts) and the consultant's pending changes
+// (lib/ai-agent/changes.ts); no tool creates an order or a payment link, or applies a change.
 // the order tools (getMyOrders, getMyOrder) only read the signed-in client's own orders
 // (lib/ai-agent/orders.ts); their cards' buttons go through the link checker, never a link in the
-// output. the consultant tools (consultant-tools.ts) only read the session consultant's own day
-// and orders. each request gets only its mode's tools (toolsForMode)
+// output. the consultant tools (consultant-tools.ts) only read and propose for the session
+// consultant's own account. each request gets only its mode's tools (toolsForMode)
 
 // packages
 import { jsonSchema, tool, zodSchema } from "ai";
@@ -57,6 +58,7 @@ import { articleImage } from "@/utils/article";
 // lib
 import { arabicKeywords, nameKey } from "@/lib/ai-agent/arabic";
 import { agentAvailableTimes, bookingDays, prepareAgentBooking } from "@/lib/ai-agent/booking";
+import { dbChangeSource, type AgentChangeSource } from "@/lib/ai-agent/changes";
 import { dbConsultantSource, type AgentConsultantSource } from "@/lib/ai-agent/consultant";
 import { createConsultantTools } from "@/lib/ai-agent/consultant-tools";
 import {
@@ -352,7 +354,8 @@ export function createAgentTools(
   {
     orders = dbOrderSource,
     consultant = dbConsultantSource,
-  }: { orders?: AgentOrderSource; consultant?: AgentConsultantSource } = {},
+    changes = dbChangeSource,
+  }: { orders?: AgentOrderSource; consultant?: AgentConsultantSource; changes?: AgentChangeSource } = {},
 ) {
   let searches = 0;
   let prepares = 0;
@@ -786,8 +789,8 @@ export function createAgentTools(
       }),
     }),
 
-    // the consultant's own day, sessions, dashboard links and help (read-only)
-    ...createConsultantTools(client, consultant),
+    // the consultant's own day, sessions, dashboard links and help, and his change cards
+    ...createConsultantTools(client, consultant, changes),
   };
 }
 

@@ -21,6 +21,7 @@ import { DayTimeline } from "@/components/clients/ai-agent/day-timeline";
 import { ConsultantSessions } from "@/components/clients/ai-agent/consultant-sessions";
 import { DashboardLinks } from "@/components/clients/ai-agent/dashboard-links";
 import { ConsultantHelp } from "@/components/clients/ai-agent/consultant-help";
+import { ConfirmChange } from "@/components/clients/ai-agent/confirm-change";
 
 // constants
 import { SUPPORT_LABEL, SUPPORT_WHATSAPP } from "@/constants/ai-agent/copy";
@@ -123,6 +124,12 @@ function Part({ part, running, onSend, disabled }: Omit<Props, "message"> & { pa
       return <DashboardLinks links={part.output.links} />;
     case "tool-consultantHelp":
       return <ConsultantHelp help={part.output} />;
+    // the change cards: only their "تأكيد" applies a change
+    case "tool-proposeWeekdayTimings":
+    case "tool-proposeCoupon":
+    case "tool-proposePrices":
+    case "tool-proposeDiscountMembership":
+      return part.output.change ? <ConfirmChange change={part.output.change} disabled={disabled} /> : null;
     default:
       return null;
   }

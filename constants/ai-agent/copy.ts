@@ -46,6 +46,10 @@ export const TOOL_STATUS: Record<string, string> = {
   getOrderLinks: "لحظة، أجهّز تفاصيل الطلب…",
   getDashboardLinks: "لحظة…",
   consultantHelp: "لحظة…",
+  proposeWeekdayTimings: "لحظة، أجهّز التعديل…",
+  proposeCoupon: "لحظة، أجهّز التعديل…",
+  proposePrices: "لحظة، أجهّز التعديل…",
+  proposeDiscountMembership: "لحظة…",
 };
 
 // ─── sign in ──────────────────────────────────────────────────────────────────

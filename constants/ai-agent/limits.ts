@@ -134,6 +134,23 @@ export const CONSULTANT_DAYS_AHEAD = 30;
 export const MAX_DAY_ORDERS = 24;
 export const MAX_DAY_SLOTS = 48;
 
+// ─── the consultant's changes ─────────────────────────────────────────────────
+
+// a pending change (a write tool's card) can be confirmed for this many minutes, once
+export const AI_AGENT_CHANGE_MINUTES = 10;
+
+// changes applied from the agent per consultant per day (the change log's last 24 hours)
+export const AI_AGENT_CONSULTANT_CHANGES_DAY = 20;
+
+// change proposals per request (per message): a further call returns a note
+export const MAX_CHANGE_PROPOSALS = 2;
+
+// the change endpoint's burst limit per ip (a double click, a script)
+export const AI_AGENT_CHANGE_BURST: RateLimitConfig = { limit: 10, window: "1 m" };
+
+// booked sessions a timings card warns about at most
+export const MAX_CHANGE_WARNINGS = 5;
+
 // the guest's own cookie (a random id; the guest's daily message count is bound to its hash), set
 // by the chat endpoint
 export const GUEST_COOKIE = "shwerni_ai_agent_guest";

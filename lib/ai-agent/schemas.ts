@@ -41,6 +41,10 @@ export const AGENT_TOOL_NAMES = [
   "getOrderLinks",
   "getDashboardLinks",
   "consultantHelp",
+  "proposeWeekdayTimings",
+  "proposeCoupon",
+  "proposePrices",
+  "proposeDiscountMembership",
 ] as const;
 
 export type AgentToolName = (typeof AGENT_TOOL_NAMES)[number];
@@ -50,7 +54,8 @@ export type AgentToolName = (typeof AGENT_TOOL_NAMES)[number];
 // - guest: not signed in. questions, services, consultants and times; booking and orders → sign in
 // - client: a signed-in client (role USER). everything, booking included
 // - consultant: role OWNER with a platform consultant. his own day, sessions, dashboard links and
-//   help (read-only); no booking, recommendation or client tools
+//   help, and change cards for his timings, coupons, prices and discounts (a card only: its own
+//   confirm applies it); no booking, recommendation or client tools
 // - other: any other signed-in account (staff, center, an OWNER without a platform consultant).
 //   the guest's tools without the sign-in card; support for anything else
 export const AGENT_MODES = ["guest", "client", "consultant", "other"] as const;
@@ -83,6 +88,10 @@ export const AGENT_MODE_TOOLS = {
     "getOrderLinks",
     "getDashboardLinks",
     "consultantHelp",
+    "proposeWeekdayTimings",
+    "proposeCoupon",
+    "proposePrices",
+    "proposeDiscountMembership",
   ],
   other: [...BROWSE_TOOLS],
 } as const satisfies Record<AgentMode, readonly AgentToolName[]>;
@@ -598,6 +607,118 @@ export const consultantHelpOutput = z.object({
   link: getDashboardLinksOutput.shape.links.element.nullable(),
 });
 
+// ─── the consultant's changes ─────────────────────────────────────────────────
+
+// a write tool never writes: it saves a pending change (checked on the server) and shows its card;
+// only the card's "تأكيد" applies it (/shwerni-ai-agent/change). no input names a consultant
+
+export const proposeWeekdayTimingsInput = z.object({
+  weekday: z.nativeEnum(Weekday).optional().describe("the weekday whose weekly times change"),
+  date: dateString
+    .optional()
+    .describe("only when the consultant named a date instead of a weekday (yyyy-MM-dd): that date's weekday changes, every week"),
+  add: z.array(timeString).max(48).optional().describe("times to add, HH:mm on the half hour (24h)"),
+  remove: z.array(timeString).max(48).optional().describe("times to remove, HH:mm (24h)"),
+});
+
+export const proposeCouponInput = z.object({
+  action: z.enum(["create", "delete"]),
+  code: z.string().trim().min(1).max(20).describe("the code: 6 letters or digits for a new coupon; the coupon to delete"),
+  discount: z.number().optional().describe("create: the percent, 1 to 50"),
+  uses: z
+    .number()
+    .int()
+    .min(0)
+    .max(100000)
+    .optional()
+    .describe("create: how many times each client can use it; 0 = unlimited"),
+  startsAt: dateString.optional().describe("create: yyyy-MM-dd; omit for today"),
+  endsAt: dateString.nullable().optional().describe("create: yyyy-MM-dd after the start; null for no end date"),
+  isPublic: z.boolean().optional().describe("create: true for every client (عام), false for private (خاص)"),
+});
+
+export const proposePricesInput = z.object({
+  prices: z
+    .array(z.object({ minutes: z.number().int().positive().max(240), price: z.number().positive().max(100000) }))
+    .max(6)
+    .optional()
+    .describe("session prices to change, by length in minutes (SAR before tax)"),
+  packages: z
+    .array(
+      z.object({
+        count: z.number().int().positive().max(100).describe("sessions: 3, 4, 5, 6, 8 or 10"),
+        cost: z.number().int().positive().max(1_000_000).describe("the package's price (SAR before tax)"),
+        isActive: z.boolean(),
+      }),
+    )
+    .max(6)
+    .optional()
+    .describe("packages to add or change"),
+});
+
+export const proposeDiscountMembershipInput = z.object({
+  did: z
+    .number()
+    .int()
+    .positive()
+    .max(2_000_000_000)
+    .optional()
+    .describe("the campaign's did from this tool's own list; omit to list the platform's campaigns"),
+  join: z.boolean().optional().describe("true to join, false to leave (with did)"),
+});
+
+export const CHANGE_KINDS = [
+  "WEEKDAY_TIMINGS",
+  "COUPON_CREATE",
+  "COUPON_DELETE",
+  "PRICES",
+  "DISCOUNT_MEMBERSHIP",
+] as const;
+export type AgentChangeKind = (typeof CHANGE_KINDS)[number];
+
+// the change card: what changes (before → after, built on the server) and its warnings. never the
+// payload: the confirm reads it from the database by the card's id
+export const agentChange = z.object({
+  changeId: z.string().min(1).max(40),
+  kind: z.enum(CHANGE_KINDS),
+  title: z.string().max(80),
+  subtitle: z.string().max(80).nullable(),
+  lines: z
+    .array(z.object({ label: z.string().max(60), before: z.string().max(1000).nullable(), after: z.string().max(1000).nullable() }))
+    .max(16),
+  warnings: z.array(z.string().max(200)).max(8),
+  expiresInMinutes: z.number().int().positive(),
+});
+
+// why no card: invalid (the request breaks a rule; message says which), not_found (not one of
+// his), not_approved (an account not approved yet), limit (the daily changes are used up),
+// call_limit (this message proposed enough), unchanged (nothing would change), pick (the discount
+// tool's list), ended (a campaign that has ended), taken (the coupon code exists)
+export const CHANGE_NOTES = [
+  "invalid",
+  "not_found",
+  "not_approved",
+  "limit",
+  "call_limit",
+  "unchanged",
+  "pick",
+  "ended",
+  "taken",
+] as const;
+
+export const proposeChangeOutput = z.object({
+  change: agentChange.nullable(),
+  note: z.enum(CHANGE_NOTES).nullable(),
+  // the server's own rule message (a price minimum, a coupon rule), for the model's one line
+  message: z.string().max(200).nullable(),
+  // the timings tool: the consultant named a date, and its weekday changes every week
+  oneDate: z.boolean(),
+  // the discount tool without a campaign: the platform's campaigns to pick from
+  options: z
+    .array(z.object({ did: z.number().int().positive(), name: z.string().max(120), joined: z.boolean(), endsAt: dateString }))
+    .max(10),
+});
+
 // ─── the confirm endpoint ─────────────────────────────────────────────────────
 
 // the summary card's confirm: the draft and, when the card asked for it, the name (never a price
@@ -632,6 +753,25 @@ export type ConfirmBookingResult =
   | { ok: true; url: string; method: AgentPaymentMethod; total: number; holdMinutes: number }
   | { ok: false; reason: ConfirmReason; message: string; alternatives: z.infer<typeof slot>[] };
 
+// the change card's confirm: the pending change's id only (everything else is read on the server)
+export const confirmChangeInput = z.object({
+  changeId: z.string().min(1).max(40).regex(/^[a-z0-9]+$/i),
+});
+
+export const CHANGE_REASONS = [
+  "invalid_input",
+  "not_found",
+  "not_approved",
+  "changed",
+  "limit",
+  "failed",
+  "rate_limited",
+  "server_error",
+] as const;
+export type ChangeReason = (typeof CHANGE_REASONS)[number];
+
+export type ConfirmChangeResult = { ok: true } | { ok: false; reason: ChangeReason; message: string };
+
 // each tool's schemas, by name (the history sanitizer checks old tool parts with them)
 export const AGENT_TOOL_SCHEMAS = {
   searchConsultants: { input: searchConsultantsInput, output: searchConsultantsOutput },
@@ -651,4 +791,8 @@ export const AGENT_TOOL_SCHEMAS = {
   getOrderLinks: { input: getOrderLinksInput, output: getOrderLinksOutput },
   getDashboardLinks: { input: getDashboardLinksInput, output: getDashboardLinksOutput },
   consultantHelp: { input: consultantHelpInput, output: consultantHelpOutput },
+  proposeWeekdayTimings: { input: proposeWeekdayTimingsInput, output: proposeChangeOutput },
+  proposeCoupon: { input: proposeCouponInput, output: proposeChangeOutput },
+  proposePrices: { input: proposePricesInput, output: proposeChangeOutput },
+  proposeDiscountMembership: { input: proposeDiscountMembershipInput, output: proposeChangeOutput },
 } satisfies Record<AgentToolName, { input: z.ZodTypeAny; output: z.ZodTypeAny }>;

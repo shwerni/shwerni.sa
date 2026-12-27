@@ -8802,3 +8802,79 @@ These are the approved models for one db push: the 3c changes and the Phase 4 ch
 
 **Open:**
 - Ziad runs `prisma db push`. Nothing was applied to the database.
+
+## 2026-12-27: AI Agent Phase 3c: the consultant's changes, as cards to confirm
+
+This is only on `/shwerni-ai-agent`, behind the preview gate. It uses the 3b tables: Ziad ran the db push and committed the schema in d4428df.
+
+**Files:**
+- New:
+  - `data/ai-agent/changes.ts`
+  - `lib/ai-agent/changes.ts`
+  - `app/(pages)/(ai-agent)/shwerni-ai-agent/change/route.ts`
+  - `components/clients/ai-agent/confirm-change.tsx`
+  - `tests/ai-agent/changes.test.ts`
+- Changed:
+  - `lib/ai-agent/schemas.ts`, `lib/ai-agent/consultant-tools.ts`, `lib/ai-agent/tools.ts`, `lib/ai-agent/prompt.ts`
+  - `components/clients/ai-agent/assistant-message.tsx`
+  - `constants/ai-agent/consultant.ts` (the card copy and errors; the timings help step now ends with "أو اطلب مني أعدّلها لك"), `constants/ai-agent/copy.ts` (tool status lines), `constants/ai-agent/limits.ts`
+  - `types/ai-agent.ts`
+  - `tests/ai-agent/access.test.ts`
+  - The eval's `consultant.ts`, `conversation.ts`, `judge.ts` and `scenarios/consultant.ts`
+
+**What it does:**
+- **The model never writes.** There are four tools: `proposeWeekdayTimings`, `proposeCoupon` (create or delete), `proposePrices` (session prices and packages) and `proposeDiscountMembership` (join or leave).
+  - Each one checks the request on the server and saves an `AiAgentPendingChange` with `before` and `after`. It then shows a card with the current value, the value after confirming, and any warnings.
+  - Each tool uses the session's cid and user only. A coupon or campaign that isn't his and one that doesn't exist both answer `not_found`.
+  - Only approved consultants can propose. The check is `getOwnerApprovalByUser`, the same rule as `requireApprovedOwner`.
+  - A reply can hold at most 2 cards (`MAX_CHANGE_PROPOSALS`).
+  - The model only sees the card's title and one fixed line: "راجع التعديل في البطاقة، واضغط «تأكيد» لتطبيقه.". For a request about one date, the line is the weekly one instead.
+- **Confirming:** the card's «تأكيد» button calls `POST /shwerni-ai-agent/change { changeId }`. The route checks, in this order:
+  1. The preview cookie (404 without it) and the burst limit (`AI_AGENT_CHANGE_BURST`, 10 a minute per IP).
+  2. Consultant mode and approval.
+  3. The change is loaded by id, cid and user id. It must be PENDING and under 10 minutes old (`AI_AGENT_CHANGE_MINUTES`); otherwise the answer is `not_found`.
+  4. A compare-and-set claim (PENDING → APPLYING), so a change applies once.
+  5. The request is checked again, and the new `before` is compared with the saved one (`changed` if they differ).
+  6. The daily limit: 20 applied changes per consultant (`AI_AGENT_CONSULTANT_CHANGES_DAY`).
+  7. The change is applied.
+  8. The change is marked APPLIED and an `AiAgentChangeLog` row is written (consultant, kind, before, after, time, source "ai-agent"), in one transaction. On failure it is marked FAILED with the reason. If a prices change failed partway, the part that was saved is still logged.
+- **The dashboard's own functions apply each change, with their rules:**
+  - Timings: `updateTimings`. The weekday's ONLINE times are replaced with the new list.
+  - Coupons: `createConsultantsCoupon` / `deleteConsultantsCoupon`. They use `consultantCouponRules`, plus the app's rule of 6 letters or digits, uppercased. The coupon starts today and is public unless the consultant says otherwise; 0 means unlimited and null means no end date.
+  - Prices: `updateConsultantBaseCosts` (`checkPrices`, the platform minimums). Packages: `upsertConsultantPackage` (the package floor and the limit of 3 active packages).
+  - Discounts: `toggleDiscountState`. An ended campaign can't be joined.
+- **Warnings on the card:**
+  - Removing a weekly time that has paid sessions ahead: the booking stays.
+  - A 4th active package turns the oldest one off.
+  - Leaving a running campaign stops it right away.
+  - Deleting a coupon.
+- **Prompt:**
+  - Ask when a value is missing, with everything missing in one question.
+  - "أبغى…" asks for a card and "كيف…؟" asks for the steps.
+  - After the card, write only the tool's line. Never say a change was made.
+  - When he says he pressed «تأكيد», the result is on the card.
+  - A named campaign goes straight to its card, with no "are you sure?".
+  - Free sessions, instant booking, programs and the "disable all packages" switch stay as dashboard links. The profile stays a link only.
+
+**Verified:**
+- tsc and eslint on the changed files.
+- `npm test`: 706/706. This includes 25 new tests in `changes.test.ts`, which use an in-memory source; any real database call fails the test. They cover:
+  - timings: invalid and unchanged requests, and the booked-time warning;
+  - coupons: create, delete, a taken code and the rules;
+  - prices and packages: the floor 480, the floor raised by a new 45-minute price, and the 4th package warning;
+  - discounts, approval and the daily limit;
+  - the per-reply card limit and the modes;
+  - confirming: success with its log, and it applies only once. Another consultant's change, a missing one, an expired one and a lost claim all answer the same `not_found`. Also covered: another mode, no cid, not approved, a bad body, changed since the card, a taken code, the limit, a failed save, a coupon delete, and a partial prices change that is still logged.
+- `npm run build`. The manifest prints only the 4 allowed files.
+- Eval `--only consultant`. It uses the in-memory test consultant and change source: changes are saved in memory and the eval never applies one. There are 7 new or rewritten scenarios: adding a Sunday time, removing tomorrow's booked time, a coupon with values missing, a full coupon followed by "ضغطت تأكيد…", a price below the minimum, leaving a joined campaign, and a 4th package.
+  - First run 35/42 (`2026-12-27-consultant-phase3c.md`). The model asked "are you sure?" after listing the campaigns, repeated the confirm line after "ضغطت تأكيد", and once gave the help card for "أبغى أسوي كوبون".
+  - After the prompt fix, 40/42. The coupon question was asked as two questions.
+  - After the one-question example, 42/42 (`2026-12-27-consultant-phase3c-3.md`).
+- No full eval, as agreed. It is part of the final eval before publish.
+
+**Open:**
+- The confirm endpoint and the new data functions have not run against the database. The tests and the eval use stand-ins. One check on the preview page with a test consultant covers it: a time, a coupon, a price and a campaign, then the `ai_agent_change_logs` rows.
+- A prices change runs the dashboard's functions one after another (base prices, then each package). They don't share a transaction, the same as in the dashboard. A failure partway is logged and marked FAILED.
+- The website coupon form stores the code as it was typed, while the checkout uppercases it, so a lowercase code from the website form may never match. This is an existing issue and is not changed here. The agent uses the app's uppercase rule.
+- The old-form coupons (the list from 2026-12-27) are waiting for Ziad's decision. Nothing was changed in the database.
+- 3d (date overrides) comes next.

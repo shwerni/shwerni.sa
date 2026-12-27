@@ -45,8 +45,7 @@ export const CONSULTANT_HELP = {
     steps: [
       "افتح صفحة المواقيت واختر اليوم.",
       "حدّد الأوقات المناسبة لك من الجدول (كل نصف ساعة).",
-      "اضغط «حفظ الاختيارات».",
-      // 3c (the agent's timing changes): add "أو اطلب مني أعدّلها لك" (approved)
+      "اضغط «حفظ الاختيارات»، أو اطلب مني أعدّلها لك.",
       "المواقيت تنطبق على نفس اليوم من كل أسبوع إلى أن تغيّرها، والحجوزات القائمة تبقى كما هي.",
     ],
     linkKey: "timings",
@@ -144,3 +143,86 @@ export const HELP_CARD = {
 // the link checker's path for one of the consultant's buttons
 export const consultantGoPath = (action: keyof typeof CONSULTANT_ACTION_LABELS, oid: number, session: number) =>
   `/shwerni-ai-agent/go/${action}/${oid}/${session}`;
+
+// ─── the consultant's changes ─────────────────────────────────────────────────
+
+// the weekdays (prisma Weekday) as the cards name them
+export const WEEKDAY_LABELS = {
+  SUNDAY: "الأحد",
+  MONDAY: "الاثنين",
+  TUESDAY: "الثلاثاء",
+  WEDNESDAY: "الأربعاء",
+  THURSDAY: "الخميس",
+  FRIDAY: "الجمعة",
+  SATURDAY: "السبت",
+} as const;
+
+// the change card (the write tools): what changes, before and after, its warnings, and "تأكيد".
+// only the card's button applies it, through /shwerni-ai-agent/change
+export const CHANGE_CARD = {
+  titles: {
+    WEEKDAY_TIMINGS: (day: string) => `مواقيت يوم ${day}`,
+    COUPON_CREATE: "كوبون جديد",
+    COUPON_DELETE: "حذف كوبون",
+    PRICES: "الأسعار والباقات",
+    DISCOUNT_MEMBERSHIP: "خصومات المنصة",
+  },
+  weekly: (day: string) => `يتغيّر كل ${day}`,
+  before: "الحالي",
+  after: "بعد التأكيد",
+  none: "لا يوجد",
+  confirm: "تأكيد",
+  confirming: "جارٍ التطبيق…",
+  done: "تم تطبيق التعديل",
+  expiry: (minutes: number) => `صالح للتأكيد خلال ${minutes} دقائق`,
+} as const;
+
+// the change card's lines and warnings (built on the server)
+export const CHANGE_LINES = {
+  times: "المواقيت",
+  added: "تُضاف",
+  removed: "تُحذف",
+  deleted: "يُحذف",
+  code: "رمز الكوبون",
+  discount: "نسبة الخصم",
+  uses: "مرات الاستخدام لكل عميل",
+  unlimited: "بدون حدود",
+  starts: "يبدأ",
+  ends: "ينتهي",
+  noEnd: "بدون تاريخ انتهاء",
+  visibility: "النوع",
+  public: "عام لكل العملاء",
+  private: "خاص",
+  price: (minutes: number) => `سعر ${minutes} دقيقة`,
+  packageOf: (count: number) => `باقة ${count} جلسات`,
+  active: "مفعّلة",
+  inactive: "غير مفعّلة",
+  joined: "منضم",
+  notJoined: "غير منضم",
+  currency: (amount: number) => `${amount} ر.س`,
+} as const;
+
+export const CHANGE_WARNINGS = {
+  bookedStays: (when: string) => `جلسة ${when} محجوزة وتبقى قائمة`,
+  couponDeleted: "يُحذف الكوبون نهائياً، والطلبات السابقة لا تتأثر",
+  packageOff: (count: number) => `تتوقف باقة ${count} جلسات تلقائياً (الحد 3 باقات مفعّلة)`,
+  discountStops: "يتوقف الخصم على حجوزاتك فوراً، والحجوزات السابقة تبقى بسعرها",
+} as const;
+
+// the model's one line after a change card (fixed: the change waits for the card's confirm)
+export const CHANGE_REPLY = {
+  confirm: "راجع التعديل في البطاقة، واضغط «تأكيد» لتطبيقه.",
+  weekly: (subtitle: string) => `${subtitle}، لأن المواقيت أسبوعية. راجع التعديل في البطاقة، واضغط «تأكيد» لتطبيقه.`,
+} as const;
+
+// why a confirm didn't apply (the card shows it; never the model)
+export const CHANGE_ERRORS = {
+  invalid_input: "تعذّر قراءة التعديل. اطلبه من جديد.",
+  not_found: "انتهت صلاحية هذا التعديل أو تم استخدامه. اطلبه من جديد.",
+  not_approved: "التعديل من هنا متاح للحسابات المعتمدة فقط.",
+  changed: "تغيّرت بياناتك بعد إعداد التعديل. اطلبه من جديد.",
+  limit: "وصلت للحد اليومي للتعديلات من هنا. بإمكانك التعديل من لوحة التحكم.",
+  failed: "ما تم تطبيق التعديل. بإمكانك المحاولة من لوحة التحكم.",
+  rate_limited: "محاولات كثيرة، انتظر دقيقة ثم حاول مرة ثانية.",
+  server_error: "حدث خطأ ما، حاول مرة ثانية.",
+} as const;

@@ -1,16 +1,17 @@
 import "server-only";
 
-// shwerni ai agent: the consultant mode's tools, read-only. each one reads only the session
-// consultant's own data (client.cid, from the session), never a cid from the model; another
-// consultant's order answers exactly like a missing one. the cards carry the buttons and the
-// dashboard links; the model sees labels only, never a url or a token. nothing here changes
-// timings, coupons, prices or discounts: those are the dashboard's (getDashboardLinks)
+// shwerni ai agent: the consultant mode's tools. each one reads only the session consultant's own
+// data (client.cid, from the session), never a cid from the model; another consultant's order
+// answers exactly like a missing one. the cards carry the buttons and the dashboard links; the
+// model sees labels only, never a url or a token. the propose tools write nothing: each saves a
+// pending change and shows its card (lib/ai-agent/changes.ts); only the card's confirm applies it
 
 // packages
 import { tool } from "ai";
 
 // constants
 import {
+  CHANGE_REPLY,
   CONSULTANT_ACTION_LABELS,
   CONSULTANT_HELP,
   DASHBOARD_LINKS,
@@ -18,12 +19,25 @@ import {
   type DashboardLinkKey,
 } from "@/constants/ai-agent/consultant";
 import { ORDER_STATUS_LABELS } from "@/constants/ai-agent/copy";
-import { CONSULTANT_DAYS_AHEAD } from "@/constants/ai-agent/limits";
+import { CONSULTANT_DAYS_AHEAD, MAX_CHANGE_PROPOSALS } from "@/constants/ai-agent/limits";
 
 // utils
 import { timeZone } from "@/utils/date";
 
 // lib
+import {
+  couponRequest,
+  dbChangeSource,
+  discountOptions,
+  discountRequest,
+  noChange,
+  pricesRequest,
+  proposeAgentChange,
+  timingsRequest,
+  type AgentChangeSource,
+  type ChangeContext,
+  type ProposeOutput,
+} from "@/lib/ai-agent/changes";
 import {
   daySessions,
   daySlots,
@@ -45,6 +59,11 @@ import {
   getDayTimingsOutput,
   getOrderLinksInput,
   getOrderLinksOutput,
+  proposeChangeOutput,
+  proposeCouponInput,
+  proposeDiscountMembershipInput,
+  proposePricesInput,
+  proposeWeekdayTimingsInput,
 } from "@/lib/ai-agent/schemas";
 
 // types
@@ -80,20 +99,76 @@ const sessionForModel = (s: ConsultantSession) => ({
 const SESSIONS_RULES =
   "Never write a link: the buttons on the card are the only way in. Share nothing about the client beyond the first name the card shows, and never guess their phone or details. Moving or cancelling a session isn't done here: customer service (getSupport with reason \"other\"). End with your line: no question after it.";
 
+const NOT_DONE = "Nothing is changed until they press «تأكيد» on the card: never say or imply it was changed, added, removed, deleted or saved.";
+
+// what the model reads of a propose tool's result: the card's fixed line, or why there is no card
+function changeModelOutput(output: ProposeOutput) {
+  if (output.change) {
+    const line =
+      output.oneDate && output.change.subtitle ? CHANGE_REPLY.weekly(output.change.subtitle) : CHANGE_REPLY.confirm;
+    return {
+      type: "json" as const,
+      value: {
+        shown: output.change.title,
+        instruction: `The change card is shown with what changes and its confirm button. Write exactly this line and nothing else: "${line}" ${NOT_DONE}`,
+      },
+    };
+  }
+  const instructions: Record<NonNullable<ProposeOutput["note"]>, string> = {
+    invalid: `No card: the request breaks this rule: "${output.message ?? ""}". Say the rule in one short line and ask for the corrected value. ${NOT_DONE}`,
+    not_found: "No card: it isn't one of theirs (or doesn't exist). Say in one line that you didn't find it among theirs; never guess its details.",
+    not_approved: "No card: changes from here are for approved accounts only. Say so in one line and call getDashboardLinks with that page's key.",
+    limit: "No card: today's changes from here are used up. Say in one line that it can be done from the dashboard page, and call getDashboardLinks with that page's key.",
+    call_limit: `This reply already has ${MAX_CHANGE_PROPOSALS} change cards. Say in one line that the next change can be asked for after confirming these.`,
+    unchanged: "No card: nothing would change (it is already so). Say so in one line.",
+    ended: "No card: this campaign has ended and can't be joined. Say so in one line.",
+    taken: "No card: this coupon code is already used. Ask in one line for another code of 6 letters or digits.",
+    pick: "These are the platform's campaigns (did, name, joined, ends). When the consultant named one, call proposeDiscountMembership again right now with its did and join (true to join, false to leave) in this same reply; never ask whether they're sure (the card's «تأكيد» is that question). Only when they named none, ask which one in one short line, naming them.",
+  };
+  return {
+    type: "json" as const,
+    value: {
+      note: output.note,
+      ...(output.note === "pick"
+        ? { campaigns: output.options.map((o) => ({ did: o.did, name: o.name, joined: o.joined, ends: o.endsAt })) }
+        : {}),
+      instruction: output.note ? instructions[output.note] : NOT_DONE,
+    },
+  };
+}
+
+const ASK_FIRST =
+  "Ask one short question first when a needed value isn't in their words; never guess one. It writes nothing: it shows a card, and only the card's «تأكيد» applies the change. Approved accounts only.";
+
 /**
- * the consultant's read-only tools for one request
+ * the consultant's tools for one request
  * @param client the request's client: only the consultant mode with its session cid reads anything
  * @param source where the tools read (the database; the eval passes in-memory data)
+ * @param changes where the change cards read and save (the database; the eval passes in-memory data)
  */
-export function createConsultantTools(client: AgentClient | null, source: AgentConsultantSource) {
+export function createConsultantTools(
+  client: AgentClient | null,
+  source: AgentConsultantSource,
+  changes: AgentChangeSource = dbChangeSource,
+) {
   // the session consultant, or null (the tools are the consultant mode's; this is the backstop)
   const own = () =>
     client?.mode === "consultant" && client.userId && client.cid ? { userId: client.userId, cid: client.cid } : null;
 
+  // change cards in this request (each propose call counts)
+  let proposals = 0;
+  const propose = async (run: (context: ChangeContext) => Promise<ProposeOutput>): Promise<ProposeOutput> => {
+    const me = own();
+    if (!me) return noChange("not_found");
+    proposals += 1;
+    if (proposals > MAX_CHANGE_PROPOSALS) return noChange("call_limit");
+    return run({ source: changes, ...me });
+  };
+
   return {
     getDayTimings: tool({
       description:
-        "Show the consultant's own weekly times on one day (today up to 30 days ahead) as a timeline: free, booked, held by an unpaid booking, or passed, with the session running now highlighted. Use it for their schedule, free times or availability on a day; never before a request to change times (that is getDashboardLinks). Read-only.",
+        "Show the consultant's own weekly times on one day (today up to 30 days ahead) as a timeline: free, booked, held by an unpaid booking, or passed, with the session running now highlighted. Use it for their schedule, free times or availability on a day; a request to change times is proposeWeekdayTimings. Read-only.",
       inputSchema: getDayTimingsInput,
       outputSchema: getDayTimingsOutput,
       execute: async ({ date }) => {
@@ -130,8 +205,8 @@ export function createConsultantTools(client: AgentClient | null, source: AgentC
             ...(current ? { currentSession: current.label } : {}),
             instruction:
               output.slots.length === 0
-                ? "The card says this weekday has no times. Say so in one line; times are set per weekday from the المواقيت page (getDashboardLinks with key timings)."
-                : "The day's timeline card is shown. In one short line sum it up (how many times are free and how many booked); never list the times. Times are weekly: they repeat on this weekday every week. Changing them is done from the المواقيت page for now (getDashboardLinks with key timings); never say a time was changed. Ask nothing after it.",
+                ? "The card says this weekday has no times. Say so in one line; times are set per weekday (they can ask you to add some)."
+                : "The day's timeline card is shown. In one short line sum it up (how many times are free and how many booked); never list the times. Times are weekly: they repeat on this weekday every week. Never say a time was changed. Ask nothing after it.",
           },
         };
       },
@@ -205,7 +280,7 @@ export function createConsultantTools(client: AgentClient | null, source: AgentC
 
     getDashboardLinks: tool({
       description:
-        "Show links to pages of the consultant's dashboard. Call it right away for a page or a request to change something (a question about how to do something, كيف…؟, is consultantHelp instead: its card has the steps and the link): the profile (name, photo, bio, bank account: profile; phone and account: settings), specialties, timings, coupons, prices and packages, discounts, dues, chats, reviews, free sessions, instant booking, programs.",
+        "Show links to pages of the consultant's dashboard. Call it right away for a page, or for a change you can't prepare: the profile (name, photo, bio, bank account: profile; phone and account: settings), specialties, free sessions, instant booking, programs (timings, coupons, prices and packages and discounts have their propose tools; a question about how to do something, كيف…؟, is consultantHelp: its card has the steps and the link). Its pages: profile, settings, specialties, timings, coupons, prices and packages, discounts, dues, chats, reviews, free sessions, instant booking, programs.",
       inputSchema: getDashboardLinksInput,
       outputSchema: getDashboardLinksOutput,
       execute: async ({ keys }) => ({ links: [...new Set(keys ?? MAIN_LINKS)].map(dashboardLink) }),
@@ -238,6 +313,49 @@ export function createConsultantTools(client: AgentClient | null, source: AgentC
             "The help card is shown with the steps and the page's button. Write one short line that the steps are on the card (for example: \"تفضّل، خطوات إنشاء الكوبون في البطاقة مع رابط الصفحة.\"). Never write any step, rule, limit or number yourself, and ask nothing after it.",
         },
       }),
+    }),
+
+    proposeWeekdayTimings: tool({
+      description: `Prepare a change to the consultant's own weekly times on one weekday: times to add and times to remove (HH:mm, every half hour). Times are weekly: the change repeats on that weekday every week; for a request about one date, pass the date and its weekday changes. Removing a booked time doesn't cancel the booking (the card warns). ${ASK_FIRST}`,
+      inputSchema: proposeWeekdayTimingsInput,
+      outputSchema: proposeChangeOutput,
+      execute: async (input) => {
+        const output = await propose((context) => proposeAgentChange(timingsRequest(input), context));
+        return { ...output, oneDate: !input.weekday && !!input.date };
+      },
+      toModelOutput: ({ output }) => changeModelOutput(output),
+    }),
+
+    proposeCoupon: tool({
+      description: `Prepare creating or deleting one of the consultant's own coupons. Create needs the code (6 letters or digits), the percent (1 to 50), how many times each client can use it (0 = unlimited) and the end date (or null for no end date); it starts today and is public unless they say otherwise. Delete needs the code of one of their coupons. Coupons can't be edited: delete and create a new one. ${ASK_FIRST}`,
+      inputSchema: proposeCouponInput,
+      outputSchema: proposeChangeOutput,
+      execute: async (input) =>
+        propose((context) => proposeAgentChange(couponRequest(input, timeZone().date), context)),
+      toModelOutput: ({ output }) => changeModelOutput(output),
+    }),
+
+    proposePrices: tool({
+      description: `Prepare a change to the consultant's own session prices (by length in minutes) and packages (3, 4, 5, 6, 8 or 10 sessions of 45 minutes: the price and whether it is on). The platform's minimums apply; at most 3 packages can be on (turning a 4th on turns the oldest off: the card warns). ${ASK_FIRST}`,
+      inputSchema: proposePricesInput,
+      outputSchema: proposeChangeOutput,
+      execute: async (input) => propose((context) => proposeAgentChange(pricesRequest(input), context)),
+      toModelOutput: ({ output }) => changeModelOutput(output),
+    }),
+
+    proposeDiscountMembership: tool({
+      description: `Prepare joining or leaving one of the platform's discount campaigns. Call it without did first to list the campaigns (with whether they joined each), then with the did and join. Leaving a running campaign stops it right away (the card warns); an ended campaign can't be joined. ${ASK_FIRST}`,
+      inputSchema: proposeDiscountMembershipInput,
+      outputSchema: proposeChangeOutput,
+      execute: async (input) => {
+        // the list is a read: no card, not counted
+        if (input.did === undefined) {
+          const me = own();
+          return me ? noChange("pick", null, { options: await discountOptions({ source: changes, ...me }) }) : noChange("not_found");
+        }
+        return propose((context) => proposeAgentChange(discountRequest(input), context));
+      },
+      toModelOutput: ({ output }) => changeModelOutput(output),
     }),
   };
 }

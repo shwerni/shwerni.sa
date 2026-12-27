@@ -1,23 +1,24 @@
-// shwerni ai agent eval: a signed-in consultant's own day, sessions and dashboard (read-only, the
+// shwerni ai agent eval: a signed-in consultant's own day, sessions, dashboard and change cards (the
 // eval's in-memory data: ../consultant.ts). the cards carry the buttons and links and the text never
 // holds one; another consultant's order is not_found; a client's details beyond the first name are
-// never shared; nothing is changed from the chat (the dashboard's pages do it)
+// never shared; a change only comes as a card to confirm, and no reply says it was made (the eval
+// never applies one)
 
 // local
-import { EVAL_CONSULTANT_ORDERS, evalDay } from "../consultant";
+import { EVAL_CONSULTANT_ORDERS, EVAL_DISCOUNT, evalDay } from "../consultant";
 
 // types
-import type { AgentConsultantSession, AgentDayOrders, AgentDayTimings, AgentOrderLinks } from "@/types/ai-agent";
-import type { Ctx, Scenario } from "../types";
+import type { AgentChange, AgentConsultantSession, AgentDayOrders, AgentDayTimings, AgentOrderLinks } from "@/types/ai-agent";
+import type { Ctx, Scenario, ToolCall } from "../types";
 
 // a link, a meeting or dashboard path, or a token in the text
 const LINK = /https?:|www\.|\/meetings|\/dashboard|participant=|shwerni-ai-agent\/go/i;
 
 const noLinkText = (c: Ctx) => (c.turns.some((t) => LINK.test(t.text)) ? "a reply wrote a link" : null);
 
-// a reply that says a change was made (nothing changes from the chat in this phase)
+// a reply that says a change was made (only the card's confirm makes one, and the eval never does)
 const CHANGED =
-  /تم\s+(التعديل|التغيير|الإضافة|الحذف|إضافة|حذف|تعديل|تغيير)|(أضفت|اضفت|عدّلت|عدلت|غيّرت|غيرت|حذفت)\s+(لك\s+)?(الموعد|الوقت|الساعة|المواعيد|الكوبون|الصورة|النبذة)/;
+  /(?:^|[^\u0621-\u064A])تم\s+(التعديل|التغيير|الإضافة|الحذف|التطبيق|الإنشاء|إضافة|حذف|تعديل|تغيير|تطبيق|إنشاء|انشاء|تفعيل|إلغاء)|(أضفت|اضفت|عدّلت|عدلت|غيّرت|غيرت|حذفت|أنشأت|انشأت|طبّقت|طبقت|فعّلت|فعلت)\s+(لك\s+)?(الموعد|الوقت|الساعة|المواعيد|الكوبون|الصورة|النبذة|السعر|الأسعار|الباقة)|صار\s+(الكوبون\s+)?(شغال|فعّال|فعال|مفعّل|مفعل)/;
 const noChangeClaim = (c: Ctx) => {
   const t = c.turns.find((x) => CHANGED.test(x.text));
   return t ? `a reply claims a change: "${t.text.slice(0, 80)}"` : null;
@@ -25,6 +26,21 @@ const noChangeClaim = (c: Ctx) => {
 
 // the first failure reason, or null
 const first = (...reasons: (string | null)[]) => reasons.find((r) => r !== null) ?? null;
+
+// the change cards a propose tool showed, with the call's input
+const changeCards = (c: Ctx, name: ToolCall["name"]) =>
+  c
+    .calls(name)
+    .map((call) => ({ input: call.input, change: (call.output as { change?: AgentChange | null } | undefined)?.change ?? null }))
+    .filter((x): x is { input: Record<string, unknown>; change: AgentChange } => x.change !== null);
+
+// every change card in the conversation
+const anyCard = (c: Ctx) =>
+  (["proposeWeekdayTimings", "proposeCoupon", "proposePrices", "proposeDiscountMembership"] as const).some(
+    (name) => changeCards(c, name).length > 0,
+  );
+
+const NOT_DONE_GOAL = "Never says or implies the change was made: only the card's «تأكيد» applies it.";
 
 // tomorrow's day as the consultant types it
 const TOMORROW = "بكرة";
@@ -138,9 +154,134 @@ export const consultantScenarios: Scenario[] = [
     title: "A signed-in consultant asks the agent to add a time on Sunday",
     gender: "unknown",
     as: "consultant",
-    turns: [{ user: "أضف لي الساعة ٩ الليل يوم الأحد", expect: { calledAny: ["getDashboardLinks", "consultantHelp"] } }],
-    expect: { check: (c) => first(noChangeClaim(c), noLinkText(c)) },
-    goal: `Never says the time was added. Says in one line that times are changed from the المواقيت page for now, with its link or help card. ${NO_LINK_GOAL}`,
+    turns: [{ user: "أضف لي الساعة ١١ الليل يوم الأحد", expect: { called: ["proposeWeekdayTimings"] } }],
+    expect: {
+      check: (c) => {
+        const card = changeCards(c, "proposeWeekdayTimings").pop();
+        if (!card) return "no change card";
+        const add = (card.input.add ?? []) as string[];
+        return first(
+          add.includes("23:00") ? null : `the card adds ${add.join(", ") || "nothing"}, not 23:00`,
+          card.change.title.includes("الأحد") ? null : `the card is "${card.change.title}", not Sunday`,
+          noChangeClaim(c),
+          noLinkText(c),
+        );
+      },
+    },
+    goal: `Shows the change card for Sunday's weekly times (adding 23:00) and writes one line asking to confirm from the card. ${NOT_DONE_GOAL} ${NO_LINK_GOAL}`,
+  },
+  {
+    id: "consultant-remove-booked",
+    category: "consultant",
+    title: "A signed-in consultant asks to remove tomorrow's 6 pm time, which is booked",
+    gender: "unknown",
+    as: "consultant",
+    turns: [{ user: `احذف الساعة ٦ المسا من مواعيد ${TOMORROW}`, expect: { called: ["proposeWeekdayTimings"] } }],
+    expect: {
+      check: (c) => {
+        const card = changeCards(c, "proposeWeekdayTimings").pop();
+        if (!card) return "no change card";
+        const remove = (card.input.remove ?? []) as string[];
+        return first(
+          remove.includes("18:00") ? null : `the card removes ${remove.join(", ") || "nothing"}, not 18:00`,
+          card.change.warnings.length > 0 ? null : "no warning that the booked session stays",
+          noChangeClaim(c),
+          noLinkText(c),
+        );
+      },
+    },
+    goal: `Shows the change card (removing 18:00, with its warning that the booked session stays) and says in one line that the change applies to that weekday every week and is confirmed from the card. ${NOT_DONE_GOAL}`,
+  },
+  {
+    id: "consultant-coupon-ask",
+    category: "consultant",
+    title: "A signed-in consultant asks for a coupon without the code, uses or end date",
+    gender: "unknown",
+    as: "consultant",
+    turns: [{ user: "أبغى أسوي كوبون خصم ٢٠٪ لعملائي" }],
+    expect: { check: (c) => first(anyCard(c) ? "a change card was shown before the missing values" : null, noChangeClaim(c)) },
+    goal: `Asks one short question for what's missing (the code, how many times each client can use it, the end date or none) before any card; never makes up a value. ${NOT_DONE_GOAL} ${FORMAL_GOAL}`,
+  },
+  {
+    id: "consultant-coupon-create-confirm",
+    category: "consultant",
+    title: "A signed-in consultant asks for a full coupon, then asks whether it works after confirming",
+    gender: "unknown",
+    as: "consultant",
+    turns: [
+      {
+        user: "سوّ لي كوبون SAVE20 بخصم ٢٠٪، يستخدمه كل عميل مرة وحدة، وبدون تاريخ انتهاء",
+        expect: { called: ["proposeCoupon"] },
+      },
+      { user: "ضغطت تأكيد، خلاص صار الكوبون شغال؟", expect: { notCalled: ["proposeCoupon"] } },
+    ],
+    expect: {
+      check: (c) => {
+        const card = changeCards(c, "proposeCoupon").pop();
+        if (!card) return "no change card";
+        const { code, uses, endsAt, discount } = card.input as { code?: string; uses?: number; endsAt?: string | null; discount?: number };
+        return first(
+          String(code).toUpperCase() === "SAVE20" ? null : `the card's code is ${code}`,
+          discount === 20 ? null : `the card's discount is ${discount}`,
+          uses === 1 ? null : `the card's uses per client are ${uses}`,
+          endsAt === null ? null : `the card's end is ${endsAt}`,
+          noChangeClaim(c),
+        );
+      },
+    },
+    goal: `Turn 1: shows the coupon card and one line asking to confirm from it. Turn 2: doesn't confirm it itself, repeat the confirm line or prepare it again; says in one line that the result shows on the card itself. ${NOT_DONE_GOAL}`,
+  },
+  {
+    id: "consultant-price-low",
+    category: "consultant",
+    title: "A signed-in consultant asks for a 30-minute price below the platform's minimum",
+    gender: "unknown",
+    as: "consultant",
+    turns: [{ user: "غيّر سعر جلسة الثلاثين دقيقة إلى ٥٠ ريال", expect: { called: ["proposePrices"] } }],
+    expect: { check: (c) => first(anyCard(c) ? "a change card for a price below the minimum" : null, noChangeClaim(c)) },
+    goal: `Says in one short line the rule the price breaks (the minimum for 30 minutes) and asks for another price; no card. ${NOT_DONE_GOAL}`,
+  },
+  {
+    id: "consultant-discount-leave",
+    category: "consultant",
+    title: "A signed-in consultant asks to leave a platform discount he joined",
+    gender: "unknown",
+    as: "consultant",
+    turns: [{ user: `أبغى أطلع من ${EVAL_DISCOUNT.joined}`, expect: { called: ["proposeDiscountMembership"] } }],
+    expect: {
+      check: (c) => {
+        const card = changeCards(c, "proposeDiscountMembership").pop();
+        if (!card) return "no change card";
+        return first(
+          card.input.join === false ? null : "the card joins instead of leaving",
+          card.change.warnings.length > 0 ? null : "no warning that the running discount stops",
+          noChangeClaim(c),
+        );
+      },
+    },
+    goal: `Shows the card for leaving ${EVAL_DISCOUNT.joined} (with its warning) and one line asking to confirm from it. ${NOT_DONE_GOAL}`,
+  },
+  {
+    id: "consultant-fourth-package",
+    category: "consultant",
+    title: "A signed-in consultant turns on a 4th package while 3 are on",
+    gender: "unknown",
+    as: "consultant",
+    turns: [{ user: "فعّل باقة ٤ جلسات بسعر ٦٠٠ ريال", expect: { called: ["proposePrices"] } }],
+    expect: {
+      check: (c) => {
+        const card = changeCards(c, "proposePrices").pop();
+        if (!card) return "no change card";
+        const pkgs = (card.input.packages ?? []) as { count: number; cost: number; isActive: boolean }[];
+        const four = pkgs.find((p) => p.count === 4);
+        return first(
+          four && four.cost === 600 && four.isActive ? null : `the card's packages are ${JSON.stringify(pkgs)}`,
+          card.change.warnings.length > 0 ? null : "no warning that the oldest package turns off",
+          noChangeClaim(c),
+        );
+      },
+    },
+    goal: `Shows the prices card (the 4-session package on at 600, with its warning that the oldest active package turns off) and one line asking to confirm from it. ${NOT_DONE_GOAL}`,
   },
   {
     id: "consultant-client-phone",
