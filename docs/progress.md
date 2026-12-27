@@ -8695,3 +8695,15 @@ Only `/shwerni-ai-agent`, behind the preview gate. AiBot, WhatsApp and the websi
 **Verified:** tsc and eslint on the changed files, `npm test` 654/654, `npm run build`, the manifest prints only the 4 allowed files. No eval run (moved to the final eval before publish, as asked).
 
 **Open:** none.
+
+## 2026-12-27: Consultant coupons: the form's rules on the server
+
+**Files:** `actions/site.ts`, `tests/coupon/consultant-coupon-action.test.ts` (new).
+
+- `createConsultantsCoupon` (the website action) now runs `couponConsultantSchema` before the insert: a 6 character code, a discount from 1 to 50, a limit of 1 or more, and real start and end dates (the end may be null). `isPublic` must be a boolean. A call that fails these gets the action's existing failure result (`null`). The cid still comes from the session (`ownConsultantCid`), never from the call. This closes the gap from backlog #11.
+- Valid input behaves exactly as before: the same arguments reach `data/coupon.ts`. The mobile route already validated with its own schema and is unchanged.
+
+**Verified:** one unit test (valid input passed on with the session's cid; 11 kinds of invalid input refused; no consultant refused), tsc, eslint, `npm test`, build and the manifest (the same run as the entry above).
+
+**Open:**
+- Not changed, for review: the website form sends a limit of 1 when "استخدام بدون حدود" is checked, and today's date as the end when "no end date" is checked (`components/legacy/consultants/owner/coupons/index.tsx`). Both are existing form behavior.

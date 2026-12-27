@@ -55,6 +55,9 @@ import { RescheduleReason, UserRole } from "@/lib/generated/prisma/enums";
 // utils
 import { COUPON_MESSAGES } from "@/utils/coupon";
 
+// schemas
+import { couponConsultantSchema } from "@/schemas/consultant";
+
 // ---------- articles ----------
 
 // logged-in users only; the userId argument is ignored
@@ -121,13 +124,29 @@ export async function applyCoupon(
   };
 }
 
-// own consultant only; the consultantId argument is ignored
+// own consultant only; the consultantId argument is ignored. the form's own rules
+// (couponConsultantSchema: a 6 letter code, 1 to 50%, a limit of 1 or more, real dates) run here
+// too, so a direct call can't make what the form refuses; a refused one is the failed result
 export async function createConsultantsCoupon(
-  ...[, ...rest]: Parameters<typeof createConsultantsCouponData>
+  ...[, code, discount, limits, startAt, endAt, isPublic]: Parameters<typeof createConsultantsCouponData>
 ) {
   const cid = await ownConsultantCid();
   if (!cid) return null;
-  return createConsultantsCouponData(cid, ...rest);
+
+  const valid =
+    typeof startAt === "string" &&
+    (endAt === null || typeof endAt === "string") &&
+    typeof isPublic === "boolean" &&
+    couponConsultantSchema.safeParse({
+      code,
+      discount,
+      limits,
+      starts_at: new Date(startAt),
+      expires_at: endAt === null ? null : new Date(endAt),
+    }).success;
+  if (!valid) return null;
+
+  return createConsultantsCouponData(cid, code, discount, limits, startAt, endAt, isPublic);
 }
 
 // own consultant only; another consultant's code looks like a failed delete
