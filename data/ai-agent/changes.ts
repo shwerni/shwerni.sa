@@ -19,8 +19,11 @@ import {
   type Weekday,
 } from "@/lib/generated/prisma/enums";
 
+// constants
+import { UNPAID_HOLD_MINUTES } from "@/constants/booking";
+
 // utils
-import { riyadhDateString } from "@/utils/date";
+import { dateToWeekDay, riyadhDateString } from "@/utils/date";
 
 // ─── pending changes ──────────────────────────────────────────────────────────
 
@@ -151,6 +154,62 @@ export async function getPaidSessionsAt(
     orderBy: [{ date: "asc" }, { time: "asc" }],
     take: 200,
   });
+}
+
+/**
+ * the consultant's unpaid bookings still holding these times on one date (new or processing,
+ * younger than UNPAID_HOLD_MINUTES: freeSlotWhere's hold)
+ * @param cid the session consultant
+ * @param date yyyy-MM-dd
+ * @param times HH:mm
+ */
+export async function getHeldSessionsAt(cid: number, date: string, times: string[]): Promise<{ date: string; time: string }[]> {
+  if (times.length === 0) return [];
+  return prisma.meeting.findMany({
+    where: {
+      date,
+      time: { in: times },
+      orders: {
+        consultantId: cid,
+        created_at: { gt: new Date(Date.now() - UNPAID_HOLD_MINUTES * 60_000) },
+        payment: { payment: { in: [PaymentState.NEW, PaymentState.PROCESSING] } },
+      },
+    },
+    select: { date: true, time: true },
+    orderBy: { time: "asc" },
+    take: 50,
+  });
+}
+
+/**
+ * one date's own times (consultant_day_overrides), or null when the date has none (its weekday's
+ * weekly times apply)
+ * @param cid the session consultant
+ * @param date yyyy-MM-dd
+ */
+export async function getDayOverride(cid: number, date: string): Promise<string[] | null> {
+  const row = await prisma.consultantDayOverride.findUnique({
+    where: { consultantId_date: { consultantId: cid, date } },
+    select: { times: true },
+  });
+  return row ? [...row.times].sort() : null;
+}
+
+/**
+ * the consultant's dates from a day on that have their own times, on one weekday (a weekly change
+ * doesn't reach them), ascending
+ * @param cid the session consultant
+ * @param day the weekday
+ * @param fromDate yyyy-MM-dd (riyadh today)
+ */
+export async function getOwnTimesDates(cid: number, day: Weekday, fromDate: string): Promise<string[]> {
+  const rows = await prisma.consultantDayOverride.findMany({
+    where: { consultantId: cid, date: { gte: fromDate } },
+    select: { date: true },
+    orderBy: { date: "asc" },
+    take: 60,
+  });
+  return rows.map((r) => r.date).filter((date) => dateToWeekDay(new Date(`${date}T12:00:00Z`)) === day);
 }
 
 // one of the consultant's coupons as the card shows it (never its users)

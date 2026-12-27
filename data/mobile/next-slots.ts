@@ -5,6 +5,7 @@ import prisma from "@/lib/database/db";
 import { Prisma } from "@/lib/generated/prisma/client";
 
 // booking
+import { dayTimes } from "@/lib/booking/day-times";
 import { freeSlotWhere } from "@/lib/booking/free-slot-where";
 import { BOOKING_LEAD_MINUTES, BOOKING_WINDOW_DAYS } from "@/constants/booking";
 
@@ -17,9 +18,9 @@ export interface NextSlot {
 
 /**
  * one query for a whole list: each consultant's earliest free slot from riyadh now +
- * BOOKING_LEAD_MINUTES over BOOKING_WINDOW_DAYS, from their weekly timings, using the
- * same free-slot rule as the times route (freeSlotWhere). LIMIT 1 per consultant stops
- * at the first free slot
+ * BOOKING_LEAD_MINUTES over BOOKING_WINDOW_DAYS, from their times on each date (dayTimes: a
+ * date's own times, or its weekday's weekly ones), using the same free-slot rule as the times
+ * route (freeSlotWhere). LIMIT 1 per consultant stops at the first free slot
  * @param cids consultant ids (already validated and capped by the caller)
  */
 export const nextSlotsQuery = (cids: number[]) => Prisma.sql`
@@ -35,9 +36,7 @@ export const nextSlotsQuery = (cids: number[]) => Prisma.sql`
   LEFT JOIN LATERAL (
     SELECT to_char(dd.d, 'YYYY-MM-DD') AS date, ct."time" AS time
     FROM days dd
-    JOIN "consultant_timings" ct
-      ON ct."consultantId" = c.cid
-      AND ct."day" = to_char(dd.d, 'FMDAY')::"Weekday"
+    CROSS JOIN LATERAL ${dayTimes(Prisma.sql`to_char(dd.d, 'YYYY-MM-DD')`, Prisma.sql`c.cid`)} ct
     WHERE true${freeSlotWhere({
       date: Prisma.sql`to_char(dd.d, 'YYYY-MM-DD')`,
       after: Prisma.sql`(CASE WHEN dd.d = dd.t::date THEN to_char(dd.t, 'HH24:MI') END)`,

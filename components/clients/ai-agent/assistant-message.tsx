@@ -126,6 +126,7 @@ function Part({ part, running, onSend, disabled }: Omit<Props, "message"> & { pa
       return <ConsultantHelp help={part.output} />;
     // the change cards: only their "تأكيد" applies a change
     case "tool-proposeWeekdayTimings":
+    case "tool-proposeDateTimings":
     case "tool-proposeCoupon":
     case "tool-proposePrices":
     case "tool-proposeDiscountMembership":

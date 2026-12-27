@@ -17,7 +17,7 @@ import { z } from "zod";
 import { getOwnerApprovalByUser } from "@/data/consultant";
 import { createConsultantsCoupon, deleteConsultantsCoupon } from "@/data/coupon";
 import { toggleDiscountState } from "@/data/discounts";
-import { updateTimings } from "@/data/timings";
+import { clearDayOverride, setDayOverride, updateTimings } from "@/data/timings";
 import { basePriceFields, updateConsultantBaseCosts, upsertConsultantPackage } from "@/data/packages";
 import { getPricingSettings } from "@/data/admin/settings/pricing";
 import { couponCodeExists } from "@/data/mobile/owner-coupons";
@@ -27,8 +27,11 @@ import {
   countAppliedChanges,
   createPendingChange,
   finishPendingChange,
+  getDayOverride,
+  getHeldSessionsAt,
   getOwnCoupon,
   getOwnPrices,
+  getOwnTimesDates,
   getPaidSessionsAt,
   getPendingChange,
   getWeekdayTimes,
@@ -72,7 +75,7 @@ import {
 } from "@/utils/pricing";
 
 // lib
-import { weekdayOf } from "@/lib/ai-agent/consultant";
+import { inConsultantRange, weekdayOf } from "@/lib/ai-agent/consultant";
 import { orderDateLabel } from "@/lib/ai-agent/orders";
 import {
   CHANGE_NOTES,
@@ -82,6 +85,7 @@ import {
   type ConfirmChangeResult,
   type proposeChangeOutput,
   type proposeCouponInput,
+  type proposeDateTimingsInput,
   type proposeDiscountMembershipInput,
   type proposePricesInput,
   type proposeWeekdayTimingsInput,
@@ -107,12 +111,19 @@ export type AgentChangeSource = {
   finish: typeof finishPendingChange;
   weekdayTimes: typeof getWeekdayTimes;
   paidSessionsAt: typeof getPaidSessionsAt;
+  heldSessionsAt: typeof getHeldSessionsAt;
+  dayOverride: typeof getDayOverride;
+  ownTimesDates: typeof getOwnTimesDates;
   coupon: typeof getOwnCoupon;
   codeTaken: (code: string) => Promise<boolean>;
   prices: (cid: number) => Promise<{ row: OwnPricesRow | null; settings: PricingSettings }>;
   discounts: (cid: number) => Promise<OwnerDiscount[]>;
   // the dashboard's saves
   setWeekdayTimes: (userId: string, cid: number, day: Weekday, times: string[]) => Promise<boolean>;
+  // one date's own times (no dashboard save exists for these: data/timings.ts setDayOverride /
+  // clearDayOverride, with the timings page's half-hour keys)
+  setDayTimes: (cid: number, date: string, times: string[]) => Promise<boolean>;
+  clearDayTimes: (cid: number, date: string) => Promise<boolean>;
   createCoupon: (cid: number, coupon: CouponPayload) => Promise<boolean>;
   deleteCoupon: (code: string) => Promise<boolean>;
   setBaseCosts: (cid: number, costs: Record<string, number>) => Promise<{ success: boolean; message?: string }>;
@@ -138,6 +149,9 @@ export const dbChangeSource: AgentChangeSource = {
   finish: finishPendingChange,
   weekdayTimes: getWeekdayTimes,
   paidSessionsAt: getPaidSessionsAt,
+  heldSessionsAt: getHeldSessionsAt,
+  dayOverride: getDayOverride,
+  ownTimesDates: getOwnTimesDates,
   coupon: getOwnCoupon,
   codeTaken: couponCodeExists,
   prices: async (cid) => {
@@ -147,6 +161,9 @@ export const dbChangeSource: AgentChangeSource = {
   discounts: getOwnerDiscounts,
   // the website's timings save (ONLINE, one transaction)
   setWeekdayTimes: async (userId, cid, day, times) => !!(await updateTimings(userId, cid, day, times, TimingType.ONLINE)),
+  // one date's own times (nothing to purge: no cache holds a consultant's times)
+  setDayTimes: async (cid, date, times) => !!(await setDayOverride(cid, date, times)),
+  clearDayTimes: async (cid, date) => !!(await clearDayOverride(cid, date)),
   // the website's and the app's coupon saves (a limit of 0 is stored as unlimited)
   createCoupon: async (cid, c) =>
     !!(await createConsultantsCoupon(cid, c.code, c.discount, c.uses, c.startsAt, c.endsAt, c.isPublic)),
@@ -242,11 +259,15 @@ const timingsKind: Kind<TimingsPayload> = {
     const added = after.filter((t) => !current.includes(t));
     const removed = current.filter((t) => !after.includes(t));
 
+    // the dates of this weekday with their own times: a weekly change doesn't reach them (the card says so)
+    const ownDates = await ctx.source.ownTimesDates(ctx.cid, p.weekday, ctx.now.date);
+
     // a removed time with a paid session still ahead on this weekday: the booking stays (the card says so)
     const booked = (await ctx.source.paidSessionsAt(ctx.cid, removed, ctx.now.date)).filter(
       (s) =>
         removed.includes(s.time) &&
         weekdayOf(s.date) === p.weekday &&
+        !ownDates.includes(s.date) &&
         !(s.date === ctx.now.date && s.time <= ctx.now.time),
     );
 
@@ -262,10 +283,92 @@ const timingsKind: Kind<TimingsPayload> = {
           ...(removed.length ? [{ label: CHANGE_LINES.removed, before: timesList(removed), after: null }] : []),
           { label: CHANGE_LINES.times, before: timesList(current), after: timesList(after) },
         ],
-        warnings: booked
-          .slice(0, MAX_CHANGE_WARNINGS)
-          .map((s) => CHANGE_WARNINGS.bookedStays(`${orderDateLabel(s.date, ctx.now.date)} ${timeToArabic(s.time)}`)),
+        warnings: [
+          ...(ownDates.length
+            ? [CHANGE_WARNINGS.ownDays(ownDates.slice(0, 5).map((d) => orderDateLabel(d, ctx.now.date)).join("، "))]
+            : []),
+          ...booked.map((s) => CHANGE_WARNINGS.bookedStays(`${orderDateLabel(s.date, ctx.now.date)} ${timeToArabic(s.time)}`)),
+        ].slice(0, MAX_CHANGE_WARNINGS),
         apply: () => ctx.source.setWeekdayTimes(ctx.userId, ctx.cid, p.weekday, after),
+      },
+    };
+  },
+};
+
+// ─── one date's times ─────────────────────────────────────────────────────────
+
+const dateTimingsPayload = z.object({
+  date: z.string(),
+  add: z.array(z.string()).max(48),
+  remove: z.array(z.string()).max(48),
+  // every time of the date off (an empty list)
+  closeDay: z.boolean(),
+  // back to the weekday's weekly times (the date's own times deleted)
+  reset: z.boolean(),
+});
+type DateTimingsPayload = z.infer<typeof dateTimingsPayload>;
+
+const dateTimingsKind: Kind<DateTimingsPayload> = {
+  schema: dateTimingsPayload,
+  run: async (p, ctx) => {
+    const weekday = realDay(p.date) ? weekdayOf(p.date) : null;
+    if (!weekday || !inConsultantRange(p.date, ctx.now))
+      return refuse("invalid", "اختر يوماً من اليوم إلى 30 يوماً قادمة.");
+
+    // what the date has now: its own times, else its weekday's ONLINE weekly times
+    const [own, weekly] = await Promise.all([
+      ctx.source.dayOverride(ctx.cid, p.date),
+      ctx.source.weekdayTimes(ctx.cid, weekday),
+    ]);
+    const current = own ?? weekly;
+
+    if (![...p.add, ...p.remove].every((t) => SLOTS.has(t)))
+      return { before: { date: p.date, own, weekly }, plan: refuse("invalid", "الأوقات تكون كل نصف ساعة، مثل 17:00 أو 17:30.") };
+    if (p.add.some((t) => p.remove.includes(t)))
+      return { before: { date: p.date, own, weekly }, plan: refuse("invalid", "نفس الوقت مطلوب إضافته وحذفه.") };
+    // a time already passed today can't be added
+    if (p.date === ctx.now.date && p.add.some((t) => t <= ctx.now.time))
+      return { before: { date: p.date, own, weekly }, plan: refuse("invalid", "لا يمكن إضافة وقت مضى من اليوم.") };
+
+    const after = p.reset
+      ? weekly
+      : p.closeDay
+        ? []
+        : [...new Set([...current.filter((t) => !p.remove.includes(t)), ...p.add])].sort();
+    if (p.reset ? own === null : own !== null ? after.join() === own.join() : after.join() === weekly.join())
+      return { before: { date: p.date, own, weekly }, plan: refuse("unchanged") };
+    const added = after.filter((t) => !current.includes(t));
+    const removed = current.filter((t) => !after.includes(t)).filter((t) => !(p.date === ctx.now.date && t <= ctx.now.time));
+
+    // a removed time with a paid session or an unpaid booking still holding it: the booking stays
+    // (the card says so). both are part of the state the confirm compares: a new one refuses it
+    const [paid, held] = await Promise.all([
+      ctx.source.paidSessionsAt(ctx.cid, removed, p.date),
+      ctx.source.heldSessionsAt(ctx.cid, p.date, removed),
+    ]);
+    const bookedTimes = [...new Set(paid.filter((s) => s.date === p.date && removed.includes(s.time)).map((s) => s.time))].sort();
+    const heldTimes = [...new Set(held.filter((s) => s.date === p.date && removed.includes(s.time)).map((s) => s.time))]
+      .filter((t) => !bookedTimes.includes(t))
+      .sort();
+    const before = { date: p.date, own, weekly, booked: bookedTimes, held: heldTimes };
+
+    const when = (time: string) => `${orderDateLabel(p.date, ctx.now.date)} ${timeToArabic(time)}`;
+    return {
+      before,
+      plan: {
+        after: { date: p.date, own: p.reset ? null : after },
+        title: CHANGE_CARD.titles.DATE_TIMINGS(`${WEEKDAY_LABELS[weekday]} ${p.date}`),
+        subtitle: p.reset ? CHANGE_CARD.backToWeekly : CHANGE_CARD.oneDay,
+        lines: [
+          ...(added.length ? [{ label: CHANGE_LINES.added, before: null, after: timesList(added) }] : []),
+          ...(removed.length ? [{ label: CHANGE_LINES.removed, before: timesList(removed), after: null }] : []),
+          { label: CHANGE_LINES.times, before: timesList(current), after: timesList(after) },
+        ],
+        warnings: [
+          ...bookedTimes.map((t) => CHANGE_WARNINGS.bookedStays(when(t))),
+          ...heldTimes.map((t) => CHANGE_WARNINGS.heldStays(when(t))),
+        ].slice(0, MAX_CHANGE_WARNINGS),
+        apply: () => (p.reset ? ctx.source.clearDayTimes(ctx.cid, p.date) : ctx.source.setDayTimes(ctx.cid, p.date, after)),
       },
     };
   },
@@ -510,6 +613,7 @@ const discountKind: Kind<z.infer<typeof discountPayload>> = {
 
 const KINDS: { [K in AgentChangeKind]: Kind<KindPayload<K>> } = {
   WEEKDAY_TIMINGS: timingsKind,
+  DATE_TIMINGS: dateTimingsKind,
   COUPON_CREATE: couponCreateKind,
   COUPON_DELETE: couponDeleteKind,
   PRICES: pricesKind,
@@ -518,6 +622,7 @@ const KINDS: { [K in AgentChangeKind]: Kind<KindPayload<K>> } = {
 
 type KindPayloads = {
   WEEKDAY_TIMINGS: TimingsPayload;
+  DATE_TIMINGS: DateTimingsPayload;
   COUPON_CREATE: CouponPayload;
   COUPON_DELETE: z.infer<typeof couponDeletePayload>;
   PRICES: PricesPayload;
@@ -532,16 +637,33 @@ const kindOf = (kind: AgentChangeKind) => KINDS[kind] as unknown as Kind<unknown
 type Normalized<K extends AgentChangeKind> = { kind: K; payload: KindPayload<K> } | Refusal;
 
 /**
- * a timings request as its change: the weekday (or a date's weekday) and the times to add and remove
+ * a weekly timings request as its change: the weekday and the times to add and remove
  * @param input the tool's input
  */
 export function timingsRequest(input: z.infer<typeof proposeWeekdayTimingsInput>): Normalized<"WEEKDAY_TIMINGS"> {
-  const weekday = input.weekday ?? (input.date && realDay(input.date) ? weekdayOf(input.date) : null);
-  if (!weekday) return refuse("invalid", "حدّد اليوم المطلوب تعديل مواقيته.");
+  if (!input.weekday) return refuse("invalid", "حدّد اليوم المطلوب تعديل مواقيته.");
   const add = [...new Set(input.add ?? [])];
   const remove = [...new Set(input.remove ?? [])];
   if (add.length === 0 && remove.length === 0) return refuse("invalid", "حدّد الأوقات المطلوب إضافتها أو حذفها.");
-  return { kind: "WEEKDAY_TIMINGS", payload: { weekday, add, remove } };
+  return { kind: "WEEKDAY_TIMINGS", payload: { weekday: input.weekday, add, remove } };
+}
+
+/**
+ * one date's timings request as its change: the times to add and remove, the whole day off
+ * (closeDay) or back to the weekly times (reset)
+ * @param input the tool's input
+ */
+export function dateTimingsRequest(input: z.infer<typeof proposeDateTimingsInput>): Normalized<"DATE_TIMINGS"> {
+  const add = [...new Set(input.add ?? [])];
+  const remove = [...new Set(input.remove ?? [])];
+  const closeDay = input.closeDay === true;
+  const reset = input.reset === true;
+  if (closeDay && reset) return refuse("invalid", "اختر إغلاق اليوم أو رجوعه لمواقيتك الأسبوعية.");
+  if ((closeDay || reset) && (add.length > 0 || remove.length > 0))
+    return refuse("invalid", "إغلاق اليوم أو رجوعه لمواقيتك الأسبوعية يكون بدون أوقات تضاف أو تحذف.");
+  if (!closeDay && !reset && add.length === 0 && remove.length === 0)
+    return refuse("invalid", "حدّد الأوقات المطلوب إضافتها أو حذفها.");
+  return { kind: "DATE_TIMINGS", payload: { date: input.date, add, remove, closeDay, reset } };
 }
 
 /**
@@ -601,7 +723,6 @@ export const noChange = (note: Note, message: string | null = null, extra: Parti
   change: null,
   note,
   message,
-  oneDate: false,
   options: [],
   ...extra,
 });
@@ -652,7 +773,6 @@ export async function proposeAgentChange<K extends AgentChangeKind>(
     },
     note: null,
     message: null,
-    oneDate: false,
     options: [],
   };
 }

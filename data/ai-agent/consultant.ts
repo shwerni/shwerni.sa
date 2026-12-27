@@ -16,10 +16,8 @@ import { PaymentState, SessionType } from "@/lib/generated/prisma/enums";
 import { UNPAID_HOLD_MINUTES } from "@/constants/booking";
 
 // lib
+import { dayTimes } from "@/lib/booking/day-times";
 import { startsNear } from "@/lib/booking/free-slot-where";
-
-// utils
-import { dateToWeekDay } from "@/utils/date";
 
 // one weekly time on a day: booked by a paid session (or a free session) within the conflict
 // window, or held by an unpaid booking younger than UNPAID_HOLD_MINUTES (freeSlotWhere's rules,
@@ -49,13 +47,12 @@ export type ConsultantOrderRow = {
 };
 
 /**
- * the consultant's weekly times for a day's weekday, each with what holds it that day
+ * the consultant's times on a day (dayTimes: the date's own times, or its weekday's weekly ones),
+ * each with what holds it that day
  * @param cid the session consultant's cid
  * @param date yyyy-MM-dd (riyadh)
  */
 export async function getConsultantDaySlots(cid: number, date: string): Promise<ConsultantSlotRow[]> {
-  // the weekday of that calendar day, independent of the server's time zone (isBookableSlot's way)
-  const weekday = dateToWeekDay(new Date(`${date}T12:00:00Z`));
   const near = (row: { date: Prisma.Sql; time: Prisma.Sql }) => startsNear({ date, time: Prisma.sql`ct."time"` }, row);
   return prisma.$queryRaw<ConsultantSlotRow[]>`
     SELECT DISTINCT
@@ -87,9 +84,7 @@ export async function getConsultantDaySlots(cid: number, date: string): Promise<
           AND o."created_at" > now() - make_interval(mins => ${UNPAID_HOLD_MINUTES}::int)
           AND ${near({ date: Prisma.sql`m."date"`, time: Prisma.sql`m."time"` })}
       ) AS "held"
-    FROM "consultant_timings" ct
-    WHERE ct."consultantId" = ${cid}
-      AND ct."day" = ${weekday}::"Weekday"
+    FROM ${dayTimes(date, cid)} ct
     ORDER BY 1
   `;
 }

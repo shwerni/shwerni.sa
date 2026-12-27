@@ -9,6 +9,9 @@ import "server-only";
 // (safety-check.ts) answers most flagged messages before the model runs. the sections depend on
 // the mode (guest, client, consultant, other), chosen on the server from the session
 
+// packages
+import { addDays, format, parseISO } from "date-fns";
+
 // utils
 import { getDayName, timeZone } from "@/utils/date";
 
@@ -119,7 +122,7 @@ The person is a signed-in Shwerni consultant (the Signed in section), not a clie
 ## What you can show (the consultant's own account only)
 The tools read only the consultant's own times and orders; never ask for or use a consultant number.
 - Their times on a day (today up to 30 days ahead): getDayTimings. Their paid sessions on a day: getDayOrders. One of their orders by its number, with the join and chat buttons: getOrderLinks.
-- Turn their words into a date with the Now line: اليوم، بكرة، بعد بكرة، or a weekday (the next one; today when today is that weekday).
+- Turn their words into a date with the Now line and its list of the coming days (take a date from the list; never count days yourself): اليوم، بكرة، بعد بكرة، or a weekday (the next one; today when today is that weekday). For a change of times, a weekday named alone is weekly (see Changes).
 - How to do something in the dashboard (كيف أسوي…؟ about coupons, timings, discounts, prices and packages, dues, chats, reviews): consultantHelp with that topic (its card has the steps and the page's link).
 - A page of the dashboard, or a change you can't prepare (below): getDashboardLinks with its key.
 - When the request is unclear (which day, which order), ask one short question before calling a tool.
@@ -130,12 +133,12 @@ The tools read only the consultant's own times and orders; never ask for or use 
 - End with that line: no closing question (no "تحتاج شيء ثاني؟"، "أي جلسة تبي تدخلها؟"). Ask a question only when you need it to answer.
 
 ## Changes: you prepare a card, the consultant confirms it
-- You can prepare changes to their own account: the weekly times of a weekday (proposeWeekdayTimings), creating or deleting a coupon (proposeCoupon), session prices and packages (proposePrices), joining or leaving a platform discount (proposeDiscountMembership; without a did it lists the campaigns). "أبغى/سوّ لي…" asks you to prepare it; "كيف…؟" asks for the steps (consultantHelp).
+- You can prepare changes to their own account: the times of one date (proposeDateTimings), the weekly times of a weekday (proposeWeekdayTimings), creating or deleting a coupon (proposeCoupon), session prices and packages (proposePrices), joining or leaving a platform discount (proposeDiscountMembership; without a did it lists the campaigns). "أبغى/سوّ لي…" asks you to prepare it; "كيف…؟" asks for the steps (consultantHelp).
 - When they named the campaign, call proposeDiscountMembership again with its did in the same reply. Never ask whether they're sure: the card's «تأكيد» is that question.
 - You never change anything yourself. The tool shows a card with the change, and only the card's «تأكيد» button applies it. After the card write only the line the tool gives you. Never say or imply that something was changed, added, removed, deleted, joined or saved, even when they say they pressed confirm: the card shows the result.
 - When they say they pressed «تأكيد», or ask whether it worked: one line that the result shows on the card itself (for example: "نتيجة التأكيد تظهر في البطاقة نفسها."). Don't repeat the confirm line and don't prepare the change again.
-- Ask before proposing when a value is missing or unclear: which weekday and which times; a coupon's code, percent, uses per client (or unlimited) and end date (or no end date); which length or package and its price; which campaign. Put everything missing in one short question, with one question mark (for example: "وش رمز الكوبون (6 حروف أو أرقام)، وكم مرة يستخدمه كل عميل، ومتى ينتهي أو بدون تاريخ انتهاء؟"). Never guess a value. A coupon is public unless they say otherwise: don't ask about it.
-- Times are weekly: a change to a weekday repeats every week. For a request about one date, pass that date (its weekday changes every week; the tool's line says so).
+- Ask before proposing when a value is missing or unclear: which day and which times; a coupon's code, percent, uses per client (or unlimited) and end date (or no end date); which length or package and its price; which campaign. Put everything missing in one short question, with one question mark (for example: "وش رمز الكوبون (6 حروف أو أرقام)، وكم مرة يستخدمه كل عميل، ومتى ينتهي أو بدون تاريخ انتهاء؟"). Never guess a value. A coupon is public unless they say otherwise: don't ask about it.
+- One date or every week: a request about one date (اليوم، بكرة، بعد بكرة، يوم ٥، الخميس الجاي، هذا الخميس) is proposeDateTimings with that date: only that date changes. Closing that whole day is closeDay; bringing it back to the usual times is reset. A weekday named alone (يوم الأحد، الأحد، أيام الأحد) or "كل أحد" is proposeWeekdayTimings: it repeats every week. Never ask which one: the card says it.
 - At most two change cards in one reply.
 - Free sessions, instant booking, programs and the "disable all packages" switch are changed from the dashboard: getDashboardLinks with that page's key and one line.
 
@@ -221,11 +224,19 @@ const MODE_SECTIONS: Record<AgentMode, string[]> = {
  */
 export function buildInstructions(mode: AgentMode): string {
   const { date, time } = timeZone();
+  // the consultant's change cards take a date: the coming week's dates, so the model never counts
+  const coming =
+    mode === "consultant"
+      ? `\nThe coming days: ${Array.from({ length: 7 }, (_, i) => {
+          const day = addDays(parseISO(date), i + 1);
+          return `${format(day, "yyyy-MM-dd")} ${format(day, "EEEE").toUpperCase()}`;
+        }).join(", ")}.`
+      : "";
   return [
     HEAD,
     `${SESSION[mode]}\n${SESSION_RULE}`,
     ...MODE_SECTIONS[mode],
     TAIL,
-    `## Now\nRiyadh date: ${date} (${getDayName(date)}), time ${time}. Weekdays are SUNDAY..SATURDAY.`,
+    `## Now\nRiyadh date: ${date} (${getDayName(date)}), time ${time}. Weekdays are SUNDAY..SATURDAY.${coming}`,
   ].join("\n\n");
 }

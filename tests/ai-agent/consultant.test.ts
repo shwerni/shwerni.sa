@@ -48,6 +48,13 @@ const db = {
       return o ? { oid: o.oid, name: o.name, session: o.session, sessionCount: o.sessionCount, meeting: o.meetings } : null;
     },
   },
+  // one date's own times: the timeline tells the model when the date has them (none here)
+  consultantDayOverride: {
+    findUnique: async ({ where }: any) => {
+      world.queries.push({ model: "dayOverride", where });
+      return null;
+    },
+  },
   $queryRaw: async (_strings: TemplateStringsArray, ...values: unknown[]) => {
     world.queries.push({ model: "raw", values });
     return world.slotRows;
@@ -146,8 +153,11 @@ describe("consultant reads", () => {
     assert.deepEqual(world.queries[1].where, { oid: 501, consultantId: MY_CID, payment: { payment: "PAID" } });
     assert.equal((await dbConsultantSource.order(MY_CID, 500)).oid, 500);
 
+    // the times come from dayTimes (a nested sql fragment): his cid is in it
     await dbConsultantSource.slots(MY_CID, day(1));
-    assert.ok(world.queries[3].values!.includes(MY_CID));
+    const values = world.queries[3].values!.flatMap((v: any) => (v && typeof v === "object" && "values" in v ? v.values : [v]));
+    assert.ok(values.includes(MY_CID));
+    assert.ok(!values.includes(OTHER_CID));
   });
 
   test("an unpaid order of his is never read", async () => {
@@ -223,6 +233,11 @@ describe("consultant tools", () => {
       ["19:00", "free"],
       ["20:00", "booked"],
     ]);
+    // whether the date has its own times: his row of that date only
+    assert.equal(timings.ownTimes, false);
+    assert.deepEqual(world.queries.find((q) => q.model === "dayOverride")!.where, {
+      consultantId_date: { consultantId: MY_CID, date: day(1) },
+    });
     assert.ok(AGENT_TOOL_SCHEMAS.getDayTimings.output.safeParse(timings).success);
     assert.ok(!SECRET.test(JSON.stringify(view(tools(), "getDayTimings", { date: day(1) }, timings))));
   });

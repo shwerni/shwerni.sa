@@ -94,6 +94,7 @@ model Consultant {
   freeSessions             FreeSession[]
   ConsultantOathAcceptance ConsultantOath?
   consultantTiming         ConsultantTiming[]
+  dayOverrides             ConsultantDayOverride[]
   programs                 ProgramConsultant[]
   DiscountConsultant       DiscountConsultant[]
   specialties              ConsultantSpecialty[]
@@ -127,6 +128,26 @@ model ConsultantTiming {
   @@index([day, time])
   @@index([consultantId, day])
   @@map("consultant_timings")
+}
+
+// one date's own times: they replace the consultant's ONLINE weekly times of that date's weekday,
+// for that date only (ONSITE weekly times are never replaced). the times count as ONLINE. an empty
+// list = no online times that day. date is riyadh "yyyy-MM-dd" (the same as meetings.date); rows
+// for past dates are deleted by the retention cron
+model ConsultantDayOverride {
+  id        String   @id @default(cuid())
+  date      String
+  times     String[] // "HH:mm" half-hour keys, sorted, unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // @relations
+  consultantId Int
+  consultant   Consultant @relation(fields: [consultantId], references: [cid], onDelete: Cascade)
+
+  @@unique([consultantId, date])
+  @@index([date])
+  @@map("consultant_day_overrides")
 }
 
 model FreeTimings {

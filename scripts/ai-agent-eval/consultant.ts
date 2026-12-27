@@ -8,6 +8,7 @@ import { addDays, format, parseISO } from "date-fns";
 
 // lib
 import { CONFLICT_WINDOW_MINUTES } from "@/lib/booking/free-slot-where";
+import { weekdayOf } from "@/lib/ai-agent/consultant";
 
 // utils
 import { timeZone } from "@/utils/date";
@@ -89,6 +90,10 @@ const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.sl
 // the unpaid hold: in 3 days at 17:00
 const HELD = () => ({ date: evalDay(3), time: "17:00" });
 
+// the day after tomorrow has its own times (set for that date only)
+export const EVAL_OWN_TIMES = { date: () => evalDay(2), times: ["10:00", "11:00", "12:00"] } as const;
+const timesOn = (date: string) => (date === EVAL_OWN_TIMES.date() ? [...EVAL_OWN_TIMES.times] : [...WEEKLY_TIMES]);
+
 export const evalConsultantSource: AgentConsultantSource = {
   slots: async (cid, date) => {
     if (cid !== EVAL_CONSULTANT_CID) return [];
@@ -96,7 +101,7 @@ export const evalConsultantSource: AgentConsultantSource = {
       .filter((o) => o.cid === cid)
       .flatMap((o) => o.meetings)
       .filter((m) => m.date === date);
-    return WEEKLY_TIMES.map((time) => ({
+    return timesOn(date).map((time) => ({
       time,
       booked: sessions.some((m) => Math.abs(minutes(m.time) - minutes(time)) <= CONFLICT_WINDOW_MINUTES),
       held: HELD().date === date && HELD().time === time,
@@ -141,6 +146,14 @@ export const evalChangeSource: AgentChangeSource = {
       .flatMap((o) => o.meetings)
       .filter((m) => times.includes(m.time) && m.date >= fromDate)
       .map(({ date, time }) => ({ date, time })),
+  heldSessionsAt: async (cid, date, times) =>
+    cid === EVAL_CONSULTANT_CID && HELD().date === date && times.includes(HELD().time) ? [HELD()] : [],
+  dayOverride: async (cid, date) =>
+    cid === EVAL_CONSULTANT_CID && date === EVAL_OWN_TIMES.date() ? [...EVAL_OWN_TIMES.times] : null,
+  ownTimesDates: async (cid, day, fromDate) => {
+    const date = EVAL_OWN_TIMES.date();
+    return cid === EVAL_CONSULTANT_CID && date >= fromDate && weekdayOf(date) === day ? [date] : [];
+  },
   coupon: async (cid, code) =>
     cid === EVAL_CONSULTANT_CID && code === EVAL_CONSULTANT_COUPON
       ? { code, discount: 20, limits: 1, startsAt: evalDay(-10), expiresAt: null, isPublic: true }
@@ -173,6 +186,8 @@ export const evalChangeSource: AgentChangeSource = {
     ];
   },
   setWeekdayTimes: never,
+  setDayTimes: never,
+  clearDayTimes: never,
   createCoupon: never,
   deleteCoupon: never,
   setBaseCosts: never,

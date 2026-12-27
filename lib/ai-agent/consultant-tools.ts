@@ -27,6 +27,7 @@ import { timeZone } from "@/utils/date";
 // lib
 import {
   couponRequest,
+  dateTimingsRequest,
   dbChangeSource,
   discountOptions,
   discountRequest,
@@ -61,6 +62,7 @@ import {
   getOrderLinksOutput,
   proposeChangeOutput,
   proposeCouponInput,
+  proposeDateTimingsInput,
   proposeDiscountMembershipInput,
   proposePricesInput,
   proposeWeekdayTimingsInput,
@@ -104,13 +106,11 @@ const NOT_DONE = "Nothing is changed until they press «تأكيد» on the card
 // what the model reads of a propose tool's result: the card's fixed line, or why there is no card
 function changeModelOutput(output: ProposeOutput) {
   if (output.change) {
-    const line =
-      output.oneDate && output.change.subtitle ? CHANGE_REPLY.weekly(output.change.subtitle) : CHANGE_REPLY.confirm;
     return {
       type: "json" as const,
       value: {
         shown: output.change.title,
-        instruction: `The change card is shown with what changes and its confirm button. Write exactly this line and nothing else: "${line}" ${NOT_DONE}`,
+        instruction: `The change card is shown with what changes and its confirm button. Write exactly this line and nothing else: "${CHANGE_REPLY.confirm}" ${NOT_DONE}`,
       },
     };
   }
@@ -168,7 +168,7 @@ export function createConsultantTools(
   return {
     getDayTimings: tool({
       description:
-        "Show the consultant's own weekly times on one day (today up to 30 days ahead) as a timeline: free, booked, held by an unpaid booking, or passed, with the session running now highlighted. Use it for their schedule, free times or availability on a day; a request to change times is proposeWeekdayTimings. Read-only.",
+        "Show the consultant's own times on one day (today up to 30 days ahead) as a timeline: free, booked, held by an unpaid booking, or passed, with the session running now highlighted. Use it for their schedule, free times or availability on a day; a request to change times is proposeDateTimings (one date) or proposeWeekdayTimings (every week). Read-only.",
       inputSchema: getDayTimingsInput,
       outputSchema: getDayTimingsOutput,
       execute: async ({ date }) => {
@@ -177,12 +177,17 @@ export function createConsultantTools(
         const me = own();
         if (!me || !inConsultantRange(date, now)) return { ...empty, note: "out_of_range" as const };
         if (!(await withinConsultantLookups(me.userId))) return { ...empty, note: "limit" as const };
-        const [rows, day] = await Promise.all([source.slots(me.cid, date), source.day(me.cid, date)]);
+        const [rows, day, ownTimes] = await Promise.all([
+          source.slots(me.cid, date),
+          source.day(me.cid, date),
+          changes.dayOverride(me.cid, date),
+        ]);
         return {
           date,
           dayLabel: orderDateLabel(date, now.date),
           weekday: weekdayOf(date),
           slots: daySlots(rows, daySessions(day, date, now), date, now),
+          ownTimes: ownTimes !== null,
           note: null,
         };
       },
@@ -203,10 +208,17 @@ export function createConsultantTools(
             held: by("held"),
             passed: by("passed").length,
             ...(current ? { currentSession: current.label } : {}),
+            ...(output.ownTimes ? { ownTimes: true } : {}),
             instruction:
               output.slots.length === 0
-                ? "The card says this weekday has no times. Say so in one line; times are set per weekday (they can ask you to add some)."
-                : "The day's timeline card is shown. In one short line sum it up (how many times are free and how many booked); never list the times. Times are weekly: they repeat on this weekday every week. Never say a time was changed. Ask nothing after it.",
+                ? output.ownTimes
+                  ? "The card says this day has no times: this date has its own times (set for this date only), and none are left. Say so in one line (they can ask you to add some or bring the day back to its weekly times)."
+                  : "The card says this weekday has no times. Say so in one line (they can ask you to add some)."
+                : `The day's timeline card is shown. In one short line sum it up (how many times are free and how many booked); never list the times. ${
+                    output.ownTimes
+                      ? "This date has its own times, set for this date only: its weekday's weekly times don't apply that day."
+                      : "These are the weekday's weekly times: they repeat every week."
+                  } Never say a time was changed. Ask nothing after it.`,
           },
         };
       },
@@ -316,13 +328,18 @@ export function createConsultantTools(
     }),
 
     proposeWeekdayTimings: tool({
-      description: `Prepare a change to the consultant's own weekly times on one weekday: times to add and times to remove (HH:mm, every half hour). Times are weekly: the change repeats on that weekday every week; for a request about one date, pass the date and its weekday changes. Removing a booked time doesn't cancel the booking (the card warns). ${ASK_FIRST}`,
+      description: `Prepare a change to the consultant's own weekly times on one weekday (every week: a weekday named alone, such as "يوم الأحد", or "كل أحد"): times to add and times to remove (HH:mm, every half hour). A request about one date (today, tomorrow, a date, "الخميس الجاي") is proposeDateTimings, not this. Removing a booked time doesn't cancel the booking (the card warns). ${ASK_FIRST}`,
       inputSchema: proposeWeekdayTimingsInput,
       outputSchema: proposeChangeOutput,
-      execute: async (input) => {
-        const output = await propose((context) => proposeAgentChange(timingsRequest(input), context));
-        return { ...output, oneDate: !input.weekday && !!input.date };
-      },
+      execute: async (input) => propose((context) => proposeAgentChange(timingsRequest(input), context)),
+      toModelOutput: ({ output }) => changeModelOutput(output),
+    }),
+
+    proposeDateTimings: tool({
+      description: `Prepare a change to the consultant's own times on one date only (today up to ${CONSULTANT_DAYS_AHEAD} days ahead; its weekly times stay as they are): times to add or remove (HH:mm, every half hour), closeDay for no times that day, or reset to bring the date back to its weekly times. Use it for today, tomorrow, a date or "الخميس الجاي"; a weekday named alone ("يوم الأحد") is proposeWeekdayTimings. Removing a booked or held time doesn't cancel the booking (the card warns). ${ASK_FIRST}`,
+      inputSchema: proposeDateTimingsInput,
+      outputSchema: proposeChangeOutput,
+      execute: async (input) => propose((context) => proposeAgentChange(dateTimingsRequest(input), context)),
       toModelOutput: ({ output }) => changeModelOutput(output),
     }),
 

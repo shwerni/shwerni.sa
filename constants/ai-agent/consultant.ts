@@ -162,12 +162,15 @@ export const WEEKDAY_LABELS = {
 export const CHANGE_CARD = {
   titles: {
     WEEKDAY_TIMINGS: (day: string) => `مواقيت يوم ${day}`,
+    DATE_TIMINGS: (day: string) => `مواقيت ${day}`,
     COUPON_CREATE: "كوبون جديد",
     COUPON_DELETE: "حذف كوبون",
     PRICES: "الأسعار والباقات",
     DISCOUNT_MEMBERSHIP: "خصومات المنصة",
   },
   weekly: (day: string) => `يتغيّر كل ${day}`,
+  oneDay: "لهذا اليوم فقط، ومواقيتك الأسبوعية تبقى كما هي",
+  backToWeekly: "يرجع اليوم لمواقيتك الأسبوعية",
   before: "الحالي",
   after: "بعد التأكيد",
   none: "لا يوجد",
@@ -204,6 +207,8 @@ export const CHANGE_LINES = {
 
 export const CHANGE_WARNINGS = {
   bookedStays: (when: string) => `جلسة ${when} محجوزة وتبقى قائمة`,
+  heldStays: (when: string) => `موعد ${when} محجوز وبانتظار الدفع، ويبقى الحجز إذا اكتمل الدفع`,
+  ownDays: (days: string) => `هذه الأيام لها مواقيت خاصة ولن تتغيّر: ${days}`,
   couponDeleted: "يُحذف الكوبون نهائياً، والطلبات السابقة لا تتأثر",
   packageOff: (count: number) => `تتوقف باقة ${count} جلسات تلقائياً (الحد 3 باقات مفعّلة)`,
   discountStops: "يتوقف الخصم على حجوزاتك فوراً، والحجوزات السابقة تبقى بسعرها",
@@ -212,7 +217,6 @@ export const CHANGE_WARNINGS = {
 // the model's one line after a change card (fixed: the change waits for the card's confirm)
 export const CHANGE_REPLY = {
   confirm: "راجع التعديل في البطاقة، واضغط «تأكيد» لتطبيقه.",
-  weekly: (subtitle: string) => `${subtitle}، لأن المواقيت أسبوعية. راجع التعديل في البطاقة، واضغط «تأكيد» لتطبيقه.`,
 } as const;
 
 // why a confirm didn't apply (the card shows it; never the model)

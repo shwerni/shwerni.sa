@@ -5,10 +5,11 @@ import prisma from "@/lib/database/db";
 import { Prisma } from "@/lib/generated/prisma/client";
 
 // lib
+import { dayTimes } from "@/lib/booking/day-times";
 import { freeSlotWhere } from "@/lib/booking/free-slot-where";
 
 // utils
-import { add25Minutes, dateToWeekDay, getDatesAhead, timeZone } from "@/utils/date";
+import { add25Minutes, getDatesAhead, timeZone } from "@/utils/date";
 import { effectiveDurations } from "@/utils/pricing";
 
 // data
@@ -99,11 +100,9 @@ const consultantWhere = ({ gender, category }: DiscoverFilters) => Prisma.sql`
       ${gender ? Prisma.sql`AND c.gender = ${gender}::"Gender"` : Prisma.empty}
       ${category ? Prisma.sql`AND c.category = ${category}::"Categories"` : Prisma.empty}`;
 
-// the weekday of a calendar day, independent of the server's time zone (isBookableSlot's way)
-const weekdayOf = (date: string) => dateToWeekDay(new Date(`${date}T12:00:00Z`));
-
 /**
  * the slot times (HH:mm, ascending) at which at least one matching consultant is free that day
+ * (each consultant's times on that date: dayTimes)
  * @param date yyyy-MM-dd, in the window
  * @param day the day's cutoff (discoverDay)
  * @param filters gender / category
@@ -111,10 +110,9 @@ const weekdayOf = (date: string) => dateToWeekDay(new Date(`${date}T12:00:00Z`))
 export const discoverTimesQuery = (date: string, day: DiscoverDay, filters: DiscoverFilters) =>
   Prisma.sql`
     SELECT DISTINCT ct."time" AS time
-    FROM "consultant_timings" ct
+    FROM ${dayTimes(date)} ct
     INNER JOIN "consultants" c ON c.cid = ct."consultantId"
-    WHERE ${consultantWhere(filters)}
-      AND ct."day" = ${weekdayOf(date)}::"Weekday"${freeSlotWhere({ date, after: day.after })}
+    WHERE ${consultantWhere(filters)}${freeSlotWhere({ date, after: day.after })}
     ORDER BY ct."time"
   `;
 
@@ -162,9 +160,8 @@ export const discoverConsultantsQuery = (
           AND r.status = 'PUBLISHED'
       ) AS review_count
     FROM "consultants" c
-    INNER JOIN "consultant_timings" ct ON c.cid = ct."consultantId"
+    INNER JOIN ${dayTimes(date)} ct ON c.cid = ct."consultantId"
     WHERE ${consultantWhere(filters)}
-      AND ct."day" = ${weekdayOf(date)}::"Weekday"
       AND ct."time" = ${time}${freeSlotWhere({ date, after: day.after })}
     ORDER BY c.sort_key DESC
     LIMIT ${take + 1}

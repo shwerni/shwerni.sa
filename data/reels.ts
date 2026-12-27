@@ -6,9 +6,8 @@ import {
   Categories,
   ConsultantState,
   Gender,
-  Weekday,
 } from "@/lib/generated/prisma/enums";
-import { dateToWeekDay } from "@/utils/date";
+import { dayTimes } from "@/lib/booking/day-times";
 import { effectiveDurations } from "@/utils/pricing";
 import { getPricingSettings } from "@/data/admin/settings/pricing";
 
@@ -40,30 +39,36 @@ export function calcYears(seniority: Date): number {
   );
 }
 
+// every distinct time listed consultants have on the date (dayTimes: a date's own times, or its
+// weekday's weekly ones), ascending; minTime drops the earlier ones (today)
 export async function getAvailableTimesForDate(
   date: string,
   minTime?: string,
 ): Promise<string[]> {
-  const weekday = dateToWeekDay(new Date(date)) as Weekday;
-
-  const rows = await prisma.consultantTiming.findMany({
-    where: {
-      day: weekday,
-      consultant: {
-        status: true,
-        statusA: ConsultantState.PUBLISHED,
-        approved: ApprovalState.APPROVED,
-        centerId: null,
-      },
-    },
-    select: { time: true },
-    distinct: ["time"],
-    orderBy: { time: "asc" },
-  });
+  const rows = await prisma.$queryRaw<{ time: string }[]>`
+    SELECT DISTINCT ct."time" AS time
+    FROM ${dayTimes(date)} ct
+    INNER JOIN consultants c ON c.cid = ct."consultantId"
+    WHERE c.status = true
+      AND c."statusA" = ${ConsultantState.PUBLISHED}::"ConsultantState"
+      AND c.approved = ${ApprovalState.APPROVED}::"ApprovalState"
+      AND c."centerId" IS NULL
+    ORDER BY ct."time"
+  `;
 
   let times = rows.map((r) => r.time);
   if (minTime) times = times.filter((t) => t >= minTime);
   return times;
+}
+
+// the consultants (any status: the caller filters) with this time on the date (dayTimes)
+export async function getConsultantIdsWithTimeAt(date: string, time: string): Promise<number[]> {
+  const rows = await prisma.$queryRaw<{ cid: number }[]>`
+    SELECT DISTINCT ct."consultantId" AS cid
+    FROM ${dayTimes(date)} ct
+    WHERE ct."time" = ${time}
+  `;
+  return rows.map((r) => r.cid);
 }
 
 export async function getConsultantsAvailableAt(
@@ -74,8 +79,6 @@ export async function getConsultantsAvailableAt(
   skip = 0,
   take = 5,
 ) {
-  const weekday = dateToWeekDay(new Date(date));
-
   const rows = await prisma.$queryRaw<ReelConsultantRow[]>`
     SELECT 
       c.cid, c.name, c.title, c.nabout, c.gender, c.category, c.image, c.rate,
@@ -87,13 +90,12 @@ export async function getConsultantsAvailableAt(
           AND r.status = 'PUBLISHED'
       ) as review_count
     FROM consultants c
-    INNER JOIN consultant_timings ct ON c.cid = ct."consultantId"
+    INNER JOIN ${dayTimes(date)} ct ON c.cid = ct."consultantId"
     WHERE c.status = true
       -- Postgres requires strict casting for Prisma Enums in Raw SQL
       AND c."statusA" = 'PUBLISHED'::"ConsultantState"
       AND c.approved = 'APPROVED'::"ApprovalState"
       AND c."centerId" IS NULL
-      AND ct.day = ${weekday}::"Weekday"
       AND ct.time = ${time}
       
       -- Conditionally inject optional filters

@@ -4,11 +4,13 @@ import {
   ApprovalState,
   ConsultantState,
   ReviewState,
-  Weekday,
 } from "@/lib/generated/prisma/enums";
-import { dateToWeekDay } from "@/utils/date";
 import { effectiveDurations } from "@/utils/pricing";
 import { getPricingSettings } from "@/data/admin/settings/pricing";
+import {
+  getAvailableTimesForDate as getTimesOnDate,
+  getConsultantIdsWithTimeAt,
+} from "@/data/reels";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -44,52 +46,30 @@ function calcYears(seniority: Date): number {
 // ─── 1. Get all distinct available times for a given date ────────────────────
 //
 // Returns a sorted array of time strings (e.g. ["09:00","09:30",...]) that at
-// least one active/approved consultant has in their schedule for that weekday.
+// least one active/approved consultant has on that date (the date's own times, or
+// its weekday's weekly ones: data/reels.ts, the same query this file had).
 // Optionally pass `minTime` (e.g. "09:25") to strip past times for today.
 
 export async function getAvailableTimesForDate(
   date: string, // "yyyy-MM-dd"
   minTime?: string, // "HH:mm" — filter out slots before this time (for today)
 ): Promise<string[]> {
-  const weekday = dateToWeekDay(new Date(date)) as Weekday;
-
-  // All distinct times active consultants have for this weekday
-  const rows = await prisma.consultantTiming.findMany({
-    where: {
-      day: weekday,
-      consultant: {
-        status: true,
-        statusA: ConsultantState.PUBLISHED,
-        approved: ApprovalState.APPROVED,
-        centerId: null,
-      },
-    },
-    select: { time: true },
-    distinct: ["time"],
-    orderBy: { time: "asc" },
-  });
-
-  let times = rows.map((r) => r.time);
-
-  if (minTime) {
-    times = times.filter((t) => t >= minTime);
-  }
-
-  return times;
+  return getTimesOnDate(date, minTime);
 }
 
 // ─── 2. Get consultants available at a specific date + time ──────────────────
 //
 // Returns consultants who:
 //   ✓ are active, visible, approved
-//   ✓ have a timing slot for this weekday + time
+//   ✓ have this time on the date (the date's own times, or its weekday's weekly ones)
 //   ✗ do NOT have a conflicting PAID order/meeting at this date + time
 
 export async function getConsultantsAvailableAt(
   date: string, // "yyyy-MM-dd"
   time: string, // "HH:mm"
 ): Promise<ReelConsultant[]> {
-  const weekday = dateToWeekDay(new Date(date)) as Weekday;
+  // the consultants with this time on the date (data/reels.ts, dayTimes)
+  const withTime = await getConsultantIdsWithTimeAt(date, time);
 
   // Step 1 — find consultant IDs that already have a PAID booking at this slot
   const booked = await prisma.$queryRaw<{ consultantId: number }[]>`
@@ -104,21 +84,13 @@ export async function getConsultantsAvailableAt(
 
   const bookedIds = booked.map((r) => r.consultantId);
 
-  // Step 2 — query consultants with the matching timing slot, excluding booked
+  // Step 2 — query consultants with the matching time, excluding booked
   const consultants = await prisma.consultant.findMany({
     where: {
       status: true,
       statusA: ConsultantState.PUBLISHED,
       approved: ApprovalState.APPROVED,
-      ...(bookedIds.length > 0 && {
-        cid: { notIn: bookedIds },
-      }),
-      consultantTiming: {
-        some: {
-          day: weekday,
-          time: time,
-        },
-      },
+      cid: { in: withTime.filter((cid) => !bookedIds.includes(cid)) },
     },
     select: {
       cid: true,

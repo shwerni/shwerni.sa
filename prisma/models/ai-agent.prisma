@@ -47,6 +47,7 @@ model AiAgentBookingDraft {
 
 enum AiAgentChangeKind {
   WEEKDAY_TIMINGS // one weekday's weekly times
+  DATE_TIMINGS // one date's own times (ConsultantDayOverride)
   COUPON_CREATE
   COUPON_DELETE
   PRICES // base costs and packages

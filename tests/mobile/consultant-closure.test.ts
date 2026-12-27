@@ -496,6 +496,8 @@ describe("the daily closing (cron), after the admin's payout mark", () => {
 
     assert.deepEqual(writes("bankAccount", "deleteMany")[0].args.where, { consultantId: 7 });
     assert.deepEqual(writes("consultantTiming", "deleteMany")[0].args.where, { consultantId: 7 });
+    // his own date times go with the weekly ones (only his)
+    assert.deepEqual(writes("consultantDayOverride", "deleteMany")[0].args.where, { consultantId: 7 });
     assert.deepEqual(writes("package", "updateMany")[0].args.data, { isActive: false });
     assert.deepEqual(writes("freeTimings", "updateMany")[0].args.data, { status: false });
 

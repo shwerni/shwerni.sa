@@ -42,6 +42,7 @@ export const AGENT_TOOL_NAMES = [
   "getDashboardLinks",
   "consultantHelp",
   "proposeWeekdayTimings",
+  "proposeDateTimings",
   "proposeCoupon",
   "proposePrices",
   "proposeDiscountMembership",
@@ -54,8 +55,8 @@ export type AgentToolName = (typeof AGENT_TOOL_NAMES)[number];
 // - guest: not signed in. questions, services, consultants and times; booking and orders → sign in
 // - client: a signed-in client (role USER). everything, booking included
 // - consultant: role OWNER with a platform consultant. his own day, sessions, dashboard links and
-//   help, and change cards for his timings, coupons, prices and discounts (a card only: its own
-//   confirm applies it); no booking, recommendation or client tools
+//   help, and change cards for his weekly times, one date's times, coupons, prices and discounts
+//   (a card only: its own confirm applies it); no booking, recommendation or client tools
 // - other: any other signed-in account (staff, center, an OWNER without a platform consultant).
 //   the guest's tools without the sign-in card; support for anything else
 export const AGENT_MODES = ["guest", "client", "consultant", "other"] as const;
@@ -89,6 +90,7 @@ export const AGENT_MODE_TOOLS = {
     "getDashboardLinks",
     "consultantHelp",
     "proposeWeekdayTimings",
+    "proposeDateTimings",
     "proposeCoupon",
     "proposePrices",
     "proposeDiscountMembership",
@@ -554,6 +556,8 @@ export const getDayTimingsOutput = z.object({
       }),
     )
     .max(MAX_DAY_SLOTS + MAX_DAY_ORDERS),
+  // the date has its own times (they replace its weekday's weekly times that day)
+  ownTimes: z.boolean().optional(),
   note: consultantReadNote,
 });
 
@@ -613,12 +617,17 @@ export const consultantHelpOutput = z.object({
 // only the card's "تأكيد" applies it (/shwerni-ai-agent/change). no input names a consultant
 
 export const proposeWeekdayTimingsInput = z.object({
-  weekday: z.nativeEnum(Weekday).optional().describe("the weekday whose weekly times change"),
-  date: dateString
-    .optional()
-    .describe("only when the consultant named a date instead of a weekday (yyyy-MM-dd): that date's weekday changes, every week"),
+  weekday: z.nativeEnum(Weekday).optional().describe("the weekday whose weekly times change (every week)"),
   add: z.array(timeString).max(48).optional().describe("times to add, HH:mm on the half hour (24h)"),
   remove: z.array(timeString).max(48).optional().describe("times to remove, HH:mm (24h)"),
+});
+
+export const proposeDateTimingsInput = z.object({
+  date: dateString.describe("the one date whose times change (yyyy-MM-dd), today up to 30 days ahead"),
+  add: z.array(timeString).max(48).optional().describe("times to add on that date, HH:mm on the half hour (24h)"),
+  remove: z.array(timeString).max(48).optional().describe("times to remove on that date, HH:mm (24h)"),
+  closeDay: z.boolean().optional().describe("true to remove every time of that date (no times that day)"),
+  reset: z.boolean().optional().describe("true to bring the date back to its weekday's weekly times"),
 });
 
 export const proposeCouponInput = z.object({
@@ -669,6 +678,7 @@ export const proposeDiscountMembershipInput = z.object({
 
 export const CHANGE_KINDS = [
   "WEEKDAY_TIMINGS",
+  "DATE_TIMINGS",
   "COUPON_CREATE",
   "COUPON_DELETE",
   "PRICES",
@@ -711,8 +721,6 @@ export const proposeChangeOutput = z.object({
   note: z.enum(CHANGE_NOTES).nullable(),
   // the server's own rule message (a price minimum, a coupon rule), for the model's one line
   message: z.string().max(200).nullable(),
-  // the timings tool: the consultant named a date, and its weekday changes every week
-  oneDate: z.boolean(),
   // the discount tool without a campaign: the platform's campaigns to pick from
   options: z
     .array(z.object({ did: z.number().int().positive(), name: z.string().max(120), joined: z.boolean(), endsAt: dateString }))
@@ -792,6 +800,7 @@ export const AGENT_TOOL_SCHEMAS = {
   getDashboardLinks: { input: getDashboardLinksInput, output: getDashboardLinksOutput },
   consultantHelp: { input: consultantHelpInput, output: consultantHelpOutput },
   proposeWeekdayTimings: { input: proposeWeekdayTimingsInput, output: proposeChangeOutput },
+  proposeDateTimings: { input: proposeDateTimingsInput, output: proposeChangeOutput },
   proposeCoupon: { input: proposeCouponInput, output: proposeChangeOutput },
   proposePrices: { input: proposePricesInput, output: proposeChangeOutput },
   proposeDiscountMembership: { input: proposeDiscountMembershipInput, output: proposeChangeOutput },

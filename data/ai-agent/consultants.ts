@@ -23,6 +23,7 @@ import {
 import { getNextSlots, type NextSlot } from "@/data/mobile/next-slots";
 
 // booking
+import { dayTimes } from "@/lib/booking/day-times";
 import { freeSlotWhere } from "@/lib/booking/free-slot-where";
 import { BOOKING_LEAD_MINUTES, BOOKING_WINDOW_DAYS } from "@/constants/booking";
 
@@ -134,8 +135,9 @@ export type SlotWindow = {
 
 /**
  * each consultant's earliest free slot inside the window, over the booking window (riyadh now +
- * BOOKING_LEAD_MINUTES, BOOKING_WINDOW_DAYS days), by the same free-slot rule as every slot list
- * (freeSlotWhere). no window: the app's next-slots query as is
+ * BOOKING_LEAD_MINUTES, BOOKING_WINDOW_DAYS days), from his times on each date (dayTimes) and by
+ * the same free-slot rule as every slot list (freeSlotWhere). no window: the app's next-slots
+ * query as is
  * @param cids consultants already filtered as listable
  * @param window the client's days and hours
  */
@@ -163,9 +165,7 @@ export async function getAgentNextSlots(cids: number[], window: SlotWindow): Pro
     LEFT JOIN LATERAL (
       SELECT to_char(dd.d, 'YYYY-MM-DD') AS date, ct."time" AS time
       FROM days dd
-      JOIN "consultant_timings" ct
-        ON ct."consultantId" = c.cid
-        AND ct."day" = to_char(dd.d, 'FMDAY')::"Weekday"
+      CROSS JOIN LATERAL ${dayTimes(Prisma.sql`to_char(dd.d, 'YYYY-MM-DD')`, Prisma.sql`c.cid`)} ct
       WHERE true
         ${dayWhere}
         ${fromWhere}

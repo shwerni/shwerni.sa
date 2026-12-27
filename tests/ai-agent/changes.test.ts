@@ -16,6 +16,7 @@ const {
   confirmAgentChange,
   couponRequest,
   couponRuleError,
+  dateTimingsRequest,
   discountRequest,
   pricesRequest,
   proposeAgentChange,
@@ -24,6 +25,7 @@ const {
 } = require("@/lib/ai-agent/changes");
 const { createConsultantTools } = require("@/lib/ai-agent/consultant-tools");
 const { defaultPricingSettings } = require("@/constants/pricing");
+const { CHANGE_CARD } = require("@/constants/ai-agent/consultant");
 const { timeZone } = require("@/utils/date");
 const { addDays, format, parseISO } = require("date-fns");
 
@@ -37,6 +39,12 @@ const dayPlus = (n: number) => format(addDays(parseISO(today()), n), "yyyy-MM-dd
 // the weekday of a day (the source's weekday order: SUNDAY first)
 const WEEKDAYS = ["SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY"];
 const weekdayOf = (date: string) => WEEKDAYS[new Date(`${date}T12:00:00Z`).getUTCDay()];
+// the next sunday after today (1 to 7 days ahead)
+const nextSunday = () => {
+  let i = 1;
+  while (weekdayOf(dayPlus(i)) !== "SUNDAY") i++;
+  return dayPlus(i);
+};
 
 // ---------------------------------------------------------------------------------------------
 // the in-memory source (reset before each test)
@@ -52,6 +60,10 @@ function reset() {
     claimOk: true,
     times: { [MY_CID]: { SUNDAY: ["17:00", "18:00"] } } as Record<number, Record<string, string[]>>,
     sessions: [] as { cid: number; date: string; time: string }[],
+    // unpaid bookings still holding a time
+    held: [] as { cid: number; date: string; time: string }[],
+    // one date's own times, by "cid|date"
+    own: new Map<string, string[]>(),
     coupons: [
       { cid: MY_CID, code: "MINE20", discount: 20, limits: 1, startsAt: "2026-12-01", expiresAt: null, isPublic: true },
       { cid: OTHER_CID, code: "HIS030", discount: 30, limits: null, startsAt: "2026-12-01", expiresAt: null, isPublic: true },
@@ -105,6 +117,32 @@ const source = {
   },
   paidSessionsAt: async (cid: number, times: string[], from: string) =>
     world.sessions.filter((s: any) => s.cid === cid && times.includes(s.time) && s.date >= from),
+  heldSessionsAt: async (cid: number, date: string, times: string[]) =>
+    world.held.filter((s: any) => s.cid === cid && s.date === date && times.includes(s.time)),
+  dayOverride: async (cid: number, date: string) => {
+    world.reads.push({ what: "own", cid });
+    const own = world.own.get(`${cid}|${date}`);
+    return own ? [...own].sort() : null;
+  },
+  ownTimesDates: async (cid: number, day: string, from: string) => {
+    world.reads.push({ what: "ownDates", cid });
+    return [...world.own.keys()]
+      .map((k: string) => k.split("|"))
+      .filter(([c, date]: string[]) => Number(c) === cid && date >= from && weekdayOf(date) === day)
+      .map(([, date]: string[]) => date)
+      .sort();
+  },
+  setDayTimes: async (cid: number, date: string, times: string[]) => {
+    world.writes.push({ what: "dayTimes", cid, date, times });
+    if (world.failWrite === "dayTimes") return false;
+    world.own.set(`${cid}|${date}`, times);
+    return true;
+  },
+  clearDayTimes: async (cid: number, date: string) => {
+    world.writes.push({ what: "clearDay", cid, date });
+    world.own.delete(`${cid}|${date}`);
+    return true;
+  },
   coupon: async (cid: number, code: string) => {
     world.reads.push({ what: "coupon", cid });
     const c = world.coupons.find((x: any) => x.cid === cid && x.code === code);
@@ -184,12 +222,28 @@ describe("proposeWeekdayTimings", () => {
     assert.ok(world.reads.every((r: any) => r.cid === MY_CID));
   });
 
-  test("a date: its weekday changes", () => {
-    const date = dayPlus(3);
-    const request = timingsRequest({ date, add: ["10:00"] });
-    assert.equal(request.payload.weekday, weekdayOf(date));
-    assert.equal(timingsRequest({ date: "2026-02-30", add: ["10:00"] }).note, "invalid");
+  test("a weekday and times are needed (one date is proposeDateTimings)", () => {
+    assert.equal(timingsRequest({ add: ["10:00"] }).note, "invalid");
     assert.equal(timingsRequest({ weekday: "SUNDAY" }).note, "invalid");
+  });
+
+  test("dates of that weekday with their own times: the card says they stay, and their bookings aren't warned", async () => {
+    const sunday = nextSunday();
+    const later = format(addDays(parseISO(sunday), 7), "yyyy-MM-dd");
+    world.own.set(`${MY_CID}|${sunday}`, ["09:00"]);
+    world.sessions = [
+      // on the date with its own times: the weekly change doesn't reach it
+      { cid: MY_CID, date: sunday, time: "17:00" },
+      { cid: MY_CID, date: later, time: "17:00" },
+    ];
+    const out = await propose(timingsRequest({ weekday: "SUNDAY", remove: ["17:00"] }));
+    assert.equal(out.change.warnings.length, 2);
+    assert.ok(out.change.warnings[0].includes("مواقيت خاصة"));
+    assert.ok(out.change.warnings[1].includes("محجوزة وتبقى قائمة"));
+    // the weekly save only: the date's own times are untouched
+    await confirm(out.change.changeId);
+    assert.deepEqual(world.writes.map((w: any) => w.what), ["times"]);
+    assert.deepEqual(world.own.get(`${MY_CID}|${sunday}`), ["09:00"]);
   });
 
   test("a removed time with a paid session ahead on that weekday: the booking stays, the card says so", async () => {
@@ -212,6 +266,131 @@ describe("proposeWeekdayTimings", () => {
     assert.equal((await propose(timingsRequest({ weekday: "SUNDAY", add: ["19:00"], remove: ["19:00"] }))).note, "invalid");
     assert.equal((await propose(timingsRequest({ weekday: "SUNDAY", add: ["17:00"] }))).note, "unchanged");
     assert.equal(world.saved.length, 0);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// one date's times
+// ---------------------------------------------------------------------------------------------
+describe("proposeDateTimings", () => {
+  const key = (date: string) => `${MY_CID}|${date}`;
+
+  test("a card for one date of his: from its weekly times to the date's own list; saved pending, nothing written", async () => {
+    const sunday = nextSunday();
+    const out = await propose(dateTimingsRequest({ date: sunday, add: ["20:00"], remove: ["17:00"] }));
+    assert.equal(out.note, null);
+    assert.equal(out.change.kind, "DATE_TIMINGS");
+    assert.equal(out.change.subtitle, CHANGE_CARD.oneDay);
+    assert.ok(out.change.title.includes(sunday));
+    assert.deepEqual(world.saved[0].before, { date: sunday, own: null, weekly: ["17:00", "18:00"], booked: [], held: [] });
+    assert.deepEqual(world.saved[0].after, { date: sunday, own: ["18:00", "20:00"] });
+    assert.equal(world.saved[0].cid, MY_CID);
+    assert.equal(world.writes.length, 0);
+    assert.ok(world.reads.every((r: any) => r.cid === MY_CID));
+  });
+
+  test("the date's own list is where a change starts; the same list is unchanged", async () => {
+    const sunday = nextSunday();
+    assert.equal((await propose(dateTimingsRequest({ date: sunday, add: ["17:00"] }))).note, "unchanged");
+    world.own.set(key(sunday), ["09:00"]);
+    await propose(dateTimingsRequest({ date: sunday, add: ["10:00"] }));
+    assert.deepEqual(world.saved[0].after, { date: sunday, own: ["09:00", "10:00"] });
+    assert.equal((await propose(dateTimingsRequest({ date: sunday, add: ["09:00"] }))).note, "unchanged");
+    // another consultant's own times of that date are never read
+    world.own.set(`${OTHER_CID}|${sunday}`, ["11:00"]);
+    await propose(dateTimingsRequest({ date: sunday, remove: ["09:00"] }));
+    assert.deepEqual(world.saved[1].after, { date: sunday, own: [] });
+    assert.ok(world.reads.every((r: any) => r.cid === MY_CID));
+  });
+
+  test("today up to 30 days, a real day, half-hour times, no passed time today: refused, nothing saved", async () => {
+    for (const date of [dayPlus(-1), dayPlus(31), "2026-02-30"])
+      assert.equal((await propose(dateTimingsRequest({ date, add: ["10:00"] }))).note, "invalid", date);
+    const sunday = nextSunday();
+    assert.equal((await propose(dateTimingsRequest({ date: sunday, add: ["17:15"] }))).note, "invalid");
+    assert.equal((await propose(dateTimingsRequest({ date: sunday, add: ["19:00"], remove: ["19:00"] }))).note, "invalid");
+    assert.equal((await propose(dateTimingsRequest({ date: today(), add: ["00:00"] }))).note, "invalid");
+    // closeDay and reset are alone
+    assert.equal(dateTimingsRequest({ date: sunday }).note, "invalid");
+    assert.equal(dateTimingsRequest({ date: sunday, closeDay: true, reset: true }).note, "invalid");
+    assert.equal(dateTimingsRequest({ date: sunday, closeDay: true, add: ["10:00"] }).note, "invalid");
+    assert.equal(world.saved.length, 0);
+  });
+
+  test("closeDay: no times that date; reset: back to the weekly times (with none of its own: unchanged)", async () => {
+    const sunday = nextSunday();
+    const closed = await propose(dateTimingsRequest({ date: sunday, closeDay: true }));
+    assert.deepEqual(world.saved[0].after, { date: sunday, own: [] });
+    assert.deepEqual(await confirm(closed.change.changeId), { ok: true });
+    assert.deepEqual(world.writes, [{ what: "dayTimes", cid: MY_CID, date: sunday, times: [] }]);
+
+    const other = dayPlus(9);
+    assert.equal((await propose(dateTimingsRequest({ date: other, reset: true }))).note, "unchanged");
+    const reset = await propose(dateTimingsRequest({ date: sunday, reset: true }));
+    assert.equal(reset.change.subtitle, CHANGE_CARD.backToWeekly);
+    assert.deepEqual(world.saved[1].after, { date: sunday, own: null });
+    assert.deepEqual(await confirm(reset.change.changeId), { ok: true });
+    assert.deepEqual(world.writes[1], { what: "clearDay", cid: MY_CID, date: sunday });
+    assert.equal(world.own.has(key(sunday)), false);
+  });
+
+  test("a removed time with a paid session or an unpaid booking that date: kept, the card warns; other dates don't", async () => {
+    const sunday = nextSunday();
+    world.sessions = [
+      { cid: MY_CID, date: sunday, time: "18:00" },
+      { cid: MY_CID, date: format(addDays(parseISO(sunday), 7), "yyyy-MM-dd"), time: "17:00" },
+      { cid: OTHER_CID, date: sunday, time: "17:00" },
+    ];
+    world.held = [
+      { cid: MY_CID, date: sunday, time: "17:00" },
+      { cid: OTHER_CID, date: sunday, time: "18:00" },
+    ];
+    const out = await propose(dateTimingsRequest({ date: sunday, closeDay: true }));
+    assert.equal(out.change.warnings.length, 2);
+    assert.ok(out.change.warnings[0].includes("محجوزة وتبقى قائمة"));
+    assert.ok(out.change.warnings[1].includes("بانتظار الدفع"));
+    assert.deepEqual(world.saved[0].before.booked, ["18:00"]);
+    assert.deepEqual(world.saved[0].before.held, ["17:00"]);
+  });
+
+  test("confirm: his date's save with the session's cid, logged, once; a booking since the card: changed", async () => {
+    const sunday = nextSunday();
+    const out = await propose(dateTimingsRequest({ date: sunday, remove: ["17:00"] }));
+    assert.deepEqual(await confirm(out.change.changeId), { ok: true });
+    assert.deepEqual(world.writes, [{ what: "dayTimes", cid: MY_CID, date: sunday, times: ["18:00"] }]);
+    assert.deepEqual(world.finished[0].log, {
+      cid: MY_CID,
+      userId: ME,
+      kind: "DATE_TIMINGS",
+      before: { date: sunday, own: null, weekly: ["17:00", "18:00"], booked: [], held: [] },
+      after: { date: sunday, own: ["18:00"] },
+    });
+    assert.equal((await confirm(out.change.changeId)).reason, "not_found");
+
+    // an unpaid booking of the removed time arrives before «تأكيد»
+    const next = await propose(dateTimingsRequest({ date: sunday, remove: ["18:00"] }));
+    world.held = [{ cid: MY_CID, date: sunday, time: "18:00" }];
+    assert.equal((await confirm(next.change.changeId)).reason, "changed");
+    // a save that fails
+    const failing = await propose(dateTimingsRequest({ date: sunday, add: ["21:00"] }));
+    world.failWrite = "dayTimes";
+    assert.equal((await confirm(failing.change.changeId)).reason, "failed");
+    assert.equal(world.writes.filter((w: any) => w.what === "dayTimes" && w.times.includes("21:00")).length, 1);
+    assert.deepEqual(world.own.get(key(sunday)), ["18:00"]);
+  });
+
+  test("the tool: his session only, a card per call", async () => {
+    const consultantSource = { slots: async () => [], day: async () => [], order: async () => null };
+    const tools = createConsultantTools(CONSULTANT, consultantSource, source);
+    const out = await tools.proposeDateTimings.execute({ date: nextSunday(), closeDay: true }, { toolCallId: "t", messages: [] });
+    assert.equal(out.change.kind, "DATE_TIMINGS");
+    assert.equal("oneDate" in out, false);
+    const other = createConsultantTools({ ...CONSULTANT, mode: "client" }, consultantSource, source);
+    assert.equal(
+      (await other.proposeDateTimings.execute({ date: nextSunday(), closeDay: true }, { toolCallId: "t", messages: [] })).note,
+      "not_found",
+    );
+    assert.equal(world.saved.length, 1);
   });
 });
 
@@ -389,12 +568,6 @@ describe("propose: approved consultants, the daily limit, per-message cards", ()
       assert.equal(out.note, "not_found");
     }
     assert.equal(world.saved.length, 2);
-  });
-
-  test("a date instead of a weekday: the card's line says it changes every week", async () => {
-    const tools = createConsultantTools(CONSULTANT, { slots: async () => [], day: async () => [], order: async () => null }, source);
-    const out = await tools.proposeWeekdayTimings.execute({ date: dayPlus(2), add: ["19:30"] }, { toolCallId: "t", messages: [] });
-    assert.equal(out.oneDate, true);
   });
 });
 

@@ -8898,3 +8898,97 @@ Asked by Ziad after 3c was approved.
 - The new tests: lowercase, padded and pasted codes (with an rtl mark) are saved in capitals; the length is checked after the trim; a code that isn't text is refused; the rules give back the normalized code.
 - `npm test`: 708/708.
 - `npm run build`; the manifest prints only the 4 allowed files.
+
+## 2026-12-28: AI Agent phase 3d, one date's own times (ConsultantDayOverride)
+
+The plan and Ziad's 5 changes were approved on 2026-12-27. Ziad ran `prisma db push` for the schema.
+
+**Schema** (`prisma/models/consultant.prisma`, `prisma/models/ai-agent.prisma`):
+- New `ConsultantDayOverride`: `consultantId`, `date` (Riyadh "yyyy-MM-dd"), `times String[]`. It is unique on `[consultantId, date]`, indexed on `date`, and cascades on the consultant's delete.
+- New `AiAgentChangeKind.DATE_TIMINGS`.
+
+**One rule for "a consultant's times on a date"** (`lib/booking/day-times.ts`, new):
+- `dayTimes(date, cid?)` is a derived table `(consultantId, day, time, type)`.
+- A date with an override replaces only that date's ONLINE weekly rows; the override's rows count as ONLINE. ONSITE weekly times always stay, and an override time that already has an ONSITE row is not listed twice. An empty list means no online times that day.
+- `date` can be a value or a per-row SQL expression (`CROSS JOIN LATERAL`).
+
+**The 10 readers switched to `dayTimes`.** Each keeps its own rules: cutoffs, conflict window, holds, filters.
+1. `isBookableSlot` (`data/booking/slots.ts`)
+2. `getConsultantAvailableTimes`. The weekday comes from the date; the `weekday` argument stays for the callers but is unused.
+3. `getUnavailableWeekdays`. Same `Weekday[]` shape. A weekday with no weekly times is still open when one of its coming dates has its own times.
+4. `nextSlotsQuery` (`data/mobile/next-slots.ts`)
+5. `getAgentNextSlots` (`data/ai-agent/consultants.ts`)
+6. and 7. `discoverTimesQuery` and `discoverConsultantsQuery` (`data/mobile/discover.ts`)
+8. `data/reels.ts`: `getAvailableTimesForDate` is now raw SQL with `dayTimes`. There is a new `getConsultantIdsWithTimeAt`, and `getConsultantsAvailableAt` joins `dayTimes`.
+9. `app/(pages)/(site)/(sub-pages)/reels/actions.ts`: the two functions use the data/reels reads above. The paid-only conflict rule and `minTime` are unchanged.
+10. `getConsultantDaySlots` (`data/ai-agent/consultant.ts`)
+
+`data/consultant-closure.ts` also deletes the consultant's overrides, next to the weekly timings.
+
+**Unchanged on purpose (weekly):** the dashboard and app timings editors (`data/timings.ts` `getTimings` / `updateTimings`, `data/mobile/owner-timings.ts`), the 3c weekly kind's `getWeekdayTimes`, and the consultants list filter, which has no date.
+
+**Saves** (`data/timings.ts`): there is no dashboard function for date times (flagged in the plan and approved).
+- `setDayOverride(cid, date, times)` upserts by `[consultantId, date]`. It keeps unique, sorted half-hour keys (`itimes`) and refuses any other key or a malformed date.
+- `clearDayOverride(cid, date)` deletes his row of that date.
+
+**Cache** (Ziad's item 3):
+- None of the 4 manifest `"use cache"` files holds times: pricing settings, consultant of the month, event campaigns, Google.
+- The other cached reads (consultant info, home consultants, centers) hold no times either.
+- `updateTimings` and the app's timings route purge nothing, so the two new saves purge nothing.
+- A test checks that the agent's apply calls only the data function, with no `next/cache` call.
+
+**Other repos and flows** (item 4):
+- The NestJS server (`shwerni.backend`) has no read of `consultant_timings` or of a consultant's times.
+- Free sessions: the date step uses reader 2; creating one checks conflicts only.
+- Reschedule: the date step uses reader 2 and the server check uses reader 1. The reschedule cron reads meetings only.
+- Nothing else to switch.
+
+**Admin repo** (`shwerni.aws/shwerni.sa`, **uncommitted there, for review**):
+- `src/actions/finance/payment-link.ts`: new `timesOn(cid, date)` with the same ONLINE-only rule, used by `getBookingOptions` and by `createPaymentLinkOrder`'s "one of his times" check.
+- `payment-link.test.ts`: the override cases. vitest passes 10/10.
+- Its `prisma/models/consultant.prisma` and `ai-agent.prisma` got the same edits, plus the missing `ConsultantClosure` model, so `consultant.prisma` is now identical in both repos. That repo needs `prisma generate` (not run, as asked) before its `tsc`.
+- **Other differences between the two schema copies** (the admin copy lacks them):
+  - `notification.prisma`: `meetingId` with `@@index([meetingId, type, sent])` on the notification model; `voipToken` and `voipType` with `@@index([voipToken])` on the token model; the `CallRing` and `NotificationSetting` models.
+  - `user.prisma`: the `notificationSetting` relation.
+  - `schema.prisma`'s output path differs on purpose.
+
+**Agent tool** (`lib/ai-agent/changes.ts`, `consultant-tools.ts`):
+- New `proposeDateTimings({ date, add?, remove?, closeDay?, reset? })`, kind `DATE_TIMINGS`:
+  - The date runs from today up to 30 days ahead and must be a real day.
+  - Times are half-hour keys; a time added twice or both added and removed is refused, and so is adding a time already passed today.
+  - The change starts from what the date has now: its own list, else its weekday's ONLINE weekly times.
+  - `closeDay` leaves no times. `reset` deletes the date's own times, so the date goes back to weekly.
+  - Unchanged → `unchanged`.
+- The card's "before" includes the paid sessions and unpaid holds at the removed times on that date. They stay; the card warns. A new booking before «تأكيد» makes the confirm answer `changed`.
+- Apply runs `setDayOverride` or `clearDayOverride` with the session's cid. Pending, claim, re-check, limit and log are unchanged from 3c.
+- `proposeWeekdayTimings` no longer takes a date, and the `oneDate` line is gone. Its card warns about coming dates of that weekday that have their own times, which a weekly change doesn't reach, and doesn't warn about bookings on those dates.
+- `getDayTimings` tells the model when the date has its own times (`ownTimes`).
+- `assistant-message.tsx` renders the new tool with the existing `ConfirmChange` (no new component). The tool's status line reuses "لحظة، أجهّز التعديل…".
+- Prompt:
+  - a request about one date → `proposeDateTimings`;
+  - a weekday named alone or "كل أحد" → weekly;
+  - consultant mode's Now line lists the coming 7 dates with their weekdays, so the model doesn't count days.
+
+**Verified:**
+- tsc clean; eslint on the changed files (2 old warnings in `data/consultant.ts`, not from this change).
+- `npm test`: 729/729. New:
+  - `tests/booking/day-times.test.ts`: 7 tests on real Postgres (PGlite) covering `dayTimes` and readers 1, 2, 3 and 4. ONSITE stays, an empty list, the type filter, other dates and consultants untouched, a paid session still blocks.
+  - `tests/booking/day-override-save.test.ts`: the upsert and delete, and no cache purge from the agent's apply.
+  - `changes.test.ts`: 7 date-kind tests and the weekly warning about dates with their own times.
+  - The closure test checks the overrides delete; `consultant.test.ts` checks the timeline's override read is his cid only.
+- `npm run build`; the manifest prints only the 4 allowed files.
+- Eval `--only consultant` (in memory). There are 2 new scenarios (close next Thursday, bring the day after tomorrow back to weekly), and "remove tomorrow's booked 18:00" now expects the date tool. The 3 date scenarios passed in every run.
+  - Run 1, 44/48 (`2026-12-28-consultant-consultant-phase3d.md`).
+  - Runs 2 to 4 (`-2`, `-3`, `-4`), after prompt changes, were 41/48, 39/48 and 41/48. Run 2 showed the model counting dates wrong (2027-01-02, a Saturday, for "الأحد"); the coming-days list fixed that in run 3.
+  - Run 4 added an example pair to the prompt. It changed nothing and was taken out again, so the committed prompt is run 3's.
+  - Failures:
+    - `consultant-change-timing`, 3/3 in every run: "أضف لي الساعة ١١ الليل يوم الأحد" goes to `proposeDateTimings` for the coming Sunday, even with the rule and an example. The card says "لهذا اليوم فقط" with the date, so nothing weekly changes by mistake. **Open for Ziad**, below.
+    - `consultant-coupon-ask`, 2 to 3 of 3: the judge now calls the prompt's own one-question example "three questions" (it passed 3/3 in 3c with the same line). The model also first calls `proposeCoupon` with an empty code, which fails the input schema and doesn't show a card.
+    - `consultant-profile-edit`, 1 to 3 of 3: two lines instead of one; once with no links card.
+    - Not chased further, per the eval policy.
+
+**Open questions:**
+- **"يوم الأحد" alone:** the plan says weekly, but the model reads it as the coming Sunday every time. Option (a): accept the model's reading, so a weekday alone means the coming date, "كل أحد" or "كل أسبوع" means weekly, and the card shows which one before «تأكيد». Option (b): keep weekly and keep working on the prompt.
+- Retention of past overrides goes with Phase 6 (the retention cron), as agreed.
+- The SQL has run on PGlite (Postgres 17 in memory) but not yet against Supabase. One read-only check on the preview with a test consultant covers it: one override through the agent, then the website date step, the app's `/times` and next slots, a booking attempt (`isBookableSlot`), and the staff payment link.
+- The admin repo's changes and schema copies are uncommitted there, for Ziad's review and `prisma generate`.

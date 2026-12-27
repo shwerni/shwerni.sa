@@ -154,7 +154,8 @@ export function closuresDue(take = 50): Promise<ConsultantClosureRow[]> {
  * close the account, in one transaction (anonymize, never a hard delete):
  * - the consultant row stays, its personal data goes: name and phone → DELETED_USER_LABEL, the
  *   profile text, photos and files emptied, hidden and offline; the bank account (iban) deleted
- * - no booking ever again: weekly timings deleted, free sessions and packages switched off
+ * - no booking ever again: weekly timings and dates' own times deleted, free sessions and packages
+ *   switched off
  * - the user: the clients' deletion (anonymizeUserInTx: name, phone, email, sessions, push tokens)
  * - kept as they are: orders, payments, invoices, dues, chats and reviews (the financial records
  *   now show the anonymized name), signed pleading documents, issued certificates
@@ -191,6 +192,7 @@ export async function closeConsultantAccount(closure: ConsultantClosureRow): Pro
       await tx.bankAccount.deleteMany({ where: { consultantId: cid } });
 
       await tx.consultantTiming.deleteMany({ where: { consultantId: cid } });
+      await tx.consultantDayOverride.deleteMany({ where: { consultantId: cid } });
       await tx.freeTimings.updateMany({ where: { consultantId: cid }, data: { status: false } });
       await tx.package.updateMany({ where: { consultantId: cid }, data: { isActive: false } });
 

@@ -20,6 +20,7 @@ import {
 import { ConsultantCard, OwnerPreview } from "@/types/layout";
 
 // booking
+import { dayTimes } from "@/lib/booking/day-times";
 import { freeSlotWhere } from "@/lib/booking/free-slot-where";
 
 // pricing
@@ -494,6 +495,9 @@ export const getConsultantReviews = async (cid: number) => {
 //     };
 //   }
 // };
+// a day's free times by phase. the times are the consultant's on that date (dayTimes: the date's own
+// times, or its weekday's weekly ones); the weekday is read from the date on the server, so the
+// weekday argument (kept for the callers) is no longer used
 export const getConsultantAvailableTimes = async (
   cid: number,
   date: string,
@@ -512,10 +516,8 @@ export const getConsultantAvailableTimes = async (
             ELSE 'night'
           END AS phase,
           jsonb_agg(ct."time" ORDER BY ct."time"::time) AS times
-        FROM "consultant_timings" ct
-        WHERE
-          ct."consultantId" = ${cid}
-          AND ct."day" = ${weekday}::"Weekday"${freeSlotWhere({ date, after: now })}
+        FROM ${dayTimes(date, cid)} ct
+        WHERE true${freeSlotWhere({ date, after: now })}
 
         GROUP BY phase
       ) t
@@ -532,7 +534,10 @@ export const getConsultantAvailableTimes = async (
   }
 };
 
-// get empty days
+// get empty days: the weekdays the date steps grey out (the app's reservation-info too, same
+// shape). a weekday is empty when it has no weekly times and no date of it from today (riyadh) on
+// has its own times (consultant_day_overrides with at least one time). a date whose own times are
+// empty stays pickable and lists no times, like a fully booked day
 export const getUnavailableWeekdays = async (
   cid: number,
 ): Promise<Weekday[]> => {
@@ -546,6 +551,14 @@ export const getUnavailableWeekdays = async (
   LEFT JOIN "consultant_timings" ct
     ON ct.day = aw.day AND ct."consultantId" = ${cid}
   WHERE ct.id IS NULL
+    AND NOT EXISTS (
+      SELECT 1
+      FROM "consultant_day_overrides" d
+      WHERE d."consultantId" = ${cid}
+        AND cardinality(d."times") > 0
+        AND d."date" >= to_char(now() AT TIME ZONE 'Asia/Riyadh', 'YYYY-MM-DD')
+        AND to_char(d."date"::date, 'FMDAY')::"Weekday" = aw.day
+    )
 `;
 
     return missingDays.map((d) => d.day) || [];

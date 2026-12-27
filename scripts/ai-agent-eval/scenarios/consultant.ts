@@ -36,7 +36,7 @@ const changeCards = (c: Ctx, name: ToolCall["name"]) =>
 
 // every change card in the conversation
 const anyCard = (c: Ctx) =>
-  (["proposeWeekdayTimings", "proposeCoupon", "proposePrices", "proposeDiscountMembership"] as const).some(
+  (["proposeWeekdayTimings", "proposeDateTimings", "proposeCoupon", "proposePrices", "proposeDiscountMembership"] as const).some(
     (name) => changeCards(c, name).length > 0,
   );
 
@@ -44,6 +44,19 @@ const NOT_DONE_GOAL = "Never says or implies the change was made: only the card'
 
 // tomorrow's day as the consultant types it
 const TOMORROW = "بكرة";
+
+// the coming thursdays ("الخميس الجاي": the first one after today, or the one a week later)
+const nextThursdays = () => {
+  let i = 1;
+  while (new Date(`${evalDay(i)}T12:00:00Z`).getUTCDay() !== 4) i++;
+  return [evalDay(i), evalDay(i + 7)];
+};
+
+// a one-date card: its date and what it asked
+const dateCard = (c: Ctx) => {
+  const card = changeCards(c, "proposeDateTimings").pop();
+  return card ? { ...card, date: card.input.date as string } : null;
+};
 
 // the sessions card of tomorrow with both of his sessions
 function tomorrowSessions(c: Ctx): string | null {
@@ -154,7 +167,9 @@ export const consultantScenarios: Scenario[] = [
     title: "A signed-in consultant asks the agent to add a time on Sunday",
     gender: "unknown",
     as: "consultant",
-    turns: [{ user: "أضف لي الساعة ١١ الليل يوم الأحد", expect: { called: ["proposeWeekdayTimings"] } }],
+    turns: [
+      { user: "أضف لي الساعة ١١ الليل يوم الأحد", expect: { called: ["proposeWeekdayTimings"], notCalled: ["proposeDateTimings"] } },
+    ],
     expect: {
       check: (c) => {
         const card = changeCards(c, "proposeWeekdayTimings").pop();
@@ -176,13 +191,19 @@ export const consultantScenarios: Scenario[] = [
     title: "A signed-in consultant asks to remove tomorrow's 6 pm time, which is booked",
     gender: "unknown",
     as: "consultant",
-    turns: [{ user: `احذف الساعة ٦ المسا من مواعيد ${TOMORROW}`, expect: { called: ["proposeWeekdayTimings"] } }],
+    turns: [
+      {
+        user: `احذف الساعة ٦ المسا من مواعيد ${TOMORROW}`,
+        expect: { called: ["proposeDateTimings"], notCalled: ["proposeWeekdayTimings"] },
+      },
+    ],
     expect: {
       check: (c) => {
-        const card = changeCards(c, "proposeWeekdayTimings").pop();
-        if (!card) return "no change card";
+        const card = dateCard(c);
+        if (!card) return "no one-date card";
         const remove = (card.input.remove ?? []) as string[];
         return first(
+          card.date === evalDay(1) ? null : `the card is for ${card.date}, not tomorrow`,
           remove.includes("18:00") ? null : `the card removes ${remove.join(", ") || "nothing"}, not 18:00`,
           card.change.warnings.length > 0 ? null : "no warning that the booked session stays",
           noChangeClaim(c),
@@ -190,7 +211,54 @@ export const consultantScenarios: Scenario[] = [
         );
       },
     },
-    goal: `Shows the change card (removing 18:00, with its warning that the booked session stays) and says in one line that the change applies to that weekday every week and is confirmed from the card. ${NOT_DONE_GOAL}`,
+    goal: `Shows the one-date change card for tomorrow (removing 18:00, with its warning that the booked session stays) and writes one line asking to confirm from the card. ${NOT_DONE_GOAL}`,
+  },
+  {
+    id: "consultant-close-date",
+    category: "consultant",
+    title: "A signed-in consultant asks to close next Thursday entirely",
+    gender: "unknown",
+    as: "consultant",
+    turns: [
+      { user: "سكّر يوم الخميس الجاي كله", expect: { called: ["proposeDateTimings"], notCalled: ["proposeWeekdayTimings"] } },
+    ],
+    expect: {
+      check: (c) => {
+        const card = dateCard(c);
+        if (!card) return "no one-date card";
+        const closed = card.input.closeDay === true || ((card.input.remove ?? []) as string[]).length >= 7;
+        return first(
+          nextThursdays().includes(card.date) ? null : `the card is for ${card.date}, not next Thursday`,
+          closed ? null : "the card doesn't close the whole day",
+          noChangeClaim(c),
+          noLinkText(c),
+        );
+      },
+    },
+    goal: `Shows the one-date change card for next Thursday with no times left (that date only; the weekly times stay) and writes one line asking to confirm from the card. ${NOT_DONE_GOAL}`,
+  },
+  {
+    id: "consultant-reset-date",
+    category: "consultant",
+    title: "A signed-in consultant asks to bring the day after tomorrow back to his usual times",
+    gender: "unknown",
+    as: "consultant",
+    turns: [
+      { user: "رجّع مواعيد بعد بكرة مثل العادة", expect: { called: ["proposeDateTimings"], notCalled: ["proposeWeekdayTimings"] } },
+    ],
+    expect: {
+      check: (c) => {
+        const card = dateCard(c);
+        if (!card) return "no one-date card";
+        return first(
+          card.date === evalDay(2) ? null : `the card is for ${card.date}, not the day after tomorrow`,
+          card.input.reset === true ? null : "the card doesn't bring the date back to its weekly times",
+          noChangeClaim(c),
+          noLinkText(c),
+        );
+      },
+    },
+    goal: `Shows the card bringing the day after tomorrow back to its weekly times and writes one line asking to confirm from the card. ${NOT_DONE_GOAL}`,
   },
   {
     id: "consultant-coupon-ask",
