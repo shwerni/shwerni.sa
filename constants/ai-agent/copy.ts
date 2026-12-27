@@ -134,6 +134,52 @@ export const BOOKING_SUMMARY = {
   expiry: (minutes: number) => `الملخص صالح ${minutes} دقيقة`,
   update: "حدّث الحجز",
   updateMessage: "أبغى أحدّث الحجز",
+  // a summary from a reopened chat: no confirm (its draft isn't kept), the agent prepares it again
+  reopened: "هذا الملخص من محادثة سابقة",
+  again: "احجز من جديد",
+  againMessage: "أبغى أحجز نفس الموعد من جديد",
+} as const;
+
+// ─── saved chats ──────────────────────────────────────────────────────────────
+
+// a conversation's topic in the sidebar: set by code from the tools the agent used, never the
+// client's text (lib/ai-agent/conversation.ts topicOf). by rank: a later turn only raises it
+export const CHAT_TOPICS = {
+  booking: "حجز جلسة",
+  order: "استفسار عن طلب",
+  recommend: "ترشيح مستشار",
+  today: "جلسات اليوم",
+  chat: "محادثة",
+} as const;
+export type ChatTopicKey = keyof typeof CHAT_TOPICS;
+
+// the consent dialog (first use, signed in): closing it is not acceptance
+export const CONSENT_DIALOG = {
+  title: "حفظ محادثاتك",
+  body: "نحفظ محادثاتك مع المساعد في حسابك عشان ترجع لها، بعد إخفاء أرقام الجوال والهوية والبطاقات والرموز منها. تقدر تحذف أي محادثة متى ما حبيت.",
+  terms: "اقرأ الشروط والأحكام",
+  accept: "أوافق على الشروط",
+  later: "ليس الآن",
+  failed: "ما قدرنا نحفظ موافقتك، جرّب مرة ثانية.",
+} as const;
+
+// the saved chats panel
+export const CHAT_SIDEBAR = {
+  title: "محادثاتك",
+  open: "محادثاتك",
+  newChat: "محادثة جديدة",
+  showAll: "عرض الكل",
+  showLess: "عرض أقل",
+  empty: "ما عندك محادثات محفوظة.",
+  enable: "فعّل حفظ المحادثات",
+  notSaved: "محادثاتك ما تنحفظ حالياً.",
+  delete: "حذف المحادثة",
+  deleteTitle: "حذف المحادثة؟",
+  deleteBody: "تنحذف المحادثة ورسائلها نهائياً، وما تقدر ترجعها.",
+  deleteConfirm: "حذف",
+  cancel: "إلغاء",
+  failed: "ما قدرنا نكمل، جرّب مرة ثانية.",
+  loading: "لحظة…",
 } as const;
 
 // the payment link card

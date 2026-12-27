@@ -2,24 +2,33 @@
 import { cookies } from "next/headers";
 import { NextResponse, type NextRequest } from "next/server";
 
+// packages
+import { createUIMessageStreamResponse } from "ai";
+
 // lib
 import { agentTurn } from "@/lib/ai-agent/agent";
 import { getAgentClient, guestCookieOptions, isGuestId, newGuestId, type AgentClient } from "@/lib/ai-agent/client";
-import { limitResponse } from "@/lib/ai-agent/limit-response";
-import { sanitizeAgentMessages } from "@/lib/ai-agent/messages";
+import { openSavedChat, saveClientTurn, saveReply } from "@/lib/ai-agent/conversation";
+import { limitResponse, limitStream } from "@/lib/ai-agent/limit-response";
+import { sanitizeAgentMessages, savedChatBody } from "@/lib/ai-agent/messages";
 import { hasPreviewAccess } from "@/lib/ai-agent/preview";
+import { withFinishedMessage } from "@/lib/ai-agent/reply-stream";
 import { createAgentTools, toolsForMode } from "@/lib/ai-agent/tools";
 import { getClientIp, rateLimit } from "@/lib/rate-limit";
 
 // constants
 import {
   AI_AGENT_BURST,
+  AI_AGENT_CONVERSATION_HEADER,
   AI_AGENT_GUEST_IP_MESSAGES_DAY,
   AI_AGENT_GUEST_MESSAGES_DAY,
   AI_AGENT_USER_MESSAGES_DAY,
   GUEST_COOKIE,
   PREVIEW_COOKIE,
 } from "@/constants/ai-agent/limits";
+
+// types
+import type { AgentUIMessage } from "@/types/ai-agent";
 
 // a run with a few tool steps can take a while
 export const maxDuration = 60;
@@ -66,6 +75,12 @@ export async function POST(request: NextRequest) {
   // who is talking (the session only) and that mode's tools
   const client = await getAgentClient(guestId);
   const tools = toolsForMode(createAgentTools(client), client.mode);
+
+  // a saved chat (a signed-in account's consent): the server's history, never the tab's
+  const saved = savedChatBody(body);
+  if (saved === "invalid") return fail("invalid_input", 400);
+  if (saved) return savedTurn(request, client, tools, saved);
+
   const sanitized = await sanitizeAgentMessages(body, tools);
   if (!sanitized.ok) return fail(sanitized.error, 400);
 
@@ -75,6 +90,59 @@ export async function POST(request: NextRequest) {
   try {
     // the safety pre-check, then the agent (or the fixed safety reply)
     return await agentTurn(sanitized.messages, tools, request.signal, client.mode);
+  } catch (error) {
+    console.error("[ai-agent]", error);
+    return fail("server_error", 500);
+  }
+}
+
+/**
+ * one turn of a saved chat: the conversation (the session account's, in its mode) and its stored
+ * history, checked like any history; the client message is saved before the turn, the reply once it
+ * ends. the conversation's id goes back in a header. a failed save never stops the chat
+ * @param request the request (its abort signal)
+ * @param client the request's client
+ * @param tools the mode's tools
+ * @param body the saved-chat body
+ */
+async function savedTurn(
+  request: NextRequest,
+  client: AgentClient,
+  tools: ReturnType<typeof toolsForMode>,
+  body: NonNullable<Exclude<ReturnType<typeof savedChatBody>, "invalid">>,
+): Promise<Response> {
+  const opened = await openSavedChat(client, body, new Set(Object.keys(tools)));
+  if (!opened.ok) return fail(opened.error, opened.error === "not_found" ? 404 : 400);
+  const { chat } = opened;
+
+  const sanitized = await sanitizeAgentMessages({ messages: [...chat.history, body.message] }, tools);
+  if (!sanitized.ok) return fail(sanitized.error, 400);
+  const userId = client.userId as string;
+
+  // the client message first (a new conversation with its opening history)
+  let conversation: { id: string; topic: string } | null = null;
+  try {
+    conversation = await saveClientTurn(userId, chat, sanitized.messages);
+  } catch (error) {
+    console.error("[ai-agent] chat save", error);
+  }
+  const keep = conversation;
+  const onReply = keep
+    ? (reply: AgentUIMessage, flagged: boolean) => saveReply(userId, keep, reply, flagged)
+    : undefined;
+  const withId = (response: Response) => {
+    if (keep) response.headers.set(AI_AGENT_CONVERSATION_HEADER, keep.id);
+    return response;
+  };
+
+  // the daily message caps: the fixed support reply, saved like any reply
+  if (!(await withinDailyMessages(client))) {
+    const stream = onReply ? withFinishedMessage(limitStream(), (reply) => onReply(reply, false)) : limitStream();
+    return withId(createUIMessageStreamResponse({ stream }));
+  }
+
+  try {
+    return withId(await agentTurn(sanitized.messages, tools, request.signal, client.mode, onReply));
   } catch (error) {
     console.error("[ai-agent]", error);
     return fail("server_error", 500);

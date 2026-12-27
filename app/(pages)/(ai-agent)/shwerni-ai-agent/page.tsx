@@ -7,13 +7,17 @@ import { notFound, redirect } from "next/navigation";
 // components
 import { AgentChat } from "@/components/clients/ai-agent/agent-chat";
 
+// prisma data
+import { hasAgentConsent } from "@/data/ai-agent/conversations";
+
 // lib
 import { sessionUser } from "@/lib/auth/guards";
 import { agentModeOf } from "@/lib/ai-agent/client";
+import { savedModeOf } from "@/lib/ai-agent/conversation";
 import { hasPreviewAccess } from "@/lib/ai-agent/preview";
 
 // constants
-import { PREVIEW_COOKIE } from "@/constants/ai-agent/limits";
+import { AI_AGENT_TERMS_VERSION, PREVIEW_COOKIE } from "@/constants/ai-agent/limits";
 
 // hidden preview: never indexed, not in the sitemap, not linked anywhere. no title here: the static
 // shell is sent before the gate runs, so a title would show the page exists; the chat sets it once
@@ -56,5 +60,12 @@ async function PreviewGate({ searchParams }: Props) {
   const user = await sessionUser();
   const mode = await agentModeOf(user);
 
-  return <AgentChat signedIn={!!user} mode={mode} />;
+  // a signed-in client or consultant: the saved chats, and whether this terms version is accepted
+  // (a failed read shows the consent again; accepting twice is a no-op)
+  const chats =
+    user && savedModeOf(mode)
+      ? { consent: await hasAgentConsent(user.id, AI_AGENT_TERMS_VERSION).catch(() => false) }
+      : null;
+
+  return <AgentChat signedIn={!!user} mode={mode} chats={chats} />;
 }

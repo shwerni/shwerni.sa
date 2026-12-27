@@ -402,7 +402,8 @@ export const getAvailableTimesOutput = z.object({
 
 // the booking summary card's data: the server's price (tax included), never the model's
 export const agentBookingDraft = z.object({
-  draftId: z.string().min(1).max(40),
+  // the card's confirm; a saved chat never keeps it (a reopened summary asks the agent again)
+  draftId: z.string().min(1).max(40).optional(),
   consultant: z.object({ cid: cidNumber, name: z.string().max(120) }),
   date: dateString,
   time: timeString,
@@ -689,7 +690,8 @@ export type AgentChangeKind = (typeof CHANGE_KINDS)[number];
 // the change card: what changes (before → after, built on the server) and its warnings. never the
 // payload: the confirm reads it from the database by the card's id
 export const agentChange = z.object({
-  changeId: z.string().min(1).max(40),
+  // the card's confirm; a saved chat never keeps it (a reopened card can't be confirmed)
+  changeId: z.string().min(1).max(40).optional(),
   kind: z.enum(CHANGE_KINDS),
   title: z.string().max(80),
   subtitle: z.string().max(80).nullable(),

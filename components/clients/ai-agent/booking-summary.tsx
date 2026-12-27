@@ -82,10 +82,13 @@ export function BookingSummary({ draft, onSend, disabled }: Props) {
   const [result, setResult] = useState<ConfirmBookingResult | null>(null);
 
   const askName = draft.contact === "name";
+  // a summary from a reopened chat keeps no draft id: its details, and a button that asks again
+  const draftId = draft.draftId;
   const done = result?.ok === true;
   const ended = result !== null && !result.ok && !["invalid_input", "name", "terms", "rate_limited"].includes(result.reason);
 
   const confirm = async () => {
+    if (!draftId) return;
     // the website's own field rules first (the endpoint checks them again)
     if (askName && !schemas.name.safeParse(name).success) return setFieldError(CONFIRM_ERRORS.name);
     if (!terms) return setFieldError(CONFIRM_ERRORS.terms);
@@ -93,7 +96,7 @@ export function BookingSummary({ draft, onSend, disabled }: Props) {
     setFieldError(null);
     setSending(true);
     const answer = await confirmDraft({
-      draftId: draft.draftId,
+      draftId,
       ...(askName ? { name: name.trim() } : {}),
       acceptTerms: terms,
     });
@@ -135,7 +138,19 @@ export function BookingSummary({ draft, onSend, disabled }: Props) {
           </Row>
         </div>
 
-        {done ? (
+        {!draftId ? (
+          <div className="space-y-2 border-t border-slate-100 pt-3">
+            <p className="text-xs text-slate-500">{BOOKING_SUMMARY.reopened}</p>
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={() => onSend(BOOKING_SUMMARY.againMessage)}
+              className="rounded-full bg-white px-3.5 py-1.5 text-xs text-slate-700 ring-1 ring-slate-200 transition-colors hover:bg-slate-50 disabled:opacity-50"
+            >
+              {BOOKING_SUMMARY.again}
+            </button>
+          </div>
+        ) : done ? (
           <PaymentLink url={result.url} method={result.method} total={result.total} holdMinutes={result.holdMinutes} />
         ) : (
           !ended && (

@@ -47,9 +47,13 @@ export function ConfirmChange({ change, disabled }: Props) {
   const failure = result && !result.ok ? result : null;
   const ended = !!failure && !RETRY_REASONS.includes(failure.reason);
 
+  // a card from a reopened chat keeps no change id: what it showed, and nothing to confirm
+  const changeId = change.changeId;
+
   const confirm = async () => {
+    if (!changeId) return;
     setSending(true);
-    setResult(await confirmChange(change.changeId));
+    setResult(await confirmChange(changeId));
     setSending(false);
   };
 
@@ -97,7 +101,9 @@ export function ConfirmChange({ change, disabled }: Props) {
 
       {/* the confirm, then what happened */}
       <div className="space-y-2 border-t border-slate-100 pt-3">
-        {done ? (
+        {!changeId ? (
+          <p className="text-xs text-slate-500">{CHANGE_CARD.reopened}</p>
+        ) : done ? (
           <p className="flex items-center justify-center gap-1.5 text-sm font-medium text-emerald-700">
             <CircleCheck className="size-4" strokeWidth={1.5} />
             {CHANGE_CARD.done}

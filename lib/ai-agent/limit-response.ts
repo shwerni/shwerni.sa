@@ -16,10 +16,17 @@ import { MESSAGE_LIMIT_LINE, SUPPORT_LABEL, SUPPORT_WHATSAPP } from "@/constants
 import type { AgentUIMessage } from "@/types/ai-agent";
 
 /**
- * the daily cap's reply, as the chat endpoint's ui message stream
+ * the daily cap's reply, as the chat endpoint's response
  */
 export function limitResponse(): Response {
-  const stream = createUIMessageStream<AgentUIMessage>({
+  return createUIMessageStreamResponse({ stream: limitStream() });
+}
+
+/**
+ * the daily cap's reply, as a ui message stream
+ */
+export function limitStream() {
+  return createUIMessageStream<AgentUIMessage>({
     execute: ({ writer }) => {
       writer.write({ type: "start" });
       writer.write({ type: "start-step" });
@@ -41,6 +48,4 @@ export function limitResponse(): Response {
       writer.write({ type: "finish" });
     },
   });
-
-  return createUIMessageStreamResponse({ stream });
 }

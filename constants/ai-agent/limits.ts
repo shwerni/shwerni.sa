@@ -53,6 +53,10 @@ export const AI_AGENT_USER_MESSAGES_DAY: RateLimitConfig = { limit: 80, window: 
 export const AI_AGENT_RESTORE_KEY = "shwerni-ai-agent:restore";
 export const AI_AGENT_RESTORE_MINUTES = 30;
 
+// "ليس الآن" on the consent dialog, kept in the tab's sessionStorage: the dialog doesn't open by
+// itself again in this tab (the sidebar can still open it). closing it is never an acceptance
+export const AI_AGENT_CONSENT_LATER_KEY = "shwerni-ai-agent:consent-later";
+
 // the preview gate: the cookie set by /shwerni-ai-agent/unlock and its lifetime
 export const PREVIEW_COOKIE = "shwerni_ai_agent_preview";
 export const PREVIEW_COOKIE_DAYS = 30;
@@ -150,6 +154,26 @@ export const AI_AGENT_CHANGE_BURST: RateLimitConfig = { limit: 10, window: "1 m"
 
 // booked sessions a timings card warns about at most
 export const MAX_CHANGE_WARNINGS = 5;
+
+// ─── saved chats ──────────────────────────────────────────────────────────────
+
+// the terms version a signed-in account accepts before its chats are saved (ai_agent_consents). a
+// new version asks again; until accepted nothing is saved and the agent still works
+export const AI_AGENT_TERMS_VERSION = "2026-12-28";
+
+// the sidebar's latest chats, and how many "عرض الكل" lists
+export const AI_AGENT_SIDEBAR_CHATS = 3;
+export const AI_AGENT_LIST_CHATS = 50;
+
+// a reopened chat shows its latest messages, at most this many
+export const AI_AGENT_REOPEN_MESSAGES = 60;
+
+// the chat endpoint's answer header with the saved conversation's id (the page sends it back with
+// the next message)
+export const AI_AGENT_CONVERSATION_HEADER = "x-ai-agent-conversation";
+
+// the saved-chats endpoints' burst limit per ip (consent, list, open, delete)
+export const AI_AGENT_CHATS_BURST: RateLimitConfig = { limit: 30, window: "1 m" };
 
 // the guest's own cookie (a random id; the guest's daily message count is bound to its hash), set
 // by the chat endpoint

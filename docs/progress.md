@@ -9016,3 +9016,84 @@ Ziad chose (a).
 - tsc; eslint on the changed files; the agent tests 252/252.
 - Eval `--only consultant`: 47/51 (`2026-12-28-consultant-consultant-phase3d-weekday.md`). Both timing scenarios passed 3/3. The failures are the coupon question, where the judge calls the one-question example several questions (2/3), and the profile line running to two lines (2/3), as in the 3d runs.
 - `npm run build` and the manifest.
+
+## 2026-12-28: Phase 5: saved chats
+
+Saved chats apply to a signed-in client or platform consultant who accepted the terms. Guests and other accounts are unchanged: the tab keeps the history, as before.
+
+**What changed:**
+- **Consent:**
+  - A dialog on first use explains what is saved and links to /terms. It has "أوافق على الشروط" and "ليس الآن".
+  - Nothing is ticked. Closing the dialog or "ليس الآن" is not acceptance; it only keeps the dialog shut in this tab (sessionStorage). The sidebar can open it again.
+  - `POST /shwerni-ai-agent/consent` stores `AiAgentConsent` for the session's account with `AI_AGENT_TERMS_VERSION` ("2026-12-28") and its date. The body is ignored.
+  - Until the account accepts, nothing is saved and the agent works as before.
+- **redactSensitive** (`lib/ai-agent/redact.ts`) runs before anything is saved, on text parts and on the string values of tool inputs.
+  - It hides phones (05…, 5…, 9665…, +/00 international, with spaces or dashes, Arabic digits too), national IDs (10 digits starting with 1 or 2), card numbers (13 to 19 digits), emails, and 4 to 8 digit codes near كود/رمز/تحقق/OTP/كلمة السر.
+  - It keeps order numbers after "طلب", plus dates, times and prices.
+  - The model still reads the message as sent; only the stored copy is redacted.
+- **What is stored:**
+  - Text, step boundaries, and finished tool parts.
+  - The booking draft's `draftId` and the pending change's `changeId` are removed, so `schemas.ts` makes both optional.
+  - Tool outputs never held meeting links, tokens or payment URLs: the order buttons go through the link checker by order number, and the payment link is in the confirm endpoint's answer, not in a tool output.
+- **Server-held history** (`lib/ai-agent/conversation.ts`, `data/ai-agent/conversations.ts`):
+  - The page sends `{ conversationId?, message }`.
+  - The server loads the conversation only by the session's user id and mode. Another account's id, another mode's or a missing one is the same 404, and nothing is written. It then checks the stored history with `sanitizeAgentMessages` like any history.
+  - A new saved conversation gets the tab's conversation so far once, as its opening history (`opening`, cleaned the same way). This covers a chat restored after sign-in and a chat from before the consent. An `opening` next to a `conversationId` is ignored.
+  - The client message is saved before the turn and the reply after it (`withFinishedMessage`, `lib/ai-agent/reply-stream.ts`). A reply that ended in an error, or that the client stopped, is not saved.
+  - A retry replaces the unanswered client message.
+  - The daily-cap support reply and the fixed safety reply are saved like any reply.
+  - A failed save is logged and never stops the chat.
+  - The conversation id goes back in the `x-ai-agent-conversation` header.
+- **Topic, set by code from the tools used, never from the client's text.** A later turn only raises it, in this order: محادثة < جلسات اليوم < ترشيح مستشار < استفسار عن طلب < حجز جلسة.
+- **Flags:**
+  - `safetyTriggered` is set when the safety pre-check flags the turn.
+  - `hadBooking` is set when `prepareBooking` returned a draft.
+  - Both only ever turn on.
+- **Sidebar** (`components/clients/ai-agent/chat-sidebar.tsx`):
+  - A side panel on md and up, a sheet on phones (a new header button).
+  - It has "محادثة جديدة", the latest 3 chats and "عرض الكل" / "عرض أقل". Each chat shows its topic and its Riyadh date.
+  - Each chat has a delete button with a confirm dialog. Delete is a real delete of the conversation and its messages (cascade).
+  - Without the consent, it shows that chats aren't saved, with "فعّل حفظ المحادثات".
+  - Endpoints:
+    - `GET /shwerni-ai-agent/chats` (and `?all=1`, up to 50).
+    - `GET` and `DELETE /shwerni-ai-agent/chats/<id>`.
+    - All are route handlers behind the preview cookie with a burst limit (30/min per IP). They need the session's account in a saving mode, and every query is scoped to that account and mode. None is in the actions manifest.
+- **Reopen:**
+  - The latest 60 messages, each part checked again with the mode's tool schemas. A part they refuse is dropped.
+  - A booking summary from a saved chat shows its details and price, the note "هذا الملخص من محادثة سابقة", and "احجز من جديد", which asks the agent again.
+  - A change card from a saved chat shows its lines and warnings and "اطلب التعديل من جديد", with no «تأكيد».
+- **Retention** (90 days by `updatedAt`, a cron) is Phase 6, as agreed.
+
+**Files:**
+- **New:**
+  - `lib/ai-agent/redact.ts`, `lib/ai-agent/conversation.ts`, `lib/ai-agent/reply-stream.ts`, `lib/ai-agent/chats-access.ts`, `data/ai-agent/conversations.ts`.
+  - The routes `shwerni-ai-agent/consent`, `shwerni-ai-agent/chats` and `shwerni-ai-agent/chats/[id]`.
+  - `components/clients/ai-agent/consent-dialog.tsx`, `components/clients/ai-agent/chat-sidebar.tsx`.
+  - `tests/ai-agent/redact.test.ts`, `tests/ai-agent/saved-chats.test.ts`.
+- **Changed:**
+  - The chat route and `page.tsx`.
+  - `lib/ai-agent/agent.ts` (an optional `onReply` hook), `lib/ai-agent/messages.ts` (`savedChatBody`), `lib/ai-agent/schemas.ts`, `lib/ai-agent/safety-response.ts` (`safetyStream`), `lib/ai-agent/limit-response.ts` (`limitStream`).
+  - `components/clients/ai-agent/agent-chat.tsx`, `components/clients/ai-agent/booking-summary.tsx`, `components/clients/ai-agent/confirm-change.tsx`.
+  - `constants/ai-agent/limits.ts`, `constants/ai-agent/copy.ts`, `constants/ai-agent/consultant.ts`.
+
+**Verified:**
+- tsc; eslint on the changed files.
+- `npm test`: 755/755. The new tests use the real data layer and routes on an in-memory database:
+  - the consent;
+  - no saving without it;
+  - the history from the database, not the page;
+  - another account's and another mode's conversation reading as a 404 with nothing written;
+  - a bad id or body;
+  - the retry replacing the message;
+  - redaction;
+  - the flags and the topic;
+  - the cap reply saved;
+  - every query's `where` holding the session's user id (and the mode);
+  - the list, reopen and a real delete.
+- No eval: the prompt, the tools and the agent's turn are unchanged, and the eval doesn't go through the chat route.
+- `npm run build` passes. The new routes `/shwerni-ai-agent/consent`, `/chats` and `/chats/[id]` are dynamic route handlers, and the manifest prints only the 4 allowed files.
+
+**Open questions:**
+- **Account deletion:** the diff is proposed, not applied, waiting for Ziad. It deletes the account's `AiAgentConversation` rows (their messages cascade) and its `AiAgentConsent` rows in `anonymizeUserInTx`. That function also runs in the consultant closure. Should the account's unexpired `AiAgentBookingDraft` and pending-change rows go too?
+- **The consultant's change tools** (proposeWeekdayTimings and the rest) aren't in the topic list, so a consultant's chat about his times or prices is "محادثة". Should there be a topic for them (e.g. "تعديل حسابي")?
+- **A new terms version** (a new `AI_AGENT_TERMS_VERSION`) asks for consent again. Old chats stay listed and can be reopened or deleted, but nothing new is saved until the account accepts again.

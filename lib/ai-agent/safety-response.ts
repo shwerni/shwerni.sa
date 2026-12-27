@@ -21,14 +21,22 @@ import type { SafetyLevel } from "@/lib/ai-agent/safety-check";
 import type { AgentUIMessage } from "@/types/ai-agent";
 
 /**
- * the fixed reply for a flagged message, as the chat endpoint's ui message stream
+ * the fixed reply for a flagged message, as the chat endpoint's response
  * @param level the pre-check's level (never "none")
  */
 export async function safetyResponse(level: Exclude<SafetyLevel, "none">): Promise<Response> {
+  return createUIMessageStreamResponse({ stream: await safetyStream(level) });
+}
+
+/**
+ * the fixed reply for a flagged message, as a ui message stream
+ * @param level the pre-check's level (never "none")
+ */
+export async function safetyStream(level: Exclude<SafetyLevel, "none">) {
   const kind = level === "abuse" ? "abuse" : "crisis";
   const services = kind === "abuse" ? await getAvailableServices(["consultants"]) : [];
 
-  const stream = createUIMessageStream<AgentUIMessage>({
+  return createUIMessageStream<AgentUIMessage>({
     execute: ({ writer }) => {
       writer.write({ type: "start" });
       writer.write({ type: "start-step" });
@@ -54,6 +62,4 @@ export async function safetyResponse(level: Exclude<SafetyLevel, "none">): Promi
       writer.write({ type: "finish" });
     },
   });
-
-  return createUIMessageStreamResponse({ stream });
 }

@@ -178,6 +178,8 @@ export const CHANGE_CARD = {
   confirming: "جارٍ التطبيق…",
   done: "تم تطبيق التعديل",
   expiry: (minutes: number) => `صالح للتأكيد خلال ${minutes} دقائق`,
+  // a card from a reopened chat: no confirm (its pending change isn't kept)
+  reopened: "هذه البطاقة من محادثة سابقة، اطلب التعديل من جديد إذا تحتاجه",
 } as const;
 
 // the change card's lines and warnings (built on the server)

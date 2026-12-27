@@ -34,7 +34,8 @@ import {
 import { buildInstructions } from "@/lib/ai-agent/prompt";
 import { checkSafety } from "@/lib/ai-agent/safety-check";
 import { fallbackSafetyLevel } from "@/lib/ai-agent/safety-fallback";
-import { safetyResponse } from "@/lib/ai-agent/safety-response";
+import { withFinishedMessage } from "@/lib/ai-agent/reply-stream";
+import { safetyStream } from "@/lib/ai-agent/safety-response";
 
 // types
 import type { AgentMode } from "@/lib/ai-agent/schemas";
@@ -159,13 +160,18 @@ export function bufferStream<T>(source: ReadableStream<T>) {
  * @param tools the request's tools, its mode's only (toolsForMode)
  * @param abortSignal the request's signal
  * @param mode the request's mode, from the session (lib/ai-agent/client.ts)
+ * @param onReply a saved chat's hook: the finished reply (the agent's or the fixed safety reply)
+ * and whether the safety check fired, once the stream ends
  */
 export async function agentTurn(
   messages: AgentUIMessage[],
   tools: AgentTools,
   abortSignal: AbortSignal,
   mode: AgentMode,
+  onReply?: (message: AgentUIMessage, flagged: boolean) => Promise<void>,
 ): Promise<Response> {
+  const keep = <T extends Parameters<typeof withFinishedMessage>[0]>(stream: T, flagged: boolean) =>
+    onReply ? withFinishedMessage(stream, (message) => onReply(message, flagged)) : stream;
   const texts = clientTexts(messages);
   // the check's level; a timed-out or failed check runs once more (its own timeout), and only when
   // that one fails too the code-only phrase list decides. a timeout alone is never a flag
@@ -184,9 +190,9 @@ export async function agentTurn(
   if (level !== "none") {
     stop.abort(new SafetyHold());
     agent.discard();
-    return safetyResponse(level);
+    return createUIMessageStreamResponse({ stream: keep(await safetyStream(level), true) });
   }
-  return createUIMessageStreamResponse({ stream: agent.release() });
+  return createUIMessageStreamResponse({ stream: keep(agent.release(), false) });
 }
 
 /**

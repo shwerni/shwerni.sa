@@ -1,15 +1,15 @@
 import "server-only";
 
-// shwerni ai agent: the conversation the client sends, made safe before the model reads it.
-// the history lives in the browser, so nothing in it is trusted:
+// shwerni ai agent: the conversation the model reads, made safe first. without saved chats the
+// history lives in the browser; with them (a signed-in account's consent) the server loads it and
+// the page sends only the new message (savedChatBody). either way nothing in it is trusted:
 // - the last MAX_HISTORY_MESSAGES only, starting at a client message
 // - client messages keep their text only; the new one must be text within MAX_MESSAGE_CHARS
 // - assistant messages keep text, step boundaries and completed parts of this request's tools (its
 //   mode's, toolsForMode) whose input and output pass the tool's schemas (unknown keys dropped);
 //   any other tool part is dropped (another mode's too: a guest's sign-in card after signing in)
 // - every other part (files, reasoning, data, sources, dynamic tools) is dropped
-// saving conversations on the server is its own later step (docs/progress.md). until then a forged
-// booking part can only mislead the model's text: the confirm trusts the server's draft only
+// a forged booking part can only mislead the model's text: the confirm trusts the server's draft only
 
 // packages
 import { z } from "zod";
@@ -55,8 +55,37 @@ const toolPart = z.object({
 const isAgentTool = (name: string): name is AgentToolName =>
   (AGENT_TOOL_NAMES as readonly string[]).includes(name);
 
-// one part of a message, rebuilt from known fields only; null drops it
-function cleanPart(
+// a saved chat's request: the conversation (none for a new one), the new client message and, for
+// a new one only, the conversation so far in the tab (after signing in, or after the consent):
+// it becomes the saved chat's opening history, checked like any history
+export const conversationIdSchema = z.string().min(1).max(40).regex(/^[a-z0-9]+$/i);
+const savedChatSchema = z.object({
+  conversationId: conversationIdSchema.nullable().optional(),
+  message: z.unknown(),
+  opening: z.array(z.unknown()).max(MAX_HISTORY_MESSAGES).optional(),
+});
+export type SavedChatBody = { conversationId: string | null; message: unknown; opening: unknown[] };
+
+/**
+ * a saved chat's request body, or null when the body is the browser-held kind ({ messages })
+ * @param body the parsed json body
+ */
+export function savedChatBody(body: unknown): SavedChatBody | null | "invalid" {
+  if (typeof body !== "object" || body === null || !("message" in body)) return null;
+  const parsed = savedChatSchema.safeParse(body);
+  if (!parsed.success) return "invalid";
+  const { conversationId: id, message, opening } = parsed.data;
+  // the opening history belongs to a new conversation only
+  return { conversationId: id ?? null, message, opening: id ? [] : (opening ?? []) };
+}
+
+/**
+ * one part of a message, rebuilt from known fields only; null drops it
+ * @param raw the part as sent or stored
+ * @param role its message's role
+ * @param allowed the tools of this request's mode
+ */
+export function cleanPart(
   raw: unknown,
   role: "user" | "assistant",
   allowed: ReadonlySet<string>,
