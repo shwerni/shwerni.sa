@@ -22,10 +22,12 @@ import {
 } from "@/constants/ai-agent/copy";
 
 // types
+import type { ChangeResultNote } from "@/lib/ai-agent/schemas";
 import type { AgentUIMessage } from "@/types/ai-agent";
 
-// one piece of a fixed reply
-type FixedPart = { text: string } | { card: "support" | "signIn" };
+// one piece of a fixed reply: a line, a card, or a typed change's result (a data part the page's
+// change card reads; the history sanitizer drops it)
+export type FixedPart = { text: string } | { card: "support" | "signIn" } | { changeResult: ChangeResultNote };
 
 /**
  * a fixed reply's parts as stream chunks, inside one open step (no start or finish)
@@ -37,6 +39,10 @@ export function fixedChunks(parts: FixedPart[]): UIMessageChunk[] {
     if ("text" in part) {
       const id = randomUUID();
       chunks.push({ type: "text-start", id }, { type: "text-delta", id, delta: part.text }, { type: "text-end", id });
+      continue;
+    }
+    if ("changeResult" in part) {
+      chunks.push({ type: "data-changeResult", data: part.changeResult } as UIMessageChunk);
       continue;
     }
     const toolCallId = `${part.card}-${randomUUID()}`;
@@ -60,7 +66,7 @@ export function fixedChunks(parts: FixedPart[]): UIMessageChunk[] {
 }
 
 // a whole fixed reply as a ui message stream
-const fixedStream = (parts: FixedPart[]) =>
+export const fixedStream = (parts: FixedPart[]) =>
   createUIMessageStream<AgentUIMessage>({
     execute: ({ writer }) => {
       writer.write({ type: "start" });

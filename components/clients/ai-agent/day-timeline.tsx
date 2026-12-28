@@ -1,5 +1,5 @@
 // constants
-import { DAY_TIMELINE, SLOT_STATE_LABELS } from "@/constants/ai-agent/consultant";
+import { DAY_TIMELINE, SLOT_STATE_LABELS, dayTimelineNote } from "@/constants/ai-agent/consultant";
 
 // utils
 import { cn } from "@/utils/utils";
@@ -49,7 +49,7 @@ export function DayTimeline({ timings }: Props) {
         </ul>
       )}
 
-      <p className="text-[11px] text-slate-500">{DAY_TIMELINE.weekly}</p>
+      <p className="text-[11px] text-slate-500">{dayTimelineNote(timings.ownTimes)}</p>
     </div>
   );
 }

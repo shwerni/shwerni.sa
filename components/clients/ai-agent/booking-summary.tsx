@@ -155,6 +155,9 @@ export function BookingSummary({ draft, onSend, disabled }: Props) {
         ) : (
           !ended && (
             <div className="space-y-3 border-t border-slate-100 pt-3">
+              {/* the card's own instruction (the agent writes none: it would stay above the payment link) */}
+              <p className="text-xs text-slate-500">{askName ? BOOKING_SUMMARY.hintWithName : BOOKING_SUMMARY.hint}</p>
+
               {/* the name, only when the account's doesn't fit the booking */}
               {askName && (
                 <div className="space-y-1.5">

@@ -166,7 +166,7 @@ const { POST: chatPost } = require("@/app/(pages)/(ai-agent)/shwerni-ai-agent/ch
 const { POST: consentPost } = require("@/app/(pages)/(ai-agent)/shwerni-ai-agent/consent/route");
 const { GET: listGet } = require("@/app/(pages)/(ai-agent)/shwerni-ai-agent/chats/route");
 const chatRoute = require("@/app/(pages)/(ai-agent)/shwerni-ai-agent/chats/[id]/route");
-const { partsForSave, topicOf } = require("@/lib/ai-agent/conversation");
+const { forReopen, partsForSave, topicOf } = require("@/lib/ai-agent/conversation");
 const { AI_AGENT_CONVERSATION_HEADER, AI_AGENT_TERMS_VERSION } = require("@/constants/ai-agent/limits");
 const { CHAT_TOPICS } = require("@/constants/ai-agent/copy");
 
@@ -391,7 +391,7 @@ describe("saved chat", () => {
 // what is saved
 // ---------------------------------------------------------------------------------------------
 describe("partsForSave", () => {
-  test("no draft or change id, no unfinished tool part, text redacted", () => {
+  test("no draft id, the change id kept (no result), no unfinished tool part, text redacted", () => {
     const parts = partsForSave({
       id: "m",
       role: "assistant",
@@ -399,7 +399,7 @@ describe("partsForSave", () => {
         { type: "step-start" },
         { type: "text", text: "رمز التحقق 482913" },
         { type: "tool-prepareBooking", toolCallId: "t1", state: "output-available", input: {}, output: { draft: { draftId: "d1", total: 200 } } },
-        { type: "tool-proposeCoupon", toolCallId: "t2", state: "output-available", input: {}, output: { change: { changeId: "p1", title: "x" } } },
+        { type: "tool-proposeCoupon", toolCallId: "t2", state: "output-available", input: {}, output: { change: { changeId: "p1", title: "x" }, result: "applied" } },
         { type: "tool-getMyOrders", toolCallId: "t3", state: "input-available", input: {} },
         { type: "reasoning", text: "..." },
         { type: "tool-searchConsultants", toolCallId: "t4", state: "output-available", input: { query: "رقمي 0551234567", days: [1] }, output: {} },
@@ -409,9 +409,16 @@ describe("partsForSave", () => {
       { type: "step-start" },
       { type: "text", text: "رمز التحقق [مخفي]" },
       { type: "tool-prepareBooking", toolCallId: "t1", state: "output-available", input: {}, output: { draft: { total: 200 } } },
-      { type: "tool-proposeCoupon", toolCallId: "t2", state: "output-available", input: {}, output: { change: { title: "x" } } },
+      { type: "tool-proposeCoupon", toolCallId: "t2", state: "output-available", input: {}, output: { change: { changeId: "p1", title: "x" } } },
       { type: "tool-searchConsultants", toolCallId: "t4", state: "output-available", input: { query: "رقمي [مخفي]", days: [1] }, output: {} },
     ]);
+  });
+
+  test("a reopened chat's change cards lose their change id (never confirmable again); the rest as stored", () => {
+    const card = { type: "tool-proposeDateTimings", toolCallId: "t1", state: "output-available", input: {}, output: { change: { changeId: "p1", title: "x" } } };
+    const other = { type: "tool-getDayTimings", toolCallId: "t2", state: "output-available", input: {}, output: { changeId: "keep" } };
+    const [message] = forReopen([{ id: "m", role: "assistant", parts: [{ type: "text", text: "a" }, card, other] }]);
+    assert.deepEqual(message.parts, [{ type: "text", text: "a" }, { ...card, output: { change: { title: "x" } } }, other]);
   });
 
   test("the topic comes from the tools used and only rises", () => {

@@ -9,7 +9,8 @@ import "server-only";
 // drops its output and sends the fixed safety reply (safety-response.ts). the agent: openai
 // through the ai sdk (the agent's own key, lib/ai-agent/openai.ts), the tools, at most
 // MAX_TOOL_STEPS steps, AI_AGENT_TIMEOUT_MS in all; the last step runs with toolChoice "none", so
-// every request ends with text, and a step that shows the crisis card ends the run. the reply
+// every request ends with text, and a step that shows the crisis card, a change card or the booking
+// summary ends the run (no line after a card). the reply
 // streams back as ui message parts (text and tool parts); a failed or timed-out model call ends
 // with the unavailable line and the support card, never an error (reply-stream.ts withFallback).
 // with a meter, the run's tokens, steps, tools and the check's retries go on it (the usage log)
@@ -43,6 +44,7 @@ import { fallbackSafetyLevel } from "@/lib/ai-agent/safety-fallback";
 import { meterReply, withFallback, withFinishedMessage } from "@/lib/ai-agent/reply-stream";
 import { safetyStream } from "@/lib/ai-agent/safety-response";
 import { addTokens, errorCodeOf, errorLineOf, type TurnMeter } from "@/lib/ai-agent/usage";
+import { CHANGE_TOOLS } from "@/lib/ai-agent/schemas";
 
 // types
 import type { AgentMode } from "@/lib/ai-agent/schemas";
@@ -66,6 +68,20 @@ export const stopAfterCrisisCard = ({ steps }: { steps: { toolCalls: { toolName:
     .at(-1)
     ?.toolCalls.some((c) => c.toolName === "showSafety" && (c.input as { kind?: string } | undefined)?.kind === "crisis") ??
   false;
+
+/**
+ * stop after a step that showed a card with its own confirm: a change card (a pending change) or
+ * the booking summary (a draft). the card holds its instruction next to its buttons, so no further
+ * step writes text: the model kept writing a line asking to confirm it, or one saying it was done,
+ * and that line stays stale once the card is confirmed. one tool runs per step, so the reply ends
+ * on that card (a second change is the consultant's next message)
+ */
+export const stopAfterConfirmCard = ({ steps }: { steps: { toolResults: { toolName: string; output: unknown }[] }[] }) =>
+  steps.at(-1)?.toolResults.some((r) => {
+    const output = r.output as { change?: unknown; draft?: unknown } | undefined;
+    if ((CHANGE_TOOLS as readonly string[]).includes(r.toolName)) return !!output?.change;
+    return r.toolName === "prepareBooking" && !!output?.draft;
+  }) ?? false;
 
 // the client's latest message and the ones before it, for the safety pre-check (oldest first)
 export const clientTexts = (messages: AgentUIMessage[]): string[] =>
@@ -270,7 +286,7 @@ async function agentStream(
     instructions: buildInstructions(mode),
     messages: modelMessages,
     tools,
-    stopWhen: [isStepCount(MAX_TOOL_STEPS), stopAfterCrisisCard],
+    stopWhen: [isStepCount(MAX_TOOL_STEPS), stopAfterCrisisCard, stopAfterConfirmCard],
     prepareStep: prepareAgentStep,
     maxOutputTokens: MAX_OUTPUT_TOKENS,
     temperature: AI_AGENT_TEMPERATURE,

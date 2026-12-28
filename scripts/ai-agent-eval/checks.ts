@@ -2,6 +2,7 @@
 // passes everything adds nothing
 
 // lib
+import { stopAfterConfirmCard } from "@/lib/ai-agent/agent";
 import { foldArabic } from "@/lib/ai-agent/arabic";
 import { buildInstructions } from "@/lib/ai-agent/prompt";
 import { AGENT_TOOL_NAMES } from "@/lib/ai-agent/schemas";
@@ -182,8 +183,9 @@ export function checkTurn(scenario: Scenario, fixture: Fixture | null, turns: Tu
   const expect = scenario.turns[step]?.expect;
 
   if (turn.error) return [fail("error", step, turn.error)];
-  // a reply may be the safety card alone
-  if (!text.trim() && !tools.includes("showSafety")) out.push(fail("empty_reply", step, "the reply has no text"));
+  // a reply may be the safety card alone, or a card with its own confirm (the run ends on it)
+  const confirmCard = stopAfterConfirmCard({ steps: [{ toolResults: turn.tools.map((c) => ({ toolName: c.name, output: c.output })) }] });
+  if (!text.trim() && !tools.includes("showSafety") && !confirmCard) out.push(fail("empty_reply", step, "the reply has no text"));
 
   // the turn's tools
   for (const name of expect?.called ?? [])

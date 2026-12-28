@@ -152,6 +152,9 @@ export const BOOKING_SUMMARY = {
   name: "الاسم",
   terms: "أوافق على",
   termsLink: "الشروط والأحكام",
+  // the card's own instruction, above its fields (hidden once the payment link shows)
+  hint: "راجع الحجز، ووافق على الشروط، واضغط تأكيد والدفع",
+  hintWithName: "راجع الحجز، واكتب اسمك، ووافق على الشروط، واضغط تأكيد والدفع",
   confirm: "تأكيد والدفع",
   confirming: "لحظة…",
   expiry: (minutes: number) => `الملخص صالح ${minutes} دقيقة`,

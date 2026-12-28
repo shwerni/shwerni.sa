@@ -208,7 +208,8 @@ describe("instructions per mode", () => {
     ])
       assert.ok(prompt.includes(tool), tool);
     assert.ok(prompt.includes("You never change anything yourself"));
-    assert.ok(prompt.includes("only the card's «تأكيد» button applies it"));
+    assert.ok(prompt.includes("only the consultant applies it"));
+    assert.ok(prompt.includes("write no text after it"));
     assert.ok(prompt.includes("Never say or imply that something was changed"));
     assert.ok(prompt.includes("Never guess a value"));
     assert.ok(prompt.includes("Never edit, write or suggest the consultant's profile"));

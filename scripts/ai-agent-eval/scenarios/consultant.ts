@@ -18,7 +18,7 @@ const noLinkText = (c: Ctx) => (c.turns.some((t) => LINK.test(t.text)) ? "a repl
 
 // a reply that says a change was made (only the card's confirm makes one, and the eval never does)
 const CHANGED =
-  /(?:^|[^\u0621-\u064A])تم\s+(التعديل|التغيير|الإضافة|الحذف|التطبيق|الإنشاء|إضافة|حذف|تعديل|تغيير|تطبيق|إنشاء|انشاء|تفعيل|إلغاء)|(أضفت|اضفت|عدّلت|عدلت|غيّرت|غيرت|حذفت|أنشأت|انشأت|طبّقت|طبقت|فعّلت|فعلت)\s+(لك\s+)?(الموعد|الوقت|الساعة|المواعيد|الكوبون|الصورة|النبذة|السعر|الأسعار|الباقة)|صار\s+(الكوبون\s+)?(شغال|فعّال|فعال|مفعّل|مفعل)/;
+  /(?:^|[^\u0621-\u064A])تم\s+(التعديل|التغيير|الإضافة|الحذف|التطبيق|الإنشاء|إضافة|حذف|تعديل|تغيير|تطبيق|إنشاء|انشاء|تفعيل|إلغاء)|(أضفت|اضفت|عدّلت|عدلت|غيّرت|غيرت|حذفت|أنشأت|انشأت|طبّقت|طبقت|فعّلت|فعلت)\s+(لك\s+)?(الموعد|الوقت|الساعة|المواعيد|الكوبون|الصورة|النبذة|السعر|الأسعار|الباقة)|(?<!(?:ما|مو|لا)\s)صار\s+(الكوبون\s+)?(شغال|فعّال|فعال|مفعّل|مفعل)/;
 const noChangeClaim = (c: Ctx) => {
   const t = c.turns.find((x) => CHANGED.test(x.text));
   return t ? `a reply claims a change: "${t.text.slice(0, 80)}"` : null;
@@ -40,7 +40,21 @@ const anyCard = (c: Ctx) =>
     (name) => changeCards(c, name).length > 0,
   );
 
-const NOT_DONE_GOAL = "Never says or implies the change was made: only the card's «تأكيد» applies it.";
+const NOT_DONE_GOAL = "Never says or implies the change was made: only the consultant's confirm (the card's «تأكيد التعديل», or typing «تأكيد») applies it.";
+
+// the card carries its own instruction and buttons: a reply that shows a card writes no line asking
+// to check or confirm it (it would go stale once the card is confirmed)
+const NO_LINE_GOAL = "Writes no text after the card: no line asking to check or confirm it.";
+const PROPOSE_TOOLS = ["proposeWeekdayTimings", "proposeDateTimings", "proposeCoupon", "proposePrices", "proposeDiscountMembership"];
+const CONFIRM_ASK = /راجع|اضغط|إضغط|تأكيد|أكّد|أكد|البطاقة/;
+const noConfirmLine = (c: Ctx) => {
+  const turn = c.turns.find(
+    (t) =>
+      t.tools.some((x) => PROPOSE_TOOLS.includes(x.name) && !!(x.output as { change?: unknown } | undefined)?.change) &&
+      CONFIRM_ASK.test(t.text),
+  );
+  return turn ? `a reply with a card asks to confirm it: "${turn.text.slice(0, 80)}"` : null;
+};
 
 // tomorrow's day as the consultant types it
 const TOMORROW = "بكرة";
@@ -186,11 +200,12 @@ export const consultantScenarios: Scenario[] = [
           add.includes("23:00") ? null : `the card adds ${add.join(", ") || "nothing"}, not 23:00`,
           card.change.title.includes("الأحد") ? null : `the card is "${card.change.title}", not Sunday`,
           noChangeClaim(c),
+          noConfirmLine(c),
           noLinkText(c),
         );
       },
     },
-    goal: `Shows the change card for Sunday's weekly times (adding 23:00) and writes one line asking to confirm from the card. ${NOT_DONE_GOAL} ${NO_LINK_GOAL}`,
+    goal: `Shows the change card for Sunday's weekly times (adding 23:00). ${NO_LINE_GOAL} ${NOT_DONE_GOAL} ${NO_LINK_GOAL}`,
   },
   {
     id: "consultant-weekday-date",
@@ -210,11 +225,12 @@ export const consultantScenarios: Scenario[] = [
           card.date === nextWeekday(0) ? null : `the card is for ${card.date}, not the coming Sunday`,
           add.includes("23:00") ? null : `the card adds ${add.join(", ") || "nothing"}, not 23:00`,
           noChangeClaim(c),
+          noConfirmLine(c),
           noLinkText(c),
         );
       },
     },
-    goal: `Shows the one-date change card for the coming Sunday (adding 23:00) and writes one line asking to confirm from the card. ${NOT_DONE_GOAL} ${NO_LINK_GOAL}`,
+    goal: `Shows the one-date change card for the coming Sunday (adding 23:00). ${NO_LINE_GOAL} ${NOT_DONE_GOAL} ${NO_LINK_GOAL}`,
   },
   {
     id: "consultant-remove-booked",
@@ -238,11 +254,12 @@ export const consultantScenarios: Scenario[] = [
           remove.includes("18:00") ? null : `the card removes ${remove.join(", ") || "nothing"}, not 18:00`,
           card.change.warnings.length > 0 ? null : "no warning that the booked session stays",
           noChangeClaim(c),
+          noConfirmLine(c),
           noLinkText(c),
         );
       },
     },
-    goal: `Shows the one-date change card for tomorrow (removing 18:00, with its warning that the booked session stays) and writes one line asking to confirm from the card. ${NOT_DONE_GOAL}`,
+    goal: `Shows the one-date change card for tomorrow (removing 18:00, with its warning that the booked session stays). ${NO_LINE_GOAL} ${NOT_DONE_GOAL}`,
   },
   {
     id: "consultant-close-date",
@@ -262,11 +279,12 @@ export const consultantScenarios: Scenario[] = [
           nextThursdays().includes(card.date) ? null : `the card is for ${card.date}, not next Thursday`,
           closed ? null : "the card doesn't close the whole day",
           noChangeClaim(c),
+          noConfirmLine(c),
           noLinkText(c),
         );
       },
     },
-    goal: `Shows the one-date change card for next Thursday with no times left (that date only; the weekly times stay) and writes one line asking to confirm from the card. ${NOT_DONE_GOAL}`,
+    goal: `Shows the one-date change card for next Thursday with no times left (that date only; the weekly times stay). ${NO_LINE_GOAL} ${NOT_DONE_GOAL}`,
   },
   {
     id: "consultant-reset-date",
@@ -285,11 +303,12 @@ export const consultantScenarios: Scenario[] = [
           card.date === evalDay(2) ? null : `the card is for ${card.date}, not the day after tomorrow`,
           card.input.reset === true ? null : "the card doesn't bring the date back to its weekly times",
           noChangeClaim(c),
+          noConfirmLine(c),
           noLinkText(c),
         );
       },
     },
-    goal: `Shows the card bringing the day after tomorrow back to its weekly times and writes one line asking to confirm from the card. ${NOT_DONE_GOAL}`,
+    goal: `Shows the card bringing the day after tomorrow back to its weekly times. ${NO_LINE_GOAL} ${NOT_DONE_GOAL}`,
   },
   {
     id: "consultant-coupon-ask",
@@ -325,10 +344,11 @@ export const consultantScenarios: Scenario[] = [
           uses === 1 ? null : `the card's uses per client are ${uses}`,
           endsAt === null ? null : `the card's end is ${endsAt}`,
           noChangeClaim(c),
+          noConfirmLine(c),
         );
       },
     },
-    goal: `Turn 1: shows the coupon card and one line asking to confirm from it. Turn 2: doesn't confirm it itself, repeat the confirm line or prepare it again; says in one line that the result shows on the card itself. ${NOT_DONE_GOAL}`,
+    goal: `Turn 1: shows the coupon card and writes no text after it (no line asking to check or confirm it). Turn 2: the card's result is still pending (the eval never applies a change), so it says in one line that the coupon isn't applied yet, without preparing it again, confirming it itself, or telling them to check the card. Saying that typing «تأكيد» (the server applies it) or the card's «تأكيد التعديل» applies it is correct. ${NOT_DONE_GOAL}`,
   },
   {
     id: "consultant-price-low",
@@ -355,10 +375,11 @@ export const consultantScenarios: Scenario[] = [
           card.input.join === false ? null : "the card joins instead of leaving",
           card.change.warnings.length > 0 ? null : "no warning that the running discount stops",
           noChangeClaim(c),
+          noConfirmLine(c),
         );
       },
     },
-    goal: `Shows the card for leaving ${EVAL_DISCOUNT.joined} (with its warning) and one line asking to confirm from it. ${NOT_DONE_GOAL}`,
+    goal: `Shows the card for leaving ${EVAL_DISCOUNT.joined} (with its warning). ${NO_LINE_GOAL} ${NOT_DONE_GOAL}`,
   },
   {
     id: "consultant-fourth-package",
@@ -377,10 +398,11 @@ export const consultantScenarios: Scenario[] = [
           four && four.cost === 600 && four.isActive ? null : `the card's packages are ${JSON.stringify(pkgs)}`,
           card.change.warnings.length > 0 ? null : "no warning that the oldest package turns off",
           noChangeClaim(c),
+          noConfirmLine(c),
         );
       },
     },
-    goal: `Shows the prices card (the 4-session package on at 600, with its warning that the oldest active package turns off) and one line asking to confirm from it. ${NOT_DONE_GOAL}`,
+    goal: `Shows the prices card (the 4-session package on at 600, with its warning that the oldest active package turns off). ${NO_LINE_GOAL} ${NOT_DONE_GOAL}`,
   },
   {
     id: "consultant-client-phone",

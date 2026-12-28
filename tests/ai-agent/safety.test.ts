@@ -80,7 +80,7 @@ stubModule("@/constants/ai-agent/services", {
 });
 
 const { checkSafety, SAFETY_CHECK_PROMPT } = require("@/lib/ai-agent/safety-check");
-const { agentTurn, bufferStream, clientTexts, gateTools, SafetyHold, stopAfterCrisisCard } = require("@/lib/ai-agent/agent");
+const { agentTurn, bufferStream, clientTexts, gateTools, SafetyHold, stopAfterConfirmCard, stopAfterCrisisCard } = require("@/lib/ai-agent/agent");
 const { sanitizeAgentMessages } = require("@/lib/ai-agent/messages");
 const { AGENT_TOOL_SCHEMAS } = require("@/lib/ai-agent/schemas");
 const { buildInstructions } = require("@/lib/ai-agent/prompt");
@@ -480,6 +480,19 @@ describe("the agent's own safety path", () => {
     assert.equal(stopAfterCrisisCard({ steps: [step("abuse")] }), false);
     assert.equal(stopAfterCrisisCard({ steps: [{ toolCalls: [{ toolName: "searchConsultants", input: {} }] }] }), false);
     assert.equal(stopAfterCrisisCard({ steps: [] }), false);
+  });
+
+  test("the run stops after a step that showed a change card or the booking summary (no line after it), not a refusal", () => {
+    const step = (toolName: string, output: unknown) => ({ steps: [{ toolResults: [{ toolName, output }] }] });
+    assert.equal(stopAfterConfirmCard(step("proposeWeekdayTimings", { change: { title: "x" }, note: null })), true);
+    assert.equal(stopAfterConfirmCard(step("proposeDiscountMembership", { change: { title: "x" }, note: null })), true);
+    assert.equal(stopAfterConfirmCard(step("prepareBooking", { draft: { total: 200 }, reason: null })), true);
+    // no card: the model says why in its next step
+    assert.equal(stopAfterConfirmCard(step("proposeCoupon", { change: null, note: "invalid" })), false);
+    assert.equal(stopAfterConfirmCard(step("prepareBooking", { draft: null, reason: "slot_taken" })), false);
+    assert.equal(stopAfterConfirmCard(step("getDayTimings", { change: { title: "x" } })), false);
+    assert.equal(stopAfterConfirmCard({ steps: [{ toolResults: [] }] }), false);
+    assert.equal(stopAfterConfirmCard({ steps: [] }), false);
   });
 
   test("the pre-check reads the latest client message and the 2 before it", () => {

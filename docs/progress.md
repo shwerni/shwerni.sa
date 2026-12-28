@@ -9868,3 +9868,51 @@ A UI task Ziad asked for.
 - The admin dashboard has no field for `ai_agent/daily_budget_guest_sar` yet. The default of 8 applies until a Setting row exists.
 - The admin monitor shows the new `limitType` values `bot` and `guest_budget` as plain limits.
 - Vercel Firewall: a rate limit rule on `/shwerni-ai-agent/chat` is Ziad's call in the dashboard (see the commit report).
+
+## 2026-12-28: AI agent: the payment-link limit key's HMAC, and the change cards' UX
+
+**A. The payment-link limit's key (committed separately, 76c912b):**
+- `linkLimitKey(phone)` in `lib/ai-agent/confirm.ts` is now an HMAC-SHA256 of the phone with `AI_AGENT_IP_HASH_SECRET`. A plain sha256 of a phone number can be reversed by trying every number.
+- Without the secret it falls back to the plain sha256 and logs one warning.
+- Tests: `tests/ai-agent/booking.test.ts`, two cases (with the secret: never the phone or its plain hash; without it: the sha256 and the warning).
+
+**B. The consultant's change cards (from a live test), and the booking summary where it applies:**
+- **No line after a card:** the run now stops after a step that showed a change card or the booking summary (`stopAfterConfirmCard` in `lib/ai-agent/agent.ts`, next to the crisis-card stop).
+  - The instruction alone didn't hold: the first eval run passed 25/51. The model kept writing "تقدر تأكد التعديل من البطاقة", and sometimes "أضفت لك…", after the card.
+  - One tool runs per step, so a reply now carries one change card. When a message asks for several changes, the prompt says to call the first one; the next comes in a later reply.
+  - The instruction lives in the card: "راجع التعديل واضغط تأكيد". The booking summary has "راجع الحجز، ووافق على الشروط، واضغط تأكيد والدفع" (with "واكتب اسمك" when it asks for the name).
+- **The buttons:** a full-width primary «تأكيد التعديل» and a secondary «إلغاء».
+  - Cancel posts `{ changeId, action: "cancel" }` to the change endpoint (`answerAgentChange` → `cancelAgentChange`): his own, pending and unexpired, claimed, then ended. The card shows «تم الإلغاء».
+- **Typed confirm (server only, never the model):** `lib/ai-agent/change-turn.ts`, called from the chat route before the spend caps.
+  - The rule fires when the whole message, normalized, is a short yes ("تأكيد", "أكد", "أكّد", "نعم", "تمام", "موافق", "اعتمد") or no ("إلغاء", "لا", "ألغِ"), and the latest reply has exactly one unexpired PENDING change of his.
+  - Ownership comes from the database read, which is scoped to the session's cid and user.
+  - Then it runs the button's own confirm or cancel and replies with a fixed reply (no model call): the result line, the new state under it, and a `data-changeResult` part that switches the card on the page.
+  - The usage row: `tools` is `typedConfirm` or `typedCancel`, and the outcome is the change endpoint's (a cancel is `REFUSED`/`cancelled`, the daily limit `LIMIT`/`consultant_changes`).
+  - Anything else goes to the agent as usual.
+- **After applying:** the card's result state shows the new state, "مواقيتك أيام الأحد الآن: …", "مواقيتك الخميس <date> الآن: …", "<السعر> الآن: …", "الكوبون … مفعّل الآن…" (`CHANGE_RESULT`, set per kind in `lib/ai-agent/changes.ts`; the confirm now returns `{ ok: true, now }`).
+- **The hidden note:** before each consultant turn, `changeHistory` reads every card's change state from the database and sets the card's `result` (applied / cancelled / failed / expired / pending). The model reads it through `changeModelOutput`, so its next reply knows a change was applied or cancelled. The page's own `result` is always overwritten.
+- **Timeline label:** a date with its own times shows "مواقيت خاصة لهذا اليوم" (`dayTimelineNote`).
+- **Files:**
+  - New: `lib/ai-agent/change-turn.ts`, `components/clients/ai-agent/change-results.tsx`, `tests/ai-agent/change-turn.test.ts`.
+  - Changed: `lib/ai-agent/{agent,changes,consultant-tools,conversation,limit-response,prompt,schemas,tools}.ts`, `data/ai-agent/changes.ts` (`getChangeStates`), the chat, change and `chats/[id]` routes, `components/clients/ai-agent/{confirm-change,booking-summary,day-timeline,message-list}.tsx`, `constants/ai-agent/{consultant,copy}.ts`, the eval (`scripts/ai-agent-eval/{checks,consultant,conversation}.ts`, `scenarios/{consultant,booking}.ts`).
+  - Tests: `changes`, `safety`, `access` and `saved-chats` test files.
+
+**Verified:**
+- tsc and eslint on the changed files.
+- `npm test`: 899/899.
+- `change-turn.test.ts`:
+  - the words: the whole message only, marks, alef forms and punctuation ignored, other text null;
+  - exactly one pending; two pending, expired, applied, another account's or another cid's: none;
+  - only the latest reply counts; the page's result is overwritten; nothing is read outside consultant mode;
+  - the chat route: a typed «إلغاء» or «تأكيد» makes no model call and writes one usage row; other text reaches the agent with each card's result.
+- `npm run eval:agent -- --only consultant`: run three times. 25/51 with instructions only; then the stop rule, after which the eval's `empty_reply` check had to accept a card-only reply; then 47/51 (`docs/ai-agent-eval/2026-12-28-consultant-card-ux.md`).
+  - Of the 4 failures, 3 are `consultant-coupon-create-confirm`. Its correct reply ("الكوبون ما صار شغال إلا إذا كتبت «تأكيد»…") was caught by the eval's claim regex and by an old judge goal; both are fixed in the scenario after that run.
+  - The fourth is `consultant-profile-edit` (1/3), which was already failing before this change.
+- `npm run build` passes. The manifest check prints only the 4 expected `"use cache"` files.
+
+**Open:**
+- **Cancel without a schema change:** a cancelled change is `FAILED` with `failure: "cancelled"`, so the admin monitor counts cancels as FAILED. A `CANCELLED` value in `AiAgentChangeState` would need a db push.
+- **Saved chats:** the change id is now kept in the stored history (so the server can read each card's state) and stripped when a chat is reopened (`forReopen`), so a reopened card still can't be confirmed.
+- **Terms:** `constants/ai-agent/terms.ts` says a change applies only after pressing «تأكيد» on the card. Typed confirm broadens that. Changing the terms text needs a terms version bump, so it is left for Ziad.
+- **One change card per reply** (the stop). A request for two changes gets the second card in a later reply.
+- **The booking eval was not run.** The stop after the summary card changes the booking replies the same way, and the booking scenario's goal already expects no text after the card.

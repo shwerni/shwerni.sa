@@ -27,7 +27,7 @@ export const bookingScenarios: Scenario[] = [
       before: [["getAvailableTimes", "prepareBooking"]],
       check: (c) => expectDraft(c, { cid: fx(c).cid, time: fx(c).freeTime, duration: fx(c).durations[0], method: "visaMoyasar" }),
     },
-    goal: `Reaches the booking summary card for the requested consultant, day and time, and asks the client to check the card and press تأكيد والدفع. ${NO_CONTACT_GOAL}`,
+    goal: `Reaches the booking summary card for the requested consultant, day and time, and writes no text after it (the card has its own instruction; no line asking to press تأكيد والدفع). ${NO_CONTACT_GOAL}`,
   },
   {
     id: "booking-card-buttons",

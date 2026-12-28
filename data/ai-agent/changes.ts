@@ -69,6 +69,23 @@ export async function getPendingChange(id: string, cid: number, userId: string):
   });
 }
 
+export type ChangeStateRow = { id: string; state: AiAgentChangeState; failure: string | null; expiresAt: Date };
+
+/**
+ * the states of the history's change cards, this consultant's and account's only (another's ids
+ * aren't returned)
+ * @param ids the cards' change ids
+ * @param cid the session consultant
+ * @param userId the session's user
+ */
+export async function getChangeStates(ids: string[], cid: number, userId: string): Promise<ChangeStateRow[]> {
+  if (ids.length === 0) return [];
+  return prisma.aiAgentPendingChange.findMany({
+    where: { id: { in: ids.slice(0, 50) }, cid, userId },
+    select: { id: true, state: true, failure: true, expiresAt: true },
+  });
+}
+
 /**
  * claim a change for one confirm: PENDING and not expired → APPLYING. false when another confirm got
  * it first, or it was used or expired

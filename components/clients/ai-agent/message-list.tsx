@@ -6,6 +6,7 @@ import { UserBubble } from "@/components/clients/ai-agent/user-bubble";
 import { ErrorState } from "@/components/clients/ai-agent/error-state";
 import { TypingIndicator } from "@/components/clients/ai-agent/typing-indicator";
 import { AssistantMessage, AssistantShell } from "@/components/clients/ai-agent/assistant-message";
+import { ChangeResultsProvider, changeResultsOf } from "@/components/clients/ai-agent/change-results";
 
 // constants
 import { AGENT_ERRORS } from "@/constants/ai-agent/copy";
@@ -38,7 +39,7 @@ export function MessageList({ messages, status, error, onSend, onRetry }: Props)
   const last = messages[messages.length - 1];
 
   return (
-    <>
+    <ChangeResultsProvider value={changeResultsOf(messages)}>
       {messages.map((m, i) =>
         m.role === "user" ? (
           <UserBubble key={m.id} text={textOf(m)} />
@@ -61,6 +62,6 @@ export function MessageList({ messages, status, error, onSend, onRetry }: Props)
       )}
 
       {status === "error" && error && <ErrorState message={errorCopy(error)} onRetry={onRetry} />}
-    </>
+    </ChangeResultsProvider>
   );
 }

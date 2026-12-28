@@ -17,7 +17,7 @@ import { timeZone } from "@/utils/date";
 import { defaultPricingSettings } from "@/constants/pricing";
 
 // prisma types
-import { DiscountType } from "@/lib/generated/prisma/enums";
+import { AiAgentChangeState, DiscountType } from "@/lib/generated/prisma/enums";
 
 // types
 import type { ConsultantOrderRow } from "@/data/ai-agent/consultant";
@@ -137,6 +137,11 @@ export const evalChangeSource: AgentChangeSource = {
     return { id };
   },
   load: async () => null,
+  // the cards the eval showed are still waiting (it never confirms one)
+  states: async (ids) =>
+    ids
+      .filter((id) => pending.has(id))
+      .map((id) => ({ id, state: AiAgentChangeState.PENDING, failure: null, expiresAt: new Date(Date.now() + 600_000) })),
   claim: async () => false,
   finish: never,
   weekdayTimes: async (cid) => (cid === EVAL_CONSULTANT_CID ? [...WEEKLY_TIMES] : []),

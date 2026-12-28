@@ -14,13 +14,15 @@ import { spendCheck } from "@/lib/ai-agent/budget";
 import { agentHuman, botClient, logBotUsage } from "@/lib/ai-agent/bot-guard";
 import { getAgentClient, guestCookieOptions, isGuestId, newGuestId, type AgentClient } from "@/lib/ai-agent/client";
 import { openSavedChat, saveClientTurn, saveReply } from "@/lib/ai-agent/conversation";
-import { limitResponse, limitStream, unavailableStream } from "@/lib/ai-agent/limit-response";
+import { CHANGE_USAGE_LIMITS, changeHistory, typedChange, typedReplyParts } from "@/lib/ai-agent/change-turn";
+import { changeUsageResult } from "@/lib/ai-agent/changes";
+import { fixedStream, limitResponse, limitStream, unavailableStream } from "@/lib/ai-agent/limit-response";
 import { sanitizeAgentMessages, savedChatBody } from "@/lib/ai-agent/messages";
 import { hasAgentAccess } from "@/lib/ai-agent/preview";
 import { meterReply, withFinishedMessage } from "@/lib/ai-agent/reply-stream";
 import { createAgentTools, toolsForMode } from "@/lib/ai-agent/tools";
 import { endMeter, errorLineOf, ipHashOf, newTurnMeter } from "@/lib/ai-agent/usage";
-import { logUsage, turnOutcome, type UsageOutcome } from "@/lib/ai-agent/usage-log";
+import { endpointOutcome, logUsage, turnOutcome, type UsageOutcome } from "@/lib/ai-agent/usage-log";
 import { getClientIp, rateLimit } from "@/lib/rate-limit";
 
 // constants
@@ -44,6 +46,10 @@ export const maxDuration = 60;
 // an error answer: the codes the page maps to its copy (constants/ai-agent/copy.ts)
 const fail = (error: "not_found" | "rate_limited" | "invalid_input" | "server_error", status: number) =>
   NextResponse.json({ error }, { status, headers: { "Cache-Control": "no-store" } });
+
+// a message's text (the client's typed words)
+const textOf = (message: AgentUIMessage | undefined) =>
+  (message?.parts ?? []).map((p) => (p.type === "text" ? p.text : "")).join("");
 
 // the daily message cap a client is over, or null: a signed-in account counts per user; a guest
 // per guest cookie and per ip (a cleared cookie doesn't reset the ip's count)
@@ -141,6 +147,27 @@ async function turn(
   const daily = await overDailyMessages(client);
   if (daily) return fixedReply(limitStream(guest, LIMIT_REASONS.messages), { outcome: AiAgentOutcome.LIMIT, limitType: daily });
 
+  // a consultant's change cards: what became of each (the model's history), and a typed «تأكيد» /
+  // «إلغاء» on the latest reply's one pending change, answered with the card's own result (no
+  // model call). a failed read leaves the cards without a result and the agent answers
+  let history = messages;
+  if (client.mode === "consultant") {
+    try {
+      const changes = await changeHistory(messages, client);
+      history = changes.messages;
+      const typed = await typedChange(textOf(messages.at(-1)), changes.pending, client);
+      if (typed) {
+        meter.tools = [typed.action === "confirm" ? "typedConfirm" : "typedCancel"];
+        return fixedReply(
+          fixedStream(typedReplyParts(typed.changeId, typed.result)),
+          endpointOutcome(changeUsageResult(typed.result), CHANGE_USAGE_LIMITS),
+        );
+      }
+    } catch (error) {
+      console.error(`[ai-agent] change history: ${errorLineOf(error)}`);
+    }
+  }
+
   // the spend caps (the usage log; a failed read lets the turn run)
   const spend = await spendCheck(client, ipHash).catch((error) => {
     console.error(`[ai-agent] spend check: ${errorLineOf(error)}`);
@@ -156,7 +183,7 @@ async function turn(
 
   try {
     // the safety pre-check, then the agent (or the fixed safety reply)
-    return await agentTurn(messages, tools, request.signal, client.mode, { onReply: chat?.onReply, meter });
+    return await agentTurn(history, tools, request.signal, client.mode, { onReply: chat?.onReply, meter });
   } catch (error) {
     console.error(`[ai-agent] turn: ${errorLineOf(error)}`);
     meter.errorCode = "server_error";

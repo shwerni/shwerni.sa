@@ -27,6 +27,7 @@ import {
   countAppliedChanges,
   createPendingChange,
   finishPendingChange,
+  getChangeStates,
   getDayOverride,
   getHeldSessionsAt,
   getOwnCoupon,
@@ -53,6 +54,7 @@ import {
   CHANGE_CARD,
   CHANGE_ERRORS,
   CHANGE_LINES,
+  CHANGE_RESULT,
   CHANGE_WARNINGS,
   WEEKDAY_LABELS,
 } from "@/constants/ai-agent/consultant";
@@ -108,6 +110,7 @@ export type AgentChangeSource = {
   appliedSince: (cid: number, since: Date) => Promise<number>;
   save: typeof createPendingChange;
   load: typeof getPendingChange;
+  states: typeof getChangeStates;
   claim: typeof claimPendingChange;
   finish: typeof finishPendingChange;
   weekdayTimes: typeof getWeekdayTimes;
@@ -146,6 +149,7 @@ export const dbChangeSource: AgentChangeSource = {
   appliedSince: countAppliedChanges,
   save: createPendingChange,
   load: getPendingChange,
+  states: getChangeStates,
   claim: claimPendingChange,
   finish: finishPendingChange,
   weekdayTimes: getWeekdayTimes,
@@ -193,6 +197,8 @@ type Plan = {
   subtitle: string | null;
   lines: Line[];
   warnings: string[];
+  // the new state once applied, as lines (the card's result and the typed confirm's reply)
+  result: string[];
   // the dashboard's save(s); false when one refused or failed
   apply: () => Promise<boolean>;
 };
@@ -305,6 +311,7 @@ const timingsKind: Kind<TimingsPayload> = {
             : []),
           ...booked.map((s) => CHANGE_WARNINGS.bookedStays(`${orderDateLabel(s.date, ctx.now.date)} ${timeToArabic(s.time)}`)),
         ].slice(0, MAX_CHANGE_WARNINGS),
+        result: [CHANGE_RESULT.times(CHANGE_RESULT.everyWeekday(day), timesList(after))],
         apply: () => ctx.source.setWeekdayTimes(ctx.userId, ctx.cid, p.weekday, after),
       },
     };
@@ -384,6 +391,7 @@ const dateTimingsKind: Kind<DateTimingsPayload> = {
           ...bookedTimes.map((t) => CHANGE_WARNINGS.bookedStays(when(t))),
           ...heldTimes.map((t) => CHANGE_WARNINGS.heldStays(when(t))),
         ].slice(0, MAX_CHANGE_WARNINGS),
+        result: [CHANGE_RESULT.times(orderDateLabel(p.date, ctx.now.date), timesList(after))],
         apply: () => (p.reset ? ctx.source.clearDayTimes(ctx.cid, p.date) : ctx.source.setDayTimes(ctx.cid, p.date, after)),
       },
     };
@@ -448,6 +456,7 @@ const couponCreateKind: Kind<CouponPayload> = {
           { label: CHANGE_LINES.visibility, before: null, after: c.isPublic ? CHANGE_LINES.public : CHANGE_LINES.private },
         ],
         warnings: [],
+        result: [CHANGE_RESULT.couponOn(c.code, c.discount)],
         apply: () => ctx.source.createCoupon(ctx.cid, c),
       },
     };
@@ -470,6 +479,7 @@ const couponDeleteKind: Kind<z.infer<typeof couponDeletePayload>> = {
         subtitle: null,
         lines: [{ label: CHANGE_LINES.code, before: `${coupon.code} · ${coupon.discount}٪`, after: CHANGE_LINES.deleted }],
         warnings: [CHANGE_WARNINGS.couponDeleted],
+        result: [CHANGE_RESULT.couponGone(coupon.code)],
         apply: () => ctx.source.deleteCoupon(coupon.code),
       },
     };
@@ -565,21 +575,24 @@ const pricesKind: Kind<PricesPayload> = {
       .filter(({ after, before: b }) => !b || b.cost !== after.cost || b.isActive !== after.isActive)
       .map(({ after, before: b }) => ({ label: CHANGE_LINES.packageOf(after.count), before: b ? packageLabel(b) : null, after: packageLabel(after) }));
 
+    const lines = [
+      ...changedCosts.map((m) => ({
+        label: CHANGE_LINES.price(m),
+        before: current[String(m)] !== undefined ? CHANGE_LINES.currency(current[String(m)]) : null,
+        after: CHANGE_LINES.currency(submitted[String(m)]),
+      })),
+      ...packageLines,
+    ].slice(0, 16);
+
     return {
       before,
       plan: {
         after: { costs: costsAfter, packages: packagesAfter },
         title: CHANGE_CARD.titles.PRICES,
         subtitle: null,
-        lines: [
-          ...changedCosts.map((m) => ({
-            label: CHANGE_LINES.price(m),
-            before: current[String(m)] !== undefined ? CHANGE_LINES.currency(current[String(m)]) : null,
-            after: CHANGE_LINES.currency(submitted[String(m)]),
-          })),
-          ...packageLines,
-        ].slice(0, 16),
+        lines,
         warnings: switchedOff.map(CHANGE_WARNINGS.packageOff),
+        result: lines.map((l) => CHANGE_RESULT.now(l.label, l.after)),
         // the packages page's saves, in its order: the prices, then each package
         apply: async () => {
           if (changedCosts.length > 0 && !(await ctx.source.setBaseCosts(ctx.cid, costsAfter)).success) return false;
@@ -621,6 +634,7 @@ const discountKind: Kind<z.infer<typeof discountPayload>> = {
         lines: [{ label: discount.name.slice(0, 60), before: state(discount.joined), after: state(join) }],
         // leaving a running campaign is allowed: it stops applying right away
         warnings: !join && running ? [CHANGE_WARNINGS.discountStops] : [],
+        result: [CHANGE_RESULT.now(discount.name.slice(0, 60), state(join))],
         apply: () => ctx.source.setDiscount(ctx.cid, did, join),
       },
     };
@@ -870,7 +884,7 @@ export async function confirmAgentChange(
     // 5. the dashboard's save(s), then the log
     if (await plan.apply()) {
       await source.finish(row.id, { applied: true, log: log(before, plan.after) });
-      return { ok: true };
+      return { ok: true, now: plan.result };
     }
 
     // a save that stopped part way (the prices, then each package): what is there now is logged
@@ -882,3 +896,59 @@ export async function confirmAgentChange(
     return end("server_error");
   }
 }
+
+// a cancelled change's failure code (the pending change ends FAILED with it: nothing applied)
+export const CANCELLED = "cancelled";
+
+/**
+ * the change card's "إلغاء": discard one pending change, once (the same claim as a confirm, so a
+ * confirm and a cancel never both run). nothing else is written and the daily limit doesn't count it
+ * @param body the request's json body ({ changeId })
+ * @param client the request's client (the session)
+ * @param source the database (the tests pass another)
+ */
+export async function cancelAgentChange(
+  body: unknown,
+  client: AgentClient,
+  source: AgentChangeSource = dbChangeSource,
+): Promise<ConfirmChangeResult> {
+  const me = sessionConsultant(client);
+  if (!me) return refused("not_found");
+  const parsed = confirmChangeInput.safeParse(body);
+  if (!parsed.success) return refused("invalid_input");
+
+  const row = await source.load(parsed.data.changeId, me.cid, me.userId);
+  if (!row || row.state !== AiAgentChangeState.PENDING || row.expiresAt.getTime() <= Date.now()) return refused("not_found");
+  if (!(await source.claim(row.id))) return refused("not_found");
+  try {
+    await source.finish(row.id, { applied: false, failure: CANCELLED });
+    return { ok: true, now: [], cancelled: true };
+  } catch (error) {
+    console.error(`[ai-agent] change ${row.id}: cancel: ${errorLineOf(error)}`);
+    return refused("server_error");
+  }
+}
+
+/**
+ * the change endpoint's answer: its action (a cancel, else a confirm)
+ * @param body the request's json body ({ changeId, action? })
+ * @param client the request's client (the session)
+ * @param source the database (the tests pass another)
+ */
+export function answerAgentChange(
+  body: unknown,
+  client: AgentClient,
+  source: AgentChangeSource = dbChangeSource,
+): Promise<ConfirmChangeResult> {
+  const parsed = confirmChangeInput.safeParse(body);
+  return parsed.success && parsed.data.action === "cancel"
+    ? cancelAgentChange(body, client, source)
+    : confirmAgentChange(body, client, source);
+}
+
+/**
+ * a change answer as the usage log reads it: a cancel is a refusal ("cancelled"), the rest as is
+ * @param result the confirm's or the cancel's answer
+ */
+export const changeUsageResult = (result: ConfirmChangeResult): { ok: true } | { ok: false; reason: string } =>
+  result.ok ? (result.cancelled ? { ok: false, reason: CANCELLED } : { ok: true }) : result;

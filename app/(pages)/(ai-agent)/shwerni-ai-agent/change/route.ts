@@ -8,7 +8,8 @@ import { AiAgentEndpoint } from "@/lib/generated/prisma/enums";
 import { errorLineOf } from "@/lib/ai-agent/usage";
 import { agentHuman, botClient, logBotUsage } from "@/lib/ai-agent/bot-guard";
 import { getAgentClient, type AgentClient } from "@/lib/ai-agent/client";
-import { confirmAgentChange } from "@/lib/ai-agent/changes";
+import { answerAgentChange, changeUsageResult } from "@/lib/ai-agent/changes";
+import { CHANGE_USAGE_LIMITS } from "@/lib/ai-agent/change-turn";
 import { hasAgentAccess } from "@/lib/ai-agent/preview";
 import { logEndpointUsage } from "@/lib/ai-agent/usage-log";
 import { getClientIp, rateLimit } from "@/lib/rate-limit";
@@ -28,11 +29,12 @@ const answer = (result: ConfirmChangeResult | { error: "not_found" }, status = 2
 const refuse = (reason: ChangeReason, status: number) =>
   answer({ ok: false, reason, message: CHANGE_ERRORS[reason] }, status);
 
-// POST /shwerni-ai-agent/change: the change card's "تأكيد", { changeId }. the preview cookie is the
-// access check (404 without it, like the page); the session decides everything else
-// (confirmAgentChange: his own approved consultant, his own pending change, once). the model is
-// never part of this. each answer past the burst limit writes a usage row (the daily changes limit
-// is a limit, other stops are refusals)
+// POST /shwerni-ai-agent/change: the change card's "تأكيد التعديل" or "إلغاء", { changeId,
+// action? }. the preview cookie is the access check (404 without it, like the page); the session
+// decides everything else (confirmAgentChange: his own approved consultant, his own pending change,
+// once; cancelAgentChange: his own pending change, once). the model is never part of this. each
+// answer past the burst limit writes a usage row (the daily changes limit is a limit, a cancel and
+// other stops are refusals)
 export async function POST(request: NextRequest) {
   const startedAt = Date.now();
   if (!hasAgentAccess(request.cookies.get(PREVIEW_COOKIE)?.value)) return answer({ error: "not_found" }, 404);
@@ -56,15 +58,13 @@ export async function POST(request: NextRequest) {
   let client: AgentClient | null = null;
   try {
     client = await getAgentClient(request.cookies.get(GUEST_COOKIE)?.value);
-    const result = await confirmAgentChange(body, client);
-    void logEndpointUsage(AiAgentEndpoint.CHANGE, client, startedAt, result, CHANGE_LIMITS);
+    const result = await answerAgentChange(body, client);
+    void logEndpointUsage(AiAgentEndpoint.CHANGE, client, startedAt, changeUsageResult(result), CHANGE_USAGE_LIMITS);
     return answer(result);
   } catch (error) {
     console.error(`[ai-agent] change: ${errorLineOf(error)}`);
-    if (client) void logEndpointUsage(AiAgentEndpoint.CHANGE, client, startedAt, { ok: false, reason: "server_error" }, CHANGE_LIMITS);
+    if (client)
+      void logEndpointUsage(AiAgentEndpoint.CHANGE, client, startedAt, { ok: false, reason: "server_error" }, CHANGE_USAGE_LIMITS);
     return refuse("server_error", 500);
   }
 }
-
-// the change's reasons that are limits, as the usage log names them
-const CHANGE_LIMITS: Record<string, string> = { limit: "consultant_changes" };

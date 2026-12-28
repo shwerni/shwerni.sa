@@ -12,7 +12,6 @@ import { tool } from "ai";
 // constants
 import {
   CHANGE_ERRORS,
-  CHANGE_REPLY,
   CONSULTANT_ACTION_LABELS,
   CONSULTANT_HELP,
   DASHBOARD_LINKS,
@@ -101,17 +100,30 @@ const sessionForModel = (s: ConsultantSession) => ({
 const SESSIONS_RULES =
   "Never write a link: the buttons on the card are the only way in. Share nothing about the client beyond the first name the card shows, and never guess their phone or details. Moving or cancelling a session isn't done here: customer service (getSupport with reason \"other\"). End with your line: no question after it.";
 
-const NOT_DONE = "Nothing is changed until they press «تأكيد» on the card: never say or imply it was changed, added, removed, deleted or saved.";
+const NOT_DONE = "Nothing is changed until they confirm it (the card's «تأكيد التعديل», or typing «تأكيد»): never say or imply it was changed, added, removed, deleted or saved.";
 
-// what the model reads of a propose tool's result: the card's fixed line, or why there is no card
+// a history card's result (set by the server from the database, change-turn.ts): what the model
+// may say about it now
+const CHANGE_STATE_NOTES: Record<NonNullable<ProposeOutput["result"]>, string> = {
+  applied: "The consultant confirmed this change and it was applied: the card's after values are in effect now. If it comes up, say it was applied; never ask them to confirm it or to check the card.",
+  cancelled: "The consultant cancelled this change: nothing was changed by it. Never ask them to confirm it.",
+  failed: "This change was not applied (its confirm stopped): nothing was changed by it. If they still want it, prepare it again.",
+  expired: "This card expired without a confirm: nothing was changed by it. If they still want it, prepare it again.",
+  pending: `This card still waits for their confirm: it is NOT applied yet, even if they say they pressed it. When they ask, say plainly in one line that it isn't applied yet and that typing «تأكيد» applies it. ${NOT_DONE}`,
+};
+
+// what the model reads of a propose tool's result: the card (no text after it: the card carries
+// its own instruction and buttons), what became of it, or why there is no card
 function changeModelOutput(output: ProposeOutput) {
   if (output.change) {
     return {
       type: "json" as const,
-      value: {
-        shown: output.change.title,
-        instruction: `The change card is shown with what changes and its confirm button. Write exactly this line and nothing else: "${CHANGE_REPLY.confirm}" ${NOT_DONE}`,
-      },
+      value: output.result
+        ? { shown: output.change.title, result: output.result, instruction: CHANGE_STATE_NOTES[output.result] }
+        : {
+            shown: output.change.title,
+            instruction: `The change card is shown with its own instruction and its «تأكيد التعديل» and «إلغاء» buttons. The reply ended with it: no text after a card, never a line asking them to check or confirm it. ${NOT_DONE}`,
+          },
     };
   }
   const instructions: Record<NonNullable<ProposeOutput["note"]>, string> = {

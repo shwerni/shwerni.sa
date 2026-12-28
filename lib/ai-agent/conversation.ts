@@ -103,18 +103,37 @@ const PROPOSE_TOOLS = ["proposeWeekdayTimings", "proposeDateTimings", "proposeCo
 // an object without one key
 const without = (value: object, key: string) => Object.fromEntries(Object.entries(value).filter(([k]) => k !== key));
 
-// a tool output without the ids a card confirms with
+// a tool output as saved: without the draft's id (a reopened summary can't be confirmed) and
+// without a change card's result (the server reads it again each turn). the change's id stays: the
+// next turn's history reads what became of the change, and a typed «تأكيد» finds it
+// (change-turn.ts); a reopened chat's page never gets it (forReopen)
 function outputForSave(name: string, output: unknown): unknown {
   if (!output || typeof output !== "object") return output;
   if (name === "prepareBooking") {
     const draft = (output as { draft?: object | null }).draft;
     return draft ? { ...output, draft: without(draft, "draftId") } : output;
   }
-  if (PROPOSE_TOOLS.includes(name)) {
-    const change = (output as { change?: object | null }).change;
-    return change ? { ...output, change: without(change, "changeId") } : output;
-  }
+  if (PROPOSE_TOOLS.includes(name)) return without(output, "result");
   return output;
+}
+
+/**
+ * a reopened chat's messages as the page gets them: change cards without their ids, so a reopened
+ * card can't be confirmed (it says it's from an earlier chat)
+ * @param messages the stored messages (storedMessages)
+ */
+export function forReopen(messages: AgentUIMessage[]): AgentUIMessage[] {
+  return messages.map((message) => ({
+    ...message,
+    parts: message.parts.map((part) => {
+      const name = toolNameOf(part.type);
+      if (!name || !PROPOSE_TOOLS.includes(name) || !("output" in part)) return part;
+      const output = part.output as { change?: object | null } | undefined;
+      return output?.change
+        ? ({ ...part, output: { ...output, change: without(output.change, "changeId") } } as typeof part)
+        : part;
+    }),
+  }));
 }
 
 // a tool's input as saved: the model wrote it from the client's text, so its strings are redacted too

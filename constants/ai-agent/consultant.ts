@@ -118,7 +118,15 @@ export const DAY_TIMELINE = {
   current: "الجلسة الحالية",
   empty: "ما فيه مواقيت لهذا اليوم",
   weekly: "المواقيت أسبوعية: تتكرر في نفس اليوم من كل أسبوع",
+  // the date has its own times (proposeDateTimings): not the weekly ones
+  ownTimes: "مواقيت خاصة لهذا اليوم",
 } as const;
+
+/**
+ * the day timeline's note: the date's own times, or the weekly note
+ * @param ownTimes the date has its own times (getDayTimings)
+ */
+export const dayTimelineNote = (ownTimes: boolean | undefined) => (ownTimes ? DAY_TIMELINE.ownTimes : DAY_TIMELINE.weekly);
 
 // the consultant's order buttons (each through the link checker, which checks his login again)
 export const CONSULTANT_ACTION_LABELS = {
@@ -157,8 +165,9 @@ export const WEEKDAY_LABELS = {
   SATURDAY: "السبت",
 } as const;
 
-// the change card (the write tools): what changes, before and after, its warnings, and "تأكيد".
-// only the card's button applies it, through /shwerni-ai-agent/change
+// the change card (the write tools): what changes, before and after, its warnings, its own
+// instruction, "تأكيد التعديل" and "إلغاء". only the card's buttons (or the consultant's typed
+// تأكيد / إلغاء, chat/route.ts) apply or cancel it, through confirmAgentChange / cancelAgentChange
 export const CHANGE_CARD = {
   titles: {
     WEEKDAY_TIMINGS: (day: string) => `مواقيت يوم ${day}`,
@@ -174,9 +183,13 @@ export const CHANGE_CARD = {
   before: "الحالي",
   after: "بعد التأكيد",
   none: "لا يوجد",
-  confirm: "تأكيد",
+  hint: "راجع التعديل واضغط تأكيد",
+  confirm: "تأكيد التعديل",
   confirming: "جارٍ التطبيق…",
+  cancel: "إلغاء",
+  cancelling: "جارٍ الإلغاء…",
   done: "تم تطبيق التعديل",
+  cancelled: "تم الإلغاء",
   expiry: (minutes: number) => `صالح للتأكيد خلال ${minutes} دقائق`,
   // a card from a reopened chat: no confirm (its pending change isn't kept)
   reopened: "هذه البطاقة من محادثة سابقة، اطلب التعديل من جديد إذا تحتاجه",
@@ -216,9 +229,20 @@ export const CHANGE_WARNINGS = {
   discountStops: "يتوقف الخصم على حجوزاتك فوراً، والحجوزات السابقة تبقى بسعرها",
 } as const;
 
-// the model's one line after a change card (fixed: the change waits for the card's confirm)
-export const CHANGE_REPLY = {
-  confirm: "راجع التعديل في البطاقة، واضغط «تأكيد» لتطبيقه.",
+// an applied change's new state (the card's result, and the typed confirm's reply)
+export const CHANGE_RESULT = {
+  times: (subject: string, times: string) => `مواقيتك ${subject} الآن: ${times}`,
+  everyWeekday: (day: string) => `أيام ${day}`,
+  couponOn: (code: string, discount: number) => `الكوبون ${code} مفعّل الآن بخصم ${discount}٪`,
+  couponGone: (code: string) => `تم حذف الكوبون ${code}`,
+  // a price, a package or a campaign: its label and its value now
+  now: (label: string, value: string) => `${label} الآن: ${value}`,
+} as const;
+
+// the reply to the consultant's typed «تأكيد» / «إلغاء» (no model call): the result, then the new state
+export const CHANGE_TYPED_REPLY = {
+  applied: "تم تطبيق التعديل.",
+  cancelled: "تم إلغاء التعديل، وما تغيّر شيء.",
 } as const;
 
 // why a confirm didn't apply (the card shows it; never the model)

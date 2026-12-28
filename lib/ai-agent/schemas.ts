@@ -705,7 +705,8 @@ export type AgentChangeKind = (typeof CHANGE_KINDS)[number];
 // the change card: what changes (before → after, built on the server) and its warnings. never the
 // payload: the confirm reads it from the database by the card's id
 export const agentChange = z.object({
-  // the card's confirm; a saved chat never keeps it (a reopened card can't be confirmed)
+  // the card's confirm; a reopened chat's page never gets it (a reopened card can't be confirmed;
+  // the saved history keeps it for the server's own reads, conversation.ts forReopen)
   changeId: z.string().min(1).max(40).optional(),
   kind: z.enum(CHANGE_KINDS),
   title: z.string().max(80),
@@ -733,8 +734,24 @@ export const CHANGE_NOTES = [
   "taken",
 ] as const;
 
+// what became of a card's pending change, for the model's history (set by the server from the
+// database before each consultant turn; never the page's): applied, cancelled, failed (a confirm
+// that stopped), expired (never confirmed), pending (still waiting for its تأكيد)
+export const CHANGE_STATES = ["applied", "cancelled", "failed", "expired", "pending"] as const;
+
+// the write tools whose cards carry a pending change
+export const CHANGE_TOOLS = [
+  "proposeWeekdayTimings",
+  "proposeDateTimings",
+  "proposeCoupon",
+  "proposePrices",
+  "proposeDiscountMembership",
+] as const;
+export type ChangeStateNote = (typeof CHANGE_STATES)[number];
+
 export const proposeChangeOutput = z.object({
   change: agentChange.nullable(),
+  result: z.enum(CHANGE_STATES).nullable().optional(),
   note: z.enum(CHANGE_NOTES).nullable(),
   // the server's own rule message (a price minimum, a coupon rule), for the model's one line
   message: z.string().max(200).nullable(),
@@ -778,9 +795,11 @@ export type ConfirmBookingResult =
   | { ok: true; url: string; method: AgentPaymentMethod; total: number; holdMinutes: number }
   | { ok: false; reason: ConfirmReason; message: string; alternatives: z.infer<typeof slot>[] };
 
-// the change card's confirm: the pending change's id only (everything else is read on the server)
+// the change card's confirm or cancel: the pending change's id only (everything else is read on
+// the server); no action is a confirm
 export const confirmChangeInput = z.object({
   changeId: z.string().min(1).max(40).regex(/^[a-z0-9]+$/i),
+  action: z.enum(["confirm", "cancel"]).optional(),
 });
 
 export const CHANGE_REASONS = [
@@ -795,7 +814,14 @@ export const CHANGE_REASONS = [
 ] as const;
 export type ChangeReason = (typeof CHANGE_REASONS)[number];
 
-export type ConfirmChangeResult = { ok: true } | { ok: false; reason: ChangeReason; message: string };
+// applied: the new state's lines (the card's result); cancelled: nothing changed
+export type ConfirmChangeResult =
+  | { ok: true; now: string[]; cancelled?: true }
+  | { ok: false; reason: ChangeReason; message: string };
+
+// a typed confirm's or cancel's result in its fixed reply (a data part): the card of that change
+// shows it too
+export type ChangeResultNote = { changeId: string; result: ConfirmChangeResult };
 
 // each tool's schemas, by name (the history sanitizer checks old tool parts with them)
 export const AGENT_TOOL_SCHEMAS = {

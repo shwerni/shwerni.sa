@@ -688,7 +688,7 @@ export function createAgentTools(
               coupon: output.draft.prices.couponPercent !== null,
               cardAsksForName: output.draft.contact === "name",
               instruction:
-                "The summary card is shown. In one short line, ask the client to check it, accept the terms and press تأكيد والدفع (and write their name in the card when cardAsksForName), for example \"هذا ملخص الحجز، راجعه واضغط تأكيد والدفع.\" Never say you prepared, changed or booked it, and ask nothing else. The booking is confirmed only after payment.",
+                "The summary card is shown with its own instruction (check it, accept the terms, press تأكيد والدفع; and write the name when cardAsksForName). Write no text after it: no line asking them to check, confirm or pay (it would stay above the payment link). Never say you prepared, changed or booked it, and ask nothing. The booking is confirmed only after payment.",
             }
           : {
               ready: false,

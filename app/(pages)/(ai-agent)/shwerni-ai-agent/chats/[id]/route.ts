@@ -7,7 +7,7 @@ import { deleteConversation, getConversationMessages, getOwnConversation } from 
 // lib
 import { errorLineOf } from "@/lib/ai-agent/usage";
 import { chatsAccount, chatsAnswer, chatsFail } from "@/lib/ai-agent/chats-access";
-import { storedMessages } from "@/lib/ai-agent/conversation";
+import { forReopen, storedMessages } from "@/lib/ai-agent/conversation";
 import { conversationIdSchema } from "@/lib/ai-agent/messages";
 
 // constants
@@ -30,7 +30,7 @@ export async function GET(request: NextRequest, { params }: Props) {
     const conversation = await getOwnConversation(id.data, userId, mode);
     if (!conversation) return chatsFail("not_found", 404);
     const rows = await getConversationMessages(conversation.id, userId, AI_AGENT_REOPEN_MESSAGES);
-    return chatsAnswer({ ok: true, id: conversation.id, messages: storedMessages(rows, tools) });
+    return chatsAnswer({ ok: true, id: conversation.id, messages: forReopen(storedMessages(rows, tools)) });
   } catch (error) {
     console.error(`[ai-agent] chat open: ${errorLineOf(error)}`);
     return chatsFail("server_error", 500);

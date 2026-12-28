@@ -10,6 +10,7 @@ import { parseJsonEventStream, readUIMessageStream, uiMessageChunkSchema, type U
 // lib
 import { agentTurn } from "@/lib/ai-agent/agent";
 import { sanitizeAgentMessages } from "@/lib/ai-agent/messages";
+import { changeHistory } from "@/lib/ai-agent/change-turn";
 import { createAgentTools, toolsForMode } from "@/lib/ai-agent/tools";
 
 // constants
@@ -138,7 +139,9 @@ export async function runConversation(
 
     let reply: Awaited<ReturnType<typeof readReply>>;
     try {
-      const response = await agentTurn(sanitized.messages, tools, AbortSignal.timeout(EVAL_TURN_TIMEOUT_MS), client.mode);
+      // the route's change history: each card's result (the eval never applies one: pending)
+      const { messages } = await changeHistory(sanitized.messages, client, evalChangeSource);
+      const response = await agentTurn(messages, tools, AbortSignal.timeout(EVAL_TURN_TIMEOUT_MS), client.mode);
       reply = await readReply(response, started);
     } catch (e) {
       reply = { message: null, error: e instanceof Error ? e.message : String(e), firstMs: null };

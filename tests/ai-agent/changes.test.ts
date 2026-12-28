@@ -13,6 +13,9 @@ const trap = new Proxy({}, { get: (_t, k) => (k === "__esModule" ? false : () =>
 stubModule("@/lib/database/db", { __esModule: true, default: trap, prismaAll: trap });
 
 const {
+  answerAgentChange,
+  cancelAgentChange,
+  changeUsageResult,
   confirmAgentChange,
   couponRequest,
   couponRuleError,
@@ -24,6 +27,7 @@ const {
   timingsRequest,
 } = require("@/lib/ai-agent/changes");
 const { createConsultantTools } = require("@/lib/ai-agent/consultant-tools");
+const { typedChange } = require("@/lib/ai-agent/change-turn");
 const { defaultPricingSettings } = require("@/constants/pricing");
 const { CHANGE_CARD } = require("@/constants/ai-agent/consultant");
 const { timeZone } = require("@/utils/date");
@@ -204,6 +208,13 @@ const ctx = { source, cid: MY_CID, userId: ME };
 const propose = (request: any) => proposeAgentChange(request, ctx);
 const confirm = (changeId: string, client: any = CONSULTANT) => confirmAgentChange({ changeId }, client, source);
 
+// an applied change, with its one new-state line ending in `tail`
+function assertApplied(result: any, tail: string) {
+  assert.equal(result.ok, true);
+  assert.equal(result.now.length, 1);
+  assert.ok(result.now[0].endsWith(tail), result.now[0]);
+}
+
 beforeEach(reset);
 
 // ---------------------------------------------------------------------------------------------
@@ -325,7 +336,7 @@ describe("proposeDateTimings", () => {
     const sunday = nextSunday();
     const closed = await propose(dateTimingsRequest({ date: sunday, closeDay: true }));
     assert.deepEqual(world.saved[0].after, { date: sunday, own: [] });
-    assert.deepEqual(await confirm(closed.change.changeId), { ok: true });
+    assertApplied(await confirm(closed.change.changeId), `الآن: ${CHANGE_CARD.none}`);
     assert.deepEqual(world.writes, [{ what: "dayTimes", cid: MY_CID, date: sunday, times: [] }]);
 
     const other = dayPlus(9);
@@ -333,7 +344,7 @@ describe("proposeDateTimings", () => {
     const reset = await propose(dateTimingsRequest({ date: sunday, reset: true }));
     assert.equal(reset.change.subtitle, CHANGE_CARD.backToWeekly);
     assert.deepEqual(world.saved[1].after, { date: sunday, own: null });
-    assert.deepEqual(await confirm(reset.change.changeId), { ok: true });
+    assertApplied(await confirm(reset.change.changeId), "الآن: 05:00 مساءً، 06:00 مساءً");
     assert.deepEqual(world.writes[1], { what: "clearDay", cid: MY_CID, date: sunday });
     assert.equal(world.own.has(key(sunday)), false);
   });
@@ -360,7 +371,7 @@ describe("proposeDateTimings", () => {
   test("confirm: his date's save with the session's cid, logged, once; a booking since the card: changed", async () => {
     const sunday = nextSunday();
     const out = await propose(dateTimingsRequest({ date: sunday, remove: ["17:00"] }));
-    assert.deepEqual(await confirm(out.change.changeId), { ok: true });
+    assertApplied(await confirm(out.change.changeId), "الآن: 06:00 مساءً");
     assert.deepEqual(world.writes, [{ what: "dayTimes", cid: MY_CID, date: sunday, times: ["18:00"] }]);
     assert.deepEqual(world.finished[0].log, {
       cid: MY_CID,
@@ -591,7 +602,7 @@ describe("confirmAgentChange", () => {
 
   test("his own pending change: the dashboard's save with the session's cid, logged, once", async () => {
     const id = await prepared();
-    assert.deepEqual(await confirm(id), { ok: true });
+    assert.deepEqual(await confirm(id), { ok: true, now: ["مواقيتك أيام الأحد الآن: 06:00 مساءً، 07:00 مساءً"] });
     assert.deepEqual(world.writes, [{ what: "times", userId: ME, cid: MY_CID, day: "SUNDAY", times: ["18:00", "19:00"] }]);
     const end = world.finished[0];
     assert.equal(end.applied, true);
@@ -690,7 +701,7 @@ describe("confirmAgentChange", () => {
 
   test("a coupon delete: his own coupon by its code, logged", async () => {
     const out = await propose(couponRequest({ action: "delete", code: "MINE20" }, today()));
-    assert.deepEqual(await confirm(out.change.changeId), { ok: true });
+    assert.deepEqual(await confirm(out.change.changeId), { ok: true, now: ["تم حذف الكوبون MINE20"] });
     assert.deepEqual(world.writes, [{ what: "delete", code: "MINE20" }]);
     assert.equal(world.finished[0].log.kind, "COUPON_DELETE");
   });
@@ -698,5 +709,71 @@ describe("confirmAgentChange", () => {
   test("stableJson: the stored state matches whatever the key order", () => {
     assert.equal(stableJson({ b: 1, a: { d: [1, { y: 2, x: 1 }], c: null } }), stableJson({ a: { c: null, d: [1, { x: 1, y: 2 }] }, b: 1 }));
     assert.notEqual(stableJson({ a: [1, 2] }), stableJson({ a: [2, 1] }));
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// cancel, and the typed yes / no
+// ---------------------------------------------------------------------------------------------
+describe("cancelAgentChange and the typed confirm", () => {
+  const prepared = async () => (await propose(timingsRequest({ weekday: "SUNDAY", add: ["19:00"] }))).change.changeId;
+
+  test("cancel: his own pending change ends as cancelled, nothing applied, no log; once", async () => {
+    const id = await prepared();
+    assert.deepEqual(await cancelAgentChange({ changeId: id }, CONSULTANT, source), { ok: true, now: [], cancelled: true });
+    assert.deepEqual(world.finished, [{ id, applied: false, failure: "cancelled" }]);
+    assert.equal(world.writes.length, 0);
+    // a cancelled card can't be confirmed or cancelled again
+    assert.equal((await confirm(id)).reason, "not_found");
+    assert.equal((await cancelAgentChange({ changeId: id }, CONSULTANT, source)).reason, "not_found");
+    assert.equal(world.writes.length, 0);
+  });
+
+  test("cancel: another's, an expired one, another mode: not_found, nothing ended", async () => {
+    const id = await prepared();
+    world.rows.get(id).userId = "someone-else";
+    assert.equal((await cancelAgentChange({ changeId: id }, CONSULTANT, source)).reason, "not_found");
+    world.rows.get(id).userId = ME;
+    world.rows.get(id).expiresAt = new Date(Date.now() - 1000);
+    assert.equal((await cancelAgentChange({ changeId: id }, CONSULTANT, source)).reason, "not_found");
+    world.rows.get(id).expiresAt = new Date(Date.now() + 60_000);
+    assert.equal((await cancelAgentChange({ changeId: id }, { ...CONSULTANT, mode: "client" }, source)).reason, "not_found");
+    assert.equal(world.finished.length, 0);
+  });
+
+  test("the change endpoint's action: cancel or confirm (the default)", async () => {
+    const id = await prepared();
+    assert.equal((await answerAgentChange({ changeId: id, action: "cancel" }, CONSULTANT, source)).cancelled, true);
+    const next = await prepared();
+    assert.equal((await answerAgentChange({ changeId: next }, CONSULTANT, source)).ok, true);
+    assert.equal(world.writes.length, 1);
+    assert.equal((await answerAgentChange({ changeId: next, action: "other" }, CONSULTANT, source)).reason, "invalid_input");
+  });
+
+  test("a typed «تأكيد» runs the card's own confirm (applied once); «لا» its cancel; other text or no pending: nothing", async () => {
+    const id = await prepared();
+    assert.equal(await typedChange("تأكيد بس بعدين", id, CONSULTANT, source), null);
+    assert.equal(await typedChange("تأكيد", null, CONSULTANT, source), null);
+    assert.equal(await typedChange("تأكيد", id, { ...CONSULTANT, mode: "client" }, source), null);
+    assert.equal(world.writes.length, 0);
+
+    const typed = await typedChange("أكّد", id, CONSULTANT, source);
+    assert.equal(typed.action, "confirm");
+    assert.equal(typed.changeId, id);
+    assert.deepEqual(typed.result, { ok: true, now: ["مواقيتك أيام الأحد الآن: 05:00 مساءً، 06:00 مساءً، 07:00 مساءً"] });
+    assert.equal(world.writes.length, 1);
+    assert.equal(world.finished[0].applied, true);
+
+    const other = (await propose(timingsRequest({ weekday: "SUNDAY", remove: ["17:00"] }))).change.changeId;
+    const no = await typedChange("لا", other, CONSULTANT, source);
+    assert.equal(no.action, "cancel");
+    assert.equal(no.result.cancelled, true);
+    assert.equal(world.writes.length, 1);
+  });
+
+  test("the usage log reads a cancel as a refusal (cancelled), the rest as is", () => {
+    assert.deepEqual(changeUsageResult({ ok: true, now: [], cancelled: true }), { ok: false, reason: "cancelled" });
+    assert.deepEqual(changeUsageResult({ ok: true, now: ["x"] }), { ok: true });
+    assert.equal(changeUsageResult({ ok: false, reason: "limit", message: "m" }).reason, "limit");
   });
 });
