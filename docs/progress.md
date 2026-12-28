@@ -9270,3 +9270,83 @@ Ziad's answers: a signed-in account's limit reply gets one short reason line bef
 - `npm test` 814/814: a signed-in account's daily cap and cost cap give the reason and then the support line; a guest's and the burst's replies are unchanged.
 - No eval: no eval scenario reaches these limits.
 - `npm run build`; the manifest check.
+
+## 2026-12-28: AI agent launch prep (switch still off)
+
+Ziad's approval: this session runs all of launch prep, including the page metadata, and adds the sessionStorage opening message to the agent's chat component. `AI_AGENT_PUBLIC` (`constants/ai-agent/launch.ts`) stays `false`, and everything below except the terms shows only when it's `true`. Type check, lint and build; no eval.
+
+**What changed:**
+- **Terms** (shown now, before the launch):
+  - Ziad's 12 sections are in `constants/ai-agent/terms.ts`, word for word.
+  - `/terms` renders them after the site terms as their own section, with `id="ai-assistant"` and the page's heading, paragraph and list styles. `TermsContent`, which the dialogs use, is unchanged.
+  - The agent's consent dialog now links to `/terms#ai-assistant`.
+- **Home** (`components/clients/home/ai-agent/`): `AiAgentPromo` sits before the consultants (`bg-theme-50`) section.
+  - Server markup: the "جديد" badge, the title, the subtitle, three points with slim lucide server icons (`strokeWidth` 1.5) and "جرّب المساعد" linking to /shwerni-ai-agent.
+  - The chat preview is CSS only (a CSS module with keyframes, no new library, no video): the client's message, the typing dots, the reply, a consultant card sliding in, then "جهّزت لك الحجز".
+    - Its box has a fixed height (`h-88`) before and after it loads, so nothing shifts.
+    - An IntersectionObserver (200px margin) loads it through `next/dynamic` (`ssr: false`) once it scrolls into view.
+    - It's static for `prefers-reduced-motion`: every element's base style is its final state, and the typing dots are hidden.
+    - It's decorative (`aria-hidden`), and the consultant card uses a role, not a real consultant's name.
+  - No AI provider is named.
+- **Menu:**
+  - `headerNavLinks` (`constants/menu.ts`) adds "مساعد شاورني" with a "جديد" badge (`Link.badge` in `types/layout.d.ts`) as the third link.
+  - The header links, the mobile sheet and its submenu render it. The footer and the 404 page keep `navLinks`.
+- **The chat window** (`components/clients/bot/`):
+  - A pinned line under the header: "✨ جديد: مساعد شاورني يرشّح لك المستشار ويجهّز حجزك", with "جرّب المساعد" linking to /shwerni-ai-agent and a dismiss button. The dismissal is kept in localStorage.
+  - When the client's message shows booking intent (احجز، حجز، موعد، مواعيد، مستشار، أرشح/ارشح/رشح، سعر، أسعار), the bot's reply gets "احجز مع المساعد", once per conversation. The error reply never gets it.
+  - The button saves the client's last message (`saveOpeningMessage`).
+- **The opening message:**
+  - `components/clients/ai-agent/opening-message.ts` stores `{ at, text }` in sessionStorage under `AI_AGENT_OPENING_KEY`. The text is trimmed and capped at `MAX_MESSAGE_CHARS`.
+  - `takeOpeningMessage()` reads it once, clears it, and drops it if it's older than `AI_AGENT_OPENING_MINUTES` (10) or malformed.
+  - `agent-chat.tsx`: on an empty chat it sends the opening message once. A restored conversation wins, and the opening message is then cleared unused.
+- **The WhatsApp and website bot** (`lib/api/ai/bot/setup.ts`): when public, one added rule lets a reply to a CLIENT who needs help choosing or booking add https://www.shwerni.sa/shwerni-ai-agent next to the consultants link. Every other rule is unchanged, and with the switch off the prompt is byte-for-byte as before.
+- **Page metadata** (`shwerni-ai-agent/page.tsx`):
+  - When public, the title is "مساعد شاورني" (the template adds "| شاورني"), with an Arabic description and the Open Graph and Twitter title and description.
+  - Robots stays noindex, nofollow and nocache in both states.
+  - Before the launch it has no title, as before.
+
+**Files:**
+- **New:**
+  - `constants/ai-agent/terms.ts`
+  - `components/clients/ai-agent/opening-message.ts`
+  - `components/clients/home/ai-agent/ai-agent-promo.tsx`
+  - `components/clients/home/ai-agent/chat-preview-on-view.tsx`
+  - `components/clients/home/ai-agent/chat-preview.tsx`
+  - `components/clients/home/ai-agent/chat-preview.module.css`
+- **Changed:**
+  - `components/clients/terms.tsx`
+  - `components/clients/ai-agent/consent-dialog.tsx`
+  - `components/clients/ai-agent/agent-chat.tsx`
+  - `components/clients/home/index.tsx`
+  - `components/clients/header/links.tsx`
+  - `components/clients/header/sheet.tsx`
+  - `components/clients/header/submenu.tsx`
+  - `components/clients/bot/index.tsx`
+  - `components/clients/bot/button.tsx`
+  - `constants/menu.ts`
+  - `constants/ai-agent/limits.ts`
+  - `types/layout.d.ts`
+  - `lib/api/ai/bot/setup.ts`
+  - `app/(pages)/(ai-agent)/shwerni-ai-agent/page.tsx`
+
+**Bundle impact on the home page** (measured on the build, gzip -9):
+- **Switch off (today):** the promo isn't rendered (no HTML). The observer wrapper's module (633 B raw, 441 B gzip) is still in a first-load chunk, because a server component imports it. There is also one ~150 B lazy-loader entry.
+- **Switch on, first load:** the same, plus the promo's server HTML.
+- **Switch on, after it scrolls into view:** the preview JS is 3.2 KB (1.2 KB gzip) and its CSS is 1.5 KB (0.5 KB gzip).
+  - The preview first imported `AGENT_TITLE`, which brought all of `constants/ai-agent/copy.ts` into its chunk (10.5 KB). It now uses the plain text.
+- **The chat window:** it loads only when opened. Its new pieces (opening message and limits) are a 2.1 KB chunk (1.1 KB gzip).
+
+**Verified:**
+- tsc.
+- eslint on the changed files:
+  - The new files are clean.
+  - `components/clients/bot/button.tsx` has 2 errors in the greeting-bubble timer (`react-hooks/immutability`, `react-hooks/set-state-in-effect`). Both are also in the committed file, so they predate this change.
+  - The unused-variable warnings in `bot/index.tsx`, `home/index.tsx` and `menu.ts` predate it too.
+- `npm test` 815/815.
+- `npm run build` passes (compile 2.4 min, 208 pages); the manifest prints only the 4 allowed files.
+- No eval.
+
+**Open questions:**
+- The terms promise chats are deleted after 90 days, and they show now. The retention cron (Phase 6) isn't built yet, so it has to exist before or at the launch.
+- The booking-intent words go a little beyond the prompt's list (حجز، مواعيد، رشح، أسعار), so "حجزت" or "المواعيد" also count.
+- Flipping `AI_AGENT_PUBLIC` is Ziad's call, in its own commit.

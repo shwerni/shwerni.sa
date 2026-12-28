@@ -19,6 +19,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 
 // constants
 import { clientTerms, ownerTerms, refundTerms } from "@/constants/data";
+import { AI_AGENT_TERMS, AI_AGENT_TERMS_ANCHOR } from "@/constants/ai-agent/terms";
 
 // privacy
 export default function Terms({ consultant }: { consultant?: boolean }) {
@@ -34,8 +35,35 @@ export default function Terms({ consultant }: { consultant?: boolean }) {
           }`}
         />
         {TermsContent(consultant)}
+        {/* the ai assistant's terms (/terms#ai-assistant), in the same styles */}
+        <AiAgentTermsContent />
       </div>
     </Section>
+  );
+}
+
+// the ai assistant's terms: their own heading and anchor, the page's only
+function AiAgentTermsContent() {
+  return (
+    <div className="w-3/4 my-5 mx-5 sm:mx-auto space-y-10">
+      <Separator className="w-11/12 max-w-100 mx-auto" />
+      <section id={AI_AGENT_TERMS_ANCHOR} className="space-y-5 scroll-mt-24">
+        <h3 className="text-lg font-semibold">{AI_AGENT_TERMS.title}</h3>
+        {AI_AGENT_TERMS.sections.map((s) => (
+          <div key={s.title} className="space-y-2">
+            <h4 className="font-semibold">{s.title}</h4>
+            {s.text && <p>{s.text}</p>}
+            {s.points && (
+              <ul className="space-y-3 list-disc">
+                {s.points.map((point) => (
+                  <li key={point}>{point}</li>
+                ))}
+              </ul>
+            )}
+          </div>
+        ))}
+      </section>
+    </div>
   );
 }
 

@@ -21,7 +21,7 @@ import { SideBarBtn, SubMenu } from "@/components/clients/header/submenu";
 import { User } from "next-auth";
 
 // constants
-import { subPages, moreServices, navLinks } from "@/constants/menu";
+import { subPages, moreServices, headerNavLinks } from "@/constants/menu";
 
 // icons
 import { LogIn, LogOut, Menu } from "lucide-react";
@@ -125,7 +125,7 @@ const HeaderSheet = ({ user, path }: Props) => {
                         القائمة الرئيسية
                       </p>
                       <div className="space-y-1">
-                        {navLinks.map((i, index) => (
+                        {headerNavLinks.map((i, index) => (
                           <SideBarBtn
                             key={index}
                             item={i}

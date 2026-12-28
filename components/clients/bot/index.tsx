@@ -3,19 +3,24 @@
 import React, { useEffect, useRef, useState } from "react";
 
 // packages
+import Link from "next/link";
 import Linkify from "linkify-react";
 
 // components
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { saveOpeningMessage } from "@/components/clients/ai-agent/opening-message";
 
 // icons
-import { Bot, Send } from "lucide-react";
+import { Bot, Send, Sparkles, X } from "lucide-react";
 
 // lib
 import { cn } from "@/utils/utils";
 import { SendChatBot } from "@/actions/ai";
+
+// constants
+import { AI_AGENT_PUBLIC } from "@/constants/ai-agent/launch";
 
 // hooks
 import { timeZone } from "@/lib/site/time";
@@ -33,6 +38,8 @@ interface Message {
   sender: "user" | "bot";
   timestamp: Date;
   loading?: boolean;
+  // a bot reply to a booking question: "احجز مع المساعد" under it (once per conversation)
+  agentCta?: boolean;
 }
 
 interface ChatProps {
@@ -41,8 +48,34 @@ interface ChatProps {
   setMessages: React.Dispatch<React.SetStateAction<Message[]>>;
 }
 
+// a client message about booking: the reply gets the ai assistant's button (AI_AGENT_PUBLIC)
+const BOOKING_INTENT = /احجز|حجز|موعد|مواعيد|مستشار|أرشح|ارشح|رشح|سعر|أسعار|اسعار/;
+
+// the ai assistant's pinned line, once dismissed (this browser)
+const AGENT_PROMO_DISMISSED_KEY = "shwerni-ai-agent:widget-promo-dismissed";
+
+const promoDismissed = () => {
+  try {
+    return localStorage.getItem(AGENT_PROMO_DISMISSED_KEY) === "1";
+  } catch {
+    return false;
+  }
+};
+
+// the ai assistant's button under a booking reply: the client's last message goes with it
+const AgentBookButton = ({ onBook }: { onBook: () => void }) => (
+  <Link
+    href="/shwerni-ai-agent"
+    onClick={onBook}
+    className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-theme px-3 py-1.5 text-[0.7rem] font-semibold text-white transition-colors hover:bg-theme-700"
+  >
+    <Sparkles className="h-3.5 w-3.5" strokeWidth={1.5} />
+    احجز مع المساعد
+  </Link>
+);
+
 // extracted as a pure component — avoids re-rendering all messages on each keystroke
-const MessageBubble = React.memo(({ message }: { message: Message }) => (
+const MessageBubble = React.memo(({ message, onBook }: { message: Message; onBook?: () => void }) => (
   <div
     className={cn(
       "flex animate-fade-in",
@@ -83,6 +116,8 @@ const MessageBubble = React.memo(({ message }: { message: Message }) => (
           })}
         </span>
       )}
+
+      {!message.loading && message.agentCta && onBook && <AgentBookButton onBook={onBook} />}
     </div>
   </div>
 ));
@@ -112,6 +147,32 @@ const BotChat = ({ onClose, setMessages, messages }: ChatProps) => {
   const endRef = useRef<HTMLDivElement | null>(null);
   const [input, setInput] = useState("");
   const [isSending, setIsSending] = useState(false);
+
+  // the ai assistant's pinned line (AI_AGENT_PUBLIC), until dismissed
+  const [showAgentPromo, setShowAgentPromo] = useState(
+    () => AI_AGENT_PUBLIC && !promoDismissed(),
+  );
+
+  const dismissAgentPromo = () => {
+    setShowAgentPromo(false);
+    try {
+      localStorage.setItem(AGENT_PROMO_DISMISSED_KEY, "1");
+    } catch {
+      // storage blocked: hidden for this window only
+    }
+  };
+
+  // the latest messages, so the booking button's handler stays the same between renders
+  const messagesRef = useRef(messages);
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
+
+  // the client's last message opens the ai assistant's chat
+  const handleAgentBook = React.useCallback(() => {
+    const last = [...messagesRef.current].reverse().find((m) => m.sender === "user");
+    if (last) saveOpeningMessage(last.text);
+  }, []);
 
   useEffect(() => {
     // rAF keeps this off the main thread during render
@@ -149,19 +210,24 @@ const BotChat = ({ onClose, setMessages, messages }: ChatProps) => {
       setMessages((prev) => [...prev, userMessage, typingMessage]);
       setInput("");
 
+      // a booking question: the reply gets the ai assistant's button, once per conversation
+      const bookingIntent = AI_AGENT_PUBLIC && BOOKING_INTENT.test(input);
+
       const reply = await SendChatBot(input, from);
-      setMessages((prev) =>
-        prev.map((m) =>
+      setMessages((prev) => {
+        const agentCta = bookingIntent && !prev.some((m) => m.agentCta);
+        return prev.map((m) =>
           m.loading
             ? {
                 id: iso.getTime() + 2,
                 text: reply,
                 sender: "bot",
                 timestamp: iso,
+                ...(agentCta ? { agentCta } : {}),
               }
             : m,
-        ),
-      );
+        );
+      });
     } catch {
       setMessages((prev) =>
         prev.map((m) =>
@@ -215,6 +281,34 @@ const BotChat = ({ onClose, setMessages, messages }: ChatProps) => {
         </div>
       </div>
 
+      {/* the ai assistant's pinned line (AI_AGENT_PUBLIC) */}
+      {showAgentPromo && (
+        <div
+          className="flex items-center justify-between gap-2 px-4 py-2 bg-theme/10 border-b border-theme/20"
+          dir="rtl"
+        >
+          <span className="text-[0.72rem] font-semibold text-theme leading-tight">
+            ✨ جديد: مساعد شاورني يرشّح لك المستشار ويجهّز حجزك
+          </span>
+          <div className="flex items-center gap-1 shrink-0">
+            <Link
+              href="/shwerni-ai-agent"
+              className="bg-theme hover:bg-theme-700 text-white text-[0.7rem] font-semibold px-3 py-1.5 rounded-full transition-colors duration-150"
+            >
+              جرّب المساعد
+            </Link>
+            <button
+              type="button"
+              aria-label="إخفاء"
+              onClick={dismissAgentPromo}
+              className="p-1 text-theme/70 hover:text-theme"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
       <div
         onClick={handleWhatsAppRedirect}
         rel="noopener noreferrer"
@@ -265,7 +359,11 @@ const BotChat = ({ onClose, setMessages, messages }: ChatProps) => {
       <ScrollArea className="flex-1 p-4 h-60">
         <div className="space-y-4">
           {messages.map((message) => (
-            <MessageBubble key={message.id} message={message} />
+            <MessageBubble
+              key={message.id}
+              message={message}
+              onBook={message.agentCta ? handleAgentBook : undefined}
+            />
           ))}
           <div ref={endRef} />
         </div>

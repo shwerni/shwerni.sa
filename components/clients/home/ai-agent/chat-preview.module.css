@@ -1,0 +1,155 @@
+/* the home page's ai assistant preview: one 9s loop. each element's base style is its final state,
+   so with no animation (reduced motion) the whole conversation shows, still */
+
+.preview {
+  --loop: 9s;
+}
+
+.client {
+  animation: client var(--loop) ease-out infinite;
+}
+
+.typing {
+  animation: typing var(--loop) linear infinite;
+}
+
+.reply {
+  animation: reply var(--loop) ease-out infinite;
+}
+
+.card {
+  animation: card var(--loop) cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.ready {
+  animation: ready var(--loop) ease-out infinite;
+}
+
+.dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: var(--color-gray-400, #9ca3af);
+  animation: dot 1s ease-in-out infinite;
+}
+
+.dot:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.dot:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+@keyframes client {
+  0% {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  6%,
+  90% {
+    opacity: 1;
+    transform: none;
+  }
+  96%,
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes typing {
+  0%,
+  12% {
+    opacity: 0;
+  }
+  15%,
+  32% {
+    opacity: 1;
+  }
+  35%,
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes reply {
+  0%,
+  34% {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  40%,
+  90% {
+    opacity: 1;
+    transform: none;
+  }
+  96%,
+  100% {
+    opacity: 0;
+  }
+}
+
+/* rtl: the assistant's side is the right, so the card slides in from there */
+@keyframes card {
+  0%,
+  44% {
+    opacity: 0;
+    transform: translateX(32px);
+  }
+  52%,
+  90% {
+    opacity: 1;
+    transform: none;
+  }
+  96%,
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes ready {
+  0%,
+  62% {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+  68%,
+  90% {
+    opacity: 1;
+    transform: none;
+  }
+  96%,
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes dot {
+  0%,
+  80%,
+  100% {
+    opacity: 0.4;
+    transform: translateY(0);
+  }
+  40% {
+    opacity: 1;
+    transform: translateY(-3px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .preview *,
+  .client,
+  .reply,
+  .card,
+  .ready,
+  .dot {
+    animation: none;
+  }
+
+  /* the still picture skips the typing dots: the reply is already there */
+  .typing {
+    animation: none;
+    visibility: hidden;
+  }
+}

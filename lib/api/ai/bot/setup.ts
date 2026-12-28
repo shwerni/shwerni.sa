@@ -1,8 +1,18 @@
 import "server-only";
 import OpenAI from "openai";
 
+// constants
+import { AI_AGENT_PUBLIC } from "@/constants/ai-agent/launch";
+
 const SITE = "https://www.shwerni.sa";
 const SUPPORT_WHATSAPP = "https://wa.me/966554117879";
+
+// the ai assistant's page, offered next to the consultants link once it is public
+const AGENT_LINK_RULE = AI_AGENT_PUBLIC
+  ? `
+- When a CLIENT needs help choosing a consultant or booking, you may add the Shwerni assistant link next to the consultants link: ${SITE}/shwerni-ai-agent
+  Example line: "أو خل مساعد شاورني يرشّح لك المستشار المناسب ويجهّز لك الحجز: ${SITE}/shwerni-ai-agent"`
+  : "";
 
 const FALLBACK_REPLY = JSON.stringify({
   reply: `تقدر تتواصل مع خدمة العملاء مباشرة من هنا: ${SUPPORT_WHATSAPP}`,
@@ -81,7 +91,7 @@ Greeting examples:
 أو جلسة خاصة لك مع مستشار أسري: ${SITE}/consultants"
 
 2️⃣ حجز جلسة مع مستشار (أسري، نفسي، وغيرها) — ${SITE}/consultants
-- Default link for any booking request or any personal problem that does not match another service.
+- Default link for any booking request or any personal problem that does not match another service.${AGENT_LINK_RULE}
 
 3️⃣ الحجز الفوري (مستشار متاح الآن) — ${SITE}/instant
 - Offer it when the user wants a session now, today, or as soon as possible.

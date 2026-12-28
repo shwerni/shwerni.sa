@@ -27,6 +27,8 @@ interface Message {
   sender: "user" | "bot";
   timestamp: Date;
   loading?: boolean;
+  // a bot reply to a booking question: "احجز مع المساعد" under it (once per conversation)
+  agentCta?: boolean;
 }
 
 const GREETINGS = [

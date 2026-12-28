@@ -79,6 +79,12 @@ export const AI_AGENT_USER_MESSAGES_DAY: RateLimitConfig = { limit: 40, window: 
 export const AI_AGENT_RESTORE_KEY = "shwerni-ai-agent:restore";
 export const AI_AGENT_RESTORE_MINUTES = 30;
 
+// the website chat window's "احجز مع المساعد": the client's last message, kept in the tab's
+// sessionStorage and sent once as the agent page's opening message (then cleared); an older one
+// is ignored
+export const AI_AGENT_OPENING_KEY = "shwerni-ai-agent:opening";
+export const AI_AGENT_OPENING_MINUTES = 10;
+
 // "ليس الآن" on the consent dialog, kept in the tab's sessionStorage: the dialog doesn't open by
 // itself again in this tab (the sidebar can still open it). closing it is never an acceptance
 export const AI_AGENT_CONSENT_LATER_KEY = "shwerni-ai-agent:consent-later";

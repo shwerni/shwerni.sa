@@ -61,7 +61,7 @@ export function ConsentDialog({ open, onOpenChange, onAccepted }: Props) {
           <DialogDescription className="text-sm leading-6 text-slate-600">{CONSENT_DIALOG.body}</DialogDescription>
         </DialogHeader>
 
-        <Link href="/terms" target="_blank" className="text-xs text-slate-700 underline">
+        <Link href="/terms#ai-assistant" target="_blank" className="text-xs text-slate-700 underline">
           {CONSENT_DIALOG.terms}
         </Link>
 

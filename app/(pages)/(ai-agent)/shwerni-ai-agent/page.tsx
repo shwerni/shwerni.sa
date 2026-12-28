@@ -17,12 +17,29 @@ import { savedModeOf } from "@/lib/ai-agent/conversation";
 import { hasAgentAccess } from "@/lib/ai-agent/preview";
 
 // constants
+import { defaultMetaApi } from "@/constants";
+import { AGENT_TITLE } from "@/constants/ai-agent/copy";
+import { AI_AGENT_PUBLIC } from "@/constants/ai-agent/launch";
 import { AI_AGENT_TERMS_VERSION, PREVIEW_COOKIE } from "@/constants/ai-agent/limits";
 
-// hidden preview: never indexed, not in the sitemap, not linked anywhere. no title here: the static
-// shell is sent before the gate runs, so a title would show the page exists; the chat sets it once
-// unlocked (AgentChat)
+// the title and description once public (AI_AGENT_PUBLIC); the title template adds "| شاورني"
+const title = AGENT_TITLE;
+const fullTitle = `${title} | شاورني`;
+const description =
+  "قل لمساعد شاورني وش تحتاج، ويرشّح لك المستشار المناسب، ويشيّك على المواعيد المتاحة، ويجهّز لك الحجز والدفع في دقيقة.";
+
+// never indexed and not in the sitemap. before the launch it's a hidden preview with no title: the
+// static shell is sent before the gate runs, so a title would show the page exists; the chat sets it
+// once unlocked (AgentChat)
 export const metadata: Metadata = {
+  ...(AI_AGENT_PUBLIC
+    ? {
+        title,
+        description,
+        openGraph: { ...defaultMetaApi.openGraph, title: fullTitle, description },
+        twitter: { ...defaultMetaApi.twitter, title: fullTitle, description },
+      }
+    : {}),
   robots: {
     index: false,
     follow: false,

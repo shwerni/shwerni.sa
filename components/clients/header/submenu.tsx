@@ -149,6 +149,12 @@ export function SideBarBtn({ item, className, active }: SideBarBtnProps) {
 
         <span>{item.label}</span>
 
+        {item.badge && (
+          <span className="rounded-full bg-theme/10 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-theme">
+            {item.badge}
+          </span>
+        )}
+
         {/* active dot on the far left (RTL end) */}
         {active && (
           <span className="mr-auto w-1.5 h-1.5 rounded-full bg-theme-200" />

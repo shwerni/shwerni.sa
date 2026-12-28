@@ -18,6 +18,7 @@ import {
   saveConversation,
   takeSavedConversation,
 } from "@/components/clients/ai-agent/agent-session";
+import { takeOpeningMessage } from "@/components/clients/ai-agent/opening-message";
 
 // hooks
 import { useAutoScroll } from "@/hooks/use-auto-scroll";
@@ -144,7 +145,10 @@ export function AgentChat({ signedIn, mode, chats }: Props) {
   // it's read)
   useEffect(() => {
     const saved = takeSavedConversation();
-    if (saved) setMessages(saved);
+    if (!saved) return;
+    setMessages(saved);
+    // the restored conversation wins over a chat window's opening message
+    takeOpeningMessage();
   }, [setMessages]);
 
   // the sign-in card's links keep the conversation first
@@ -164,6 +168,14 @@ export function AgentChat({ signedIn, mode, chats }: Props) {
     },
     [busy, error, clearError, sendMessage, toBottom, saving],
   );
+
+  // from the website chat window's "احجز مع المساعد": its message, sent once as the first one (it's
+  // cleared as it's read; a conversation restored from the sign-in pages clears it above)
+  useEffect(() => {
+    if (messages.length > 0) return;
+    const opening = takeOpeningMessage();
+    if (opening) send(opening);
+  }, [messages.length, send]);
 
   // the failed turn again (a partial reply is dropped first; a saved chat replaces its unanswered
   // client message)

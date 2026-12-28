@@ -3,6 +3,7 @@ import { Link } from "@/types/layout";
 
 // constants
 import { CENTERS_ENABLED } from "@/constants/centers";
+import { AI_AGENT_PUBLIC } from "@/constants/ai-agent/launch";
 
 // lucide icons
 import {
@@ -47,6 +48,7 @@ import {
   Scale,
   Handshake,
   ClipboardCheck,
+  Sparkles,
 } from "lucide-react";
 
 // react icons
@@ -108,6 +110,16 @@ export const navLinks: Link[] = [
     icon: Phone,
   },
 ];
+
+// the main navigation (the header and the mobile menu): navLinks with the ai assistant after the
+// consultants once it launches (AI_AGENT_PUBLIC). the footer and the 404 page keep navLinks
+export const headerNavLinks: Link[] = AI_AGENT_PUBLIC
+  ? [
+      ...navLinks.slice(0, 2),
+      { label: "مساعد شاورني", link: "/shwerni-ai-agent", icon: Sparkles, badge: "جديد" },
+      ...navLinks.slice(2),
+    ]
+  : navLinks;
 
 export const mainLinks: Link[] = [
   {

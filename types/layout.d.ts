@@ -12,6 +12,7 @@ export interface Link {
   icon?: React.ReactNode | IconType | string;
   status?: boolean;
   law?: boolean; // consultant dashboard: shown to LAW consultants only
+  badge?: string; // a small label next to the link (e.g. "جديد")
 }
 
 // cards
