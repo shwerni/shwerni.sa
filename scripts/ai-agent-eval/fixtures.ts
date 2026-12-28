@@ -44,7 +44,7 @@ let coupon: { code: string; real: boolean } | null = null;
 // a public coupon of the website's 6 characters, or a made-up one
 async function evalCoupon() {
   if (coupon) return coupon;
-  const coupons = await getAgentCoupons(20);
+  const { coupons } = await getAgentCoupons(20);
   const real = coupons.find((c) => !c.consultantId && c.code.trim().length === 6);
   coupon = real ? { code: real.code.trim(), real: true } : { code: "SHW321", real: false };
   return coupon;

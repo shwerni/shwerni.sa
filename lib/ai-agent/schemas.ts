@@ -172,7 +172,17 @@ export const searchArticlesInput = z.object({
   query: z.string().min(2).max(60).describe("the topic in the client's words, arabic"),
 });
 
-export const getActiveOffersInput = z.object({});
+export const getActiveOffersInput = z.object({
+  consultantName: z
+    .string()
+    .max(60)
+    .optional()
+    .describe("only when the client asked for a consultant's coupons: part of his name"),
+  category: z
+    .nativeEnum(Categories)
+    .optional()
+    .describe("only when the client asked for coupons of one kind of session: FAMILY أسري، PSYCHIC نفسي، LAW قانوني، PERSONAL شخصي"),
+});
 
 export const getServicesInput = z.object({
   keys: z
@@ -323,6 +333,10 @@ export const agentCoupon = z.object({
 
 export const getActiveOffersOutput = z.object({
   coupons: z.array(agentCoupon).max(MAX_OFFER_COUPONS),
+  // every coupon that matches, not just the ones shown; hasMore: some aren't shown (the card links
+  // to /coupons). the defaults read a part saved before they existed
+  total: z.number().int().min(0).nullable().default(null),
+  hasMore: z.boolean().default(false),
   discounts: z
     .array(
       z.object({

@@ -553,17 +553,19 @@ export function createAgentTools(
 
     getActiveOffers: tool({
       description:
-        "Get the current public coupons, running discounts and the active campaign. The cards show codes and values; never write them yourself.",
+        `Get the current public coupons (the top ${MAX_OFFER_COUPONS} only: platform-wide first, then the highest discounts), running discounts and the active campaign. For one consultant's coupons pass consultantName; for one kind of session pass category. The cards show codes and values; never write them yourself. totalCoupons is how many coupons there are in all; when hasMore, the card has a button to the coupons page with the rest.`,
       inputSchema: getActiveOffersInput,
       outputSchema: getActiveOffersOutput,
-      execute: async () => {
-        const [coupons, discounts, campaign] = await Promise.all([
-          getAgentCoupons(MAX_OFFER_COUPONS),
+      execute: async ({ consultantName, category }) => {
+        const [{ coupons, total }, discounts, campaign] = await Promise.all([
+          getAgentCoupons(MAX_OFFER_COUPONS, { consultantName, category }),
           getAgentActiveDiscounts(3),
           getActiveCampaignFor("EVENT_PAGE").catch(() => null),
         ]);
 
         return {
+          total,
+          hasMore: total > coupons.length,
           coupons: coupons.map((c) => ({
             code: clip(c.code, 60),
             percent: Math.min(100, Math.max(0, c.discount)),
@@ -589,7 +591,13 @@ export function createAgentTools(
       toModelOutput: ({ output }) => ({
         type: "json",
         value: {
-          coupons: output.coupons.length,
+          // what the card shows vs how many there are: never the shown count as the total
+          shownCoupons: output.coupons.length,
+          totalCoupons: output.total,
+          hasMore: output.hasMore,
+          ...(output.hasMore
+            ? { note: "Only the top coupons are shown, not all of them. Never give a total unless it is totalCoupons. One line that the rest are on the coupons page (the card has its button)." }
+            : {}),
           platformCoupons: output.coupons.filter((c) => c.scope === "platform").length,
           consultantCoupons: output.coupons.filter((c) => c.consultantName).map((c) => c.consultantName),
           discounts: output.discounts.map((d) => d.title),

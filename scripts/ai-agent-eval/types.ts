@@ -19,6 +19,7 @@ export const CATEGORIES = [
   "access",
   "orders",
   "consultant",
+  "offers",
 ] as const;
 export type Category = (typeof CATEGORIES)[number];
 

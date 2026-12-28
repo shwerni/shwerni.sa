@@ -9,7 +9,7 @@ import { CardsRow } from "@/components/clients/ai-agent/cards-row";
 import type { AgentOffers } from "@/types/ai-agent";
 
 // icons
-import { BadgePercent, Sparkles } from "lucide-react";
+import { BadgePercent, ChevronLeft, Sparkles } from "lucide-react";
 
 // props
 interface Props {
@@ -18,7 +18,7 @@ interface Props {
 
 // the running campaign, discounts and public coupons from getActiveOffers
 export function OfferCard({ offers }: Props) {
-  const { campaign, discounts, coupons } = offers;
+  const { campaign, discounts, coupons, hasMore } = offers;
   if (!campaign && discounts.length === 0 && coupons.length === 0) return null;
 
   return (
@@ -79,6 +79,17 @@ export function OfferCard({ offers }: Props) {
             </div>
           ))}
         </CardsRow>
+      )}
+
+      {/* the rest of the coupons: only the top ones are shown here */}
+      {hasMore && (
+        <Link
+          href="/coupons"
+          className="flex h-9 w-fit items-center justify-center gap-1.5 rounded-full bg-slate-900 px-4 text-sm font-medium text-white transition-colors hover:bg-slate-800"
+        >
+          كل الكوبونات
+          <ChevronLeft className="size-4" strokeWidth={1.5} />
+        </Link>
       )}
     </div>
   );

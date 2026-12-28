@@ -31,7 +31,18 @@ const world = {
   slots: [] as { cid: number; date: string | null; time: string | null }[],
   costs: {} as Record<number, number>,
   candidateReads: 0,
+  // every matching coupon (the stand-in returns the first `limit` and the count), and the reads
+  coupons: [] as { code: string; discount: number; expires_at: Date | null; consultantId: number | null; consultant: { name: string } | null }[],
+  couponReads: [] as { limit: number; filters: any }[],
 };
+
+const coupon = (i: number, consultantId: number | null = null) => ({
+  code: `CODE${String(i).padStart(2, "0")}`,
+  discount: 10,
+  expires_at: null,
+  consultantId,
+  consultant: consultantId ? { name: `مستشار ${consultantId}` } : null,
+});
 
 const row = (cid: number, over: Partial<Row> = {}): Row => ({
   cid,
@@ -72,15 +83,23 @@ stubModule("@/data/consultant", { getConsultant: async () => world.consultant })
 stubModule("@/data/mobile/next-slots", { getNextSlots: async () => [] });
 stubModule("@/data/ai-agent/articles", { searchAgentArticles: async () => [] });
 stubModule("@/data/ai-agent/offers", {
-  getAgentCoupons: async () => [],
+  getAgentCoupons: async (limit: number, filters: any) => {
+    world.couponReads.push({ limit, filters });
+    return { coupons: world.coupons.slice(0, limit), total: world.coupons.length };
+  },
   getAgentActiveDiscounts: async () => [],
 });
 stubModule("@/constants/ai-agent/services", { getAvailableServices: async () => [] });
 
 const { createAgentTools, toolsForMode } = require("@/lib/ai-agent/tools");
 const { prepareAgentStep } = require("@/lib/ai-agent/agent");
-const { AGENT_MODE_TOOLS, searchConsultantsOutput, showSignInOutput } = require("@/lib/ai-agent/schemas");
-const { MAX_TOOL_STEPS } = require("@/constants/ai-agent/limits");
+const {
+  AGENT_MODE_TOOLS,
+  getActiveOffersOutput,
+  searchConsultantsOutput,
+  showSignInOutput,
+} = require("@/lib/ai-agent/schemas");
+const { MAX_OFFER_COUPONS, MAX_TOOL_STEPS } = require("@/constants/ai-agent/limits");
 
 // a tool's execute, as the sdk calls it
 const run = (tools: any, name: string, input: unknown) =>
@@ -97,6 +116,8 @@ beforeEach(() => {
   world.rowsFor = null;
   world.filters = [];
   world.consultant = null;
+  world.coupons = [];
+  world.couponReads = [];
 });
 
 describe("searchConsultants", () => {
@@ -417,6 +438,74 @@ describe("toolsForMode", () => {
     assert.ok(!names("other").includes("prepareBooking"));
     assert.ok(!names("other").includes("showSignIn"));
     assert.ok(names("other").includes("searchConsultants"));
+  });
+});
+
+describe("getActiveOffers", () => {
+  test("more coupons than the cards: the top ones, the real total and hasMore", async () => {
+    world.coupons = Array.from({ length: 12 }, (_, i) => coupon(i + 1, i === 0 ? null : 100 + i));
+    const output = await run(createAgentTools(), "getActiveOffers", {});
+    assert.equal(output.coupons.length, MAX_OFFER_COUPONS);
+    assert.equal(output.total, 12);
+    assert.equal(output.hasMore, true);
+    assert.equal(output.coupons[0].scope, "platform");
+    assert.ok(getActiveOffersOutput.safeParse(output).success);
+  });
+
+  test("all of them fit: no hasMore", async () => {
+    world.coupons = [coupon(1), coupon(2, 7)];
+    const output = await run(createAgentTools(), "getActiveOffers", {});
+    assert.equal(output.total, 2);
+    assert.equal(output.hasMore, false);
+  });
+
+  test("the model reads the shown count and the total apart, never the shown count as `coupons`", async () => {
+    world.coupons = Array.from({ length: 9 }, (_, i) => coupon(i + 1, 200 + i));
+    const tools = createAgentTools();
+    const output = await run(tools, "getActiveOffers", {});
+    const view = await tools.getActiveOffers.toModelOutput({ toolCallId: "t1", input: {}, output });
+    assert.equal(view.value.shownCoupons, MAX_OFFER_COUPONS);
+    assert.equal(view.value.totalCoupons, 9);
+    assert.equal(view.value.hasMore, true);
+    assert.match(view.value.note, /Never give a total unless it is totalCoupons/);
+    assert.equal(view.value.coupons, undefined);
+    // no codes or percents in the model's view
+    assert.ok(!JSON.stringify(view).includes("CODE0"));
+  });
+
+  test("no more to show: no note", async () => {
+    world.coupons = [coupon(1)];
+    const tools = createAgentTools();
+    const output = await run(tools, "getActiveOffers", {});
+    const view = await tools.getActiveOffers.toModelOutput({ toolCallId: "t1", input: {}, output });
+    assert.equal(view.value.hasMore, false);
+    assert.equal(view.value.note, undefined);
+  });
+
+  test("a consultant's name or a category reaches the coupon read", async () => {
+    await run(createAgentTools(), "getActiveOffers", { consultantName: "سارة", category: "FAMILY" });
+    assert.deepEqual(world.couponReads.at(-1), {
+      limit: MAX_OFFER_COUPONS,
+      filters: { consultantName: "سارة", category: "FAMILY" },
+    });
+  });
+
+  test("a part saved before total and hasMore still reads, as unknown total and no more", () => {
+    const old = { coupons: [], discounts: [], campaign: null };
+    const parsed = getActiveOffersOutput.safeParse(old);
+    assert.ok(parsed.success);
+    assert.equal(parsed.data.total, null);
+    assert.equal(parsed.data.hasMore, false);
+  });
+
+  test("the prompt forbids a count that isn't the total, and asking whether to show them", () => {
+    const { buildInstructions } = require("@/lib/ai-agent/prompt");
+    for (const mode of ["guest", "client", "other"]) {
+      const text = buildInstructions(mode);
+      assert.match(text, /never say how many coupons there are unless the number is getActiveOffers' totalCoupons/);
+      assert.match(text, /تحب أشوفهم/);
+      assert.match(text, /صفحة الكوبونات/);
+    }
   });
 });
 

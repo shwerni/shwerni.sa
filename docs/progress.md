@@ -9604,3 +9604,69 @@ A bug fix Ziad asked for explicitly. The site's menu sheet (`components/clients/
   - The page behind stays where it was (scrollY 300) through every drag, a drag on the header, and drags past either end.
   - `synthesizeScrollGesture` does nothing in headless Edge, so the drags are raw touch events.
 - Not tested on a real iPhone. WebKit couldn't be driven here: no Playwright package.
+
+## 2026-12-28: AI agent offers hotfix: the shown coupons aren't the total
+
+A hotfix from a live screenshot. The agent told a guest «there are only 5 coupons». getActiveOffers returned at most 5, and the model read that count as the total.
+
+**What changed:**
+- `getAgentCoupons(limit, { consultantName?, category? })` (`data/ai-agent/offers.ts`) returns `{ coupons, total }`.
+  - The order is platform-wide coupons first, then consultants' coupons by highest discount, then soonest end (no end date last), then newest.
+  - These are two lists and two counts. Prisma can't sort by "is null" and then by discount.
+  - A name matches listable consultants the way searchConsultants matches a name (the folded letters, dots as spaces).
+  - A name or a category narrows only the consultants' coupons. Platform-wide coupons work with every consultant, so they stay.
+- **getActiveOffers** takes optional `consultantName` / `category` and returns `total` and `hasMore` with the cards.
+  - The model reads `shownCoupons`, `totalCoupons` and `hasMore` (no longer `coupons: 5`). When `hasMore` is set, it also gets a note: only the top coupons are shown, never give a total unless it is `totalCoupons`, and one line pointing to the coupons page.
+  - Saved parts from before this change still read (`total: null`, `hasMore: false`).
+- **The offers card** shows a «كل الكوبونات» button to `/coupons` when `hasMore` is true. That way the link is always there, whatever the model writes.
+- **Prompt (guest, client, other):**
+  - A question about coupons or offers calls getActiveOffers in the same reply, with a name or category when the client asked about one.
+  - It never asks «تحب أشوفهم؟».
+  - It never states a count unless that count is `totalCoupons`.
+  - With `hasMore`, it writes one line like «هذي أبرز الكوبونات، وتلقى الباقي في صفحة الكوبونات», then at most one short question.
+
+**The /coupons page vs the agent (read-only Prisma reads, live data):**
+- The page counts **80**, and the agent counts **74**. The page's `getCoupons` checks the coupon and excludes center consultants, but it doesn't check the consultant's own state.
+- The 6 coupons only on the page belong to consultants who can't be booked. One is inactive (`status=false`, 2 coupons). The others are HOLD/FLAGGED (2), HIDDEN/FLAGGED (1) and HIDDEN/REJECTED (1).
+- The agent keeps its rule: "coupons the client could use".
+- Proposed for Ziad: the page should use the same consultant clause. Not changed here: it's a page change and wasn't asked for.
+- Not a cause:
+  - Null end dates: 53 coupons have no end date, and both sides count them as never ending.
+  - Limits: a limit is per user and counts that user's paid orders only, so it doesn't change the total.
+  - Start dates: none are null.
+
+**The usage log for the screenshot (read-only):**
+- Nothing at 06:10–06:15 Riyadh.
+- The guest's turns were at 07:10–07:14 Riyadh, which is 06:10–06:14 at UTC+2: guest `25b54d88…`.
+  - 07:12:09 getActiveOffers;
+  - 07:12:19 a text-only reply (the «بس خمسة» answer);
+  - 07:14:28 a text-only reply.
+- All three were `outcome=OK`, `errorCode=null`: no error and no limit. The model just read 5 as all of them.
+- Another guest (`0e3bbf57…`) called getActiveOffers at 07:10:04, also OK.
+
+**Files:**
+- `data/ai-agent/offers.ts`
+- `lib/ai-agent/schemas.ts`, `tools.ts`, `prompt.ts`
+- `components/clients/ai-agent/offer-card.tsx`
+- `tests/ai-agent/offers.test.ts` (new), `tests/ai-agent/tools.test.ts`
+- the eval: `scripts/ai-agent-eval/scenarios/offers.ts` (new), `scenarios/index.ts`, `types.ts` (the `offers` category), `fixtures.ts` (the new return shape); 3 reports in `docs/ai-agent-eval/2026-12-28-offers*.md`
+
+**Verified:**
+- tsc; eslint on the changed files.
+- `npm test` 854/854. New coverage:
+  - the data layer: platform-wide first, the cut, the total, both orderings, the listable clause, category and name narrowing;
+  - the tool: total and hasMore, and the model's view (shown vs total, the note, no codes);
+  - filters reach the read;
+  - old saved parts still parse;
+  - the prompt rule in every client mode.
+- **Eval `--only offers`** (2 scenarios × 3 runs; the live database has 74 usable coupons):
+  - First run: 0/6. Every agent reply was right; the failures were my own checks.
+    - The judge wanted the coupons in the text, but they're on the cards.
+    - The code check flagged «أبرز خمسة كوبونات», which describes the cards, not a total.
+    - Stating the real total («فيه 74 كوبون», «أكثر من 70») is allowed.
+  - Second run, with the checks fixed: 4/6. Two replies asked two questions.
+  - After the "at most one short question" line: **6/6**.
+- `npm run build` (one build with the sheet fix); the manifest check. The one-question prompt line was added during the build, as a text-only change; tsc, the tests and lint ran again after it.
+
+**Open:**
+- Fix the /coupons page's count (80, including 6 unbookable consultants' coupons) to match the agent's 74?
