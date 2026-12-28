@@ -58,6 +58,7 @@ import {
   CHANGE_WARNINGS,
   WEEKDAY_LABELS,
 } from "@/constants/ai-agent/consultant";
+import { LIMITER_UNAVAILABLE } from "@/constants/ai-agent/copy";
 import {
   AI_AGENT_CHANGE_MINUTES,
   AI_AGENT_CONSULTANT_CHANGES_DAY,
@@ -77,6 +78,7 @@ import {
 } from "@/utils/pricing";
 
 // lib
+import { retryWithTimeout, type MoneyLimitState } from "@/lib/rate-limit";
 import { errorLineOf } from "@/lib/ai-agent/usage";
 import { inConsultantRange, weekdayOf } from "@/lib/ai-agent/consultant";
 import { orderDateLabel } from "@/lib/ai-agent/orders";
@@ -239,19 +241,24 @@ const timesList = (times: string[]) => (times.length ? times.map(timeToArabic).j
 const dayAgo = () => new Date(Date.now() - 24 * 60 * 60_000);
 
 /**
- * whether this consultant can apply another change today (the change log's last 24 hours). closed:
- * a count that fails is no (the limit's reply), never a change applied unchecked
+ * whether this consultant can apply another change today (the change log's last 24 hours): the
+ * count with the money limits' timeout and one retry. a count that still fails is unavailable (the
+ * busy reply), never a change applied unchecked
  * @param source the database (the tests pass another)
  * @param cid the session consultant
  */
-async function withinChangeLimit(source: AgentChangeSource, cid: number): Promise<boolean> {
+async function changeLimit(source: AgentChangeSource, cid: number): Promise<MoneyLimitState> {
   try {
-    return (await source.appliedSince(cid, dayAgo())) < AI_AGENT_CONSULTANT_CHANGES_DAY;
+    const applied = await retryWithTimeout(() => source.appliedSince(cid, dayAgo()));
+    return applied < AI_AGENT_CONSULTANT_CHANGES_DAY ? "allowed" : "limited";
   } catch (error) {
     console.error(`[ai-agent] change limit: count failed: ${errorLineOf(error)}`);
-    return false;
+    return "unavailable";
   }
 }
+
+// a change limit's refusal: over the cap (limit), or the count couldn't answer (the busy line)
+const limitRefusal = (state: MoneyLimitState) => (state === "limited" ? "limit" : LIMITER_UNAVAILABLE);
 
 // ─── timings ──────────────────────────────────────────────────────────────────
 
@@ -773,7 +780,8 @@ export async function proposeAgentChange<K extends AgentChangeKind>(
   const ctx: Ctx = { ...context, now: timeZone() };
 
   if (!(await ctx.source.approved(ctx.userId, ctx.cid))) return noChange("not_approved");
-  if (!(await withinChangeLimit(ctx.source, ctx.cid))) return noChange("limit");
+  const limit = await changeLimit(ctx.source, ctx.cid);
+  if (limit !== "allowed") return noChange(limitRefusal(limit));
 
   const evaluated = await kindOf(request.kind).run(request.payload, ctx);
   if (isRefusal(evaluated)) return noChange(evaluated.note, evaluated.message ?? null);
@@ -879,7 +887,8 @@ export async function confirmAgentChange(
     if (isRefusal(plan)) return end(plan.note === "invalid" ? "failed" : "changed");
 
     // 4. the daily limit
-    if (!(await withinChangeLimit(source, me.cid))) return end("limit");
+    const limit = await changeLimit(source, me.cid);
+    if (limit !== "allowed") return end(limitRefusal(limit));
 
     // 5. the dashboard's save(s), then the log
     if (await plan.apply()) {

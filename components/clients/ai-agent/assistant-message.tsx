@@ -86,7 +86,7 @@ function Part({ part, running, onSend, disabled }: Omit<Props, "message"> & { pa
       return <TimeSlots times={part.output} onSend={onSend} disabled={disabled} />;
     case "tool-prepareBooking":
       if (part.output.draft) return <BookingSummary draft={part.output.draft} onSend={onSend} disabled={disabled} />;
-      if (part.output.reason === "limit" || part.output.reason === "phone")
+      if (part.output.reason === "limit" || part.output.reason === "limiter_unavailable" || part.output.reason === "phone")
         return <SupportCard support={{ url: SUPPORT_WHATSAPP, label: SUPPORT_LABEL, reason: "other" }} />;
       return <SlotChips slots={part.output.alternatives} onSend={onSend} disabled={disabled} />;
     case "tool-showSignIn":

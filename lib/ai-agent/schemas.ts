@@ -449,6 +449,8 @@ export const PREPARE_BOOKING_REASONS = [
   "coupon",
   "blocked",
   "limit",
+  // the draft limit's counter couldn't answer: the honest busy line, not the limit's
+  "limiter_unavailable",
   "unavailable",
   // not a signed-in client (the tool belongs to the client mode only)
   "sign_in",
@@ -720,13 +722,15 @@ export const agentChange = z.object({
 
 // why no card: invalid (the request breaks a rule; message says which), not_found (not one of
 // his), not_approved (an account not approved yet), limit (the daily changes are used up),
-// call_limit (this message proposed enough), unchanged (nothing would change), pick (the discount
-// tool's list), ended (a campaign that has ended), taken (the coupon code exists)
+// limiter_unavailable (the daily changes couldn't be counted: the honest busy line), call_limit
+// (this message proposed enough), unchanged (nothing would change), pick (the discount tool's
+// list), ended (a campaign that has ended), taken (the coupon code exists)
 export const CHANGE_NOTES = [
   "invalid",
   "not_found",
   "not_approved",
   "limit",
+  "limiter_unavailable",
   "call_limit",
   "unchanged",
   "pick",
@@ -786,6 +790,7 @@ export const CONFIRM_REASONS = [
   "method",
   "gateway",
   "limit",
+  "limiter_unavailable",
   "rate_limited",
   "server_error",
 ] as const;
@@ -808,6 +813,7 @@ export const CHANGE_REASONS = [
   "not_approved",
   "changed",
   "limit",
+  "limiter_unavailable",
   "failed",
   "rate_limited",
   "server_error",

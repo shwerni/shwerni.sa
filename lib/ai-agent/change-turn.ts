@@ -16,6 +16,7 @@ import { AiAgentChangeState } from "@/lib/generated/prisma/enums";
 
 // constants
 import { CHANGE_TYPED_REPLY } from "@/constants/ai-agent/consultant";
+import { LIMITER_UNAVAILABLE } from "@/constants/ai-agent/copy";
 
 // lib
 import { CANCELLED, cancelAgentChange, confirmAgentChange, dbChangeSource, type AgentChangeSource } from "@/lib/ai-agent/changes";
@@ -171,5 +172,6 @@ export function typedReplyParts(changeId: string, result: ConfirmChangeResult): 
   const note: FixedPart = { changeResult: { changeId, result } };
   if (result.ok && result.cancelled) return [{ text: CHANGE_TYPED_REPLY.cancelled }, note];
   if (result.ok) return [{ text: [CHANGE_TYPED_REPLY.applied, ...result.now].join("\n") }, note];
-  return [{ text: result.message }, ...(result.reason === "limit" ? [{ card: "support" } as const] : []), note];
+  const support = result.reason === "limit" || result.reason === LIMITER_UNAVAILABLE;
+  return [{ text: result.message }, ...(support ? [{ card: "support" } as const] : []), note];
 }

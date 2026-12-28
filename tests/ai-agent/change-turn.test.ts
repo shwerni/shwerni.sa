@@ -264,6 +264,9 @@ describe("changeHistory", () => {
     assert.deepEqual(typedReplyParts("c1", cancelled)[0], { text: CHANGE_TYPED_REPLY.cancelled });
     const limit = { ok: false, reason: "limit", message: "حد" };
     assert.deepEqual(typedReplyParts("c1", limit), [{ text: "حد" }, { card: "support" }, { changeResult: { changeId: "c1", result: limit } }]);
+    // the counter couldn't answer: the busy line, with the support card too
+    const busy = { ok: false, reason: "limiter_unavailable", message: "ضغط" };
+    assert.deepEqual(typedReplyParts("c1", busy).slice(0, 2), [{ text: "ضغط" }, { card: "support" }]);
   });
 });
 

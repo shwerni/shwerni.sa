@@ -17,6 +17,11 @@ const MAX_WINDOW_SECONDS = 86400;
 // a slow counter must never block a real request
 const TIMEOUT_MS = 800;
 
+// a money limit (a booking draft, a payment link, a consultant's change) waits longer and tries
+// once more: it refuses when it can't count, so a slow round trip must not read as "no"
+export const MONEY_LIMIT_TIMEOUT_MS = 3000;
+const MONEY_LIMIT_RETRIES = 1;
+
 function toSeconds(window: RateWindow): number {
   const [amount, unit] = window.split(" ") as [string, keyof typeof UNIT_SECONDS];
   const seconds = Number(amount) * UNIT_SECONDS[unit];
@@ -74,6 +79,46 @@ export async function rateLimit(
   } catch (err) {
     console.error("[rate-limit]", key, err);
     return !failClosed;
+  }
+}
+
+/**
+ * a read with a timeout, tried once more when it fails or times out; the last failure throws. a
+ * timed-out counter hit may still land, so a retry can count one request twice (the safe way)
+ * @param run the read
+ * @param timeoutMs each try's timeout
+ */
+export async function retryWithTimeout<T>(run: () => Promise<T>, timeoutMs: number = MONEY_LIMIT_TIMEOUT_MS): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await withTimeout(run(), timeoutMs);
+    } catch (err) {
+      if (attempt >= MONEY_LIMIT_RETRIES) throw err;
+    }
+  }
+}
+
+export type MoneyLimitState = "allowed" | "limited" | "unavailable";
+
+/**
+ * a money limit: allowed or limited by the count, or unavailable when the counter can't answer
+ * (MONEY_LIMIT_TIMEOUT_MS, one retry). the caller refuses an unavailable one with its own honest
+ * reply, never the limit's
+ * @param key the counter's key
+ * @param config the limit and its window
+ * @param options each try's timeout (the tests pass a short one)
+ */
+export async function moneyRateLimit(
+  key: string,
+  { limit, window }: RateLimitConfig,
+  { timeoutMs = MONEY_LIMIT_TIMEOUT_MS }: { timeoutMs?: number } = {},
+): Promise<MoneyLimitState> {
+  const seconds = toSeconds(window);
+  try {
+    return (await retryWithTimeout(() => hit(key, seconds), timeoutMs)) <= limit ? "allowed" : "limited";
+  } catch (err) {
+    console.error("[rate-limit] money limit unavailable", key, err);
+    return "unavailable";
   }
 }
 

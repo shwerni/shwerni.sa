@@ -563,6 +563,25 @@ describe("outcomes", () => {
       assert.deepEqual(usageLog.endpointOutcome({ ok: false, reason }, limits), { outcome: "REFUSED", errorCode: reason });
   });
 
+  test("a money limit's counter that couldn't answer: ERROR limiter_unavailable (a health problem), never a LIMIT", async () => {
+    const limits = { limit: "payment_links" };
+    assert.deepEqual(usageLog.endpointOutcome({ ok: false, reason: "limiter_unavailable" }, limits), {
+      outcome: "ERROR",
+      errorCode: "limiter_unavailable",
+    });
+    // the confirm's row
+    const client = { mode: "client", userId: "u1", guestKey: GUEST_KEY, ip: "1.2.3.4" };
+    await usageLog.logEndpointUsage("CONFIRM", client, Date.now() - 50, { ok: false, reason: "limiter_unavailable" }, limits);
+    const [row] = store.rows;
+    assert.equal(row.outcome, "ERROR");
+    assert.equal(row.errorCode, "limiter_unavailable");
+    assert.equal(row.limitType, null);
+    // a chat turn whose tool hit it: the meter's error code (lib/ai-agent/agent.ts onStepEnd)
+    const meter = usage.newTurnMeter();
+    meter.errorCode = "limiter_unavailable";
+    assert.deepEqual(usageLog.turnOutcome(meter), { outcome: "ERROR", errorCode: "limiter_unavailable" });
+  });
+
   test("a confirm's row: no tokens, no cost, the requester and the outcome", async () => {
     const client = { mode: "client", userId: "u1", guestKey: GUEST_KEY, ip: "1.2.3.4" };
     await usageLog.logEndpointUsage("CONFIRM", client, Date.now() - 50, { ok: false, reason: "slot_taken" }, {});

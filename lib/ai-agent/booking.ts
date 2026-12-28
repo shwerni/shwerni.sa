@@ -24,6 +24,7 @@ import {
   AI_AGENT_DRAFTS_PER_IP_DAY,
   MAX_SLOT_ALTERNATIVES,
 } from "@/constants/ai-agent/limits";
+import { LIMITER_UNAVAILABLE } from "@/constants/ai-agent/copy";
 
 // utils
 import { withTax } from "@/utils/tax";
@@ -39,7 +40,7 @@ import {
 } from "@/utils/date";
 
 // lib
-import { rateLimit } from "@/lib/rate-limit";
+import { moneyRateLimit } from "@/lib/rate-limit";
 import { slotLabel, type Slot } from "@/lib/ai-agent/ranking";
 import {
   AGENT_PAYMENT_METHODS,
@@ -238,16 +239,14 @@ export async function prepareAgentBooking(input: PrepareInput, client: AgentClie
   if (!quote.state) return refuse(quoteReason(quote.step), quote.message);
   if (!offeredMethods(quote.finance.payments).includes(input.paymentMethod)) return refuse("method");
 
-  // the daily caps: this client, and this ip. closed: a limiter that can't count refuses (limit)
-  const [byClient, byIp] = await Promise.all([
-    rateLimit(
-      `ai-agent:draft:user:${client.userId}`,
-      { limit: AI_AGENT_DRAFTS_PER_CLIENT_DAY, window: "1 d" },
-      { failClosed: true },
-    ),
-    rateLimit(`ai-agent:draft-ip:${client.ip}`, { limit: AI_AGENT_DRAFTS_PER_IP_DAY, window: "1 d" }, { failClosed: true }),
+  // the daily caps: this client, and this ip. a counter over its cap refuses (limit); one that
+  // can't answer after its retry refuses with the busy line (limiter_unavailable), never unchecked
+  const caps = await Promise.all([
+    moneyRateLimit(`ai-agent:draft:user:${client.userId}`, { limit: AI_AGENT_DRAFTS_PER_CLIENT_DAY, window: "1 d" }),
+    moneyRateLimit(`ai-agent:draft-ip:${client.ip}`, { limit: AI_AGENT_DRAFTS_PER_IP_DAY, window: "1 d" }),
   ]);
-  if (!byClient || !byIp) return refuse("limit");
+  if (caps.includes("limited")) return refuse("limit");
+  if (caps.includes("unavailable")) return refuse(LIMITER_UNAVAILABLE);
 
   const { id } = await createAgentDraft({
     userId: client.userId,

@@ -131,6 +131,7 @@ function changeModelOutput(output: ProposeOutput) {
     not_found: "No card: it isn't one of theirs (or doesn't exist). Say in one line that you didn't find it among theirs; never guess its details.",
     not_approved: "No card: changes from here are for approved accounts only. Say so in one line and call getDashboardLinks with that page's key.",
     limit: `No card: today's changes from here are used up. Write exactly this line and nothing else: "${CHANGE_ERRORS.limit}". Then call getDashboardLinks with that page's key, and getSupport with reason "other".`,
+    limiter_unavailable: `No card: a temporary problem on our side (not a limit). Write exactly this line and nothing else: "${CHANGE_ERRORS.limiter_unavailable}". Then call getSupport with reason "other". Never say they reached a limit. ${NOT_DONE}`,
     call_limit: `This reply already has ${MAX_CHANGE_PROPOSALS} change cards. Say in one line that the next change can be asked for after confirming these.`,
     unchanged: "No card: nothing would change (it is already so). Say so in one line.",
     ended: "No card: this campaign has ended and can't be joined. Say so in one line.",

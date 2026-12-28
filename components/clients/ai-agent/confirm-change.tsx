@@ -134,7 +134,7 @@ export function ConfirmChange({ change, disabled }: Props) {
         ) : (
           <>
             {failure && <p className="text-xs text-red-600">{failure.message}</p>}
-            {failure?.reason === "limit" && (
+            {(failure?.reason === "limit" || failure?.reason === "limiter_unavailable") && (
               <SupportCard support={{ url: SUPPORT_WHATSAPP, label: SUPPORT_LABEL, reason: "other" }} />
             )}
             {!ended && (

@@ -265,6 +265,11 @@ export const ORDER_ACTION_LABELS = {
 export const orderGoPath = (action: keyof typeof ORDER_ACTION_LABELS, oid: number, session: number) =>
   `/shwerni-ai-agent/go/${action}/${oid}/${session}`;
 
+// a money limit's counter that can't answer (lib/rate-limit.ts moneyRateLimit): an honest busy
+// line with the support card, never the limit's line (the usage log: ERROR, limiter_unavailable)
+export const LIMITER_UNAVAILABLE = "limiter_unavailable";
+export const LIMITER_UNAVAILABLE_LINE = "صار عندنا ضغط مؤقت، جرّب بعد دقيقة، أو تواصل مع فريق خدمة العملاء في أي وقت";
+
 // the confirm endpoint's failures (the card shows them; gateway refusals show their own message)
 export const CONFIRM_ERRORS = {
   invalid_input: "تأكد من الاسم وجرّب مرة ثانية.",
@@ -277,6 +282,7 @@ export const CONFIRM_ERRORS = {
   price_changed: "تغيّر سعر الجلسة، اطلب من المساعد يحدّث الحجز.",
   unavailable: "المستشار غير متاح حالياً.",
   limit: "وصلت للحد اليومي لروابط الدفع، تقدر تتواصل مع فريق خدمة العملاء في أي وقت",
+  limiter_unavailable: LIMITER_UNAVAILABLE_LINE,
   rate_limited: "طلبات كثير بوقت قصير، انتظر دقيقة وجرّب مرة ثانية.",
   server_error: "صار خطأ بسيط من عندنا، جرّب مرة ثانية.",
 } as const;

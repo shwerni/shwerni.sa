@@ -1,6 +1,9 @@
 // shwerni ai agent: the consultant mode's fixed copy, its dashboard links and its help answers.
 // client-safe (the cards read the labels; the tools and the schemas read the keys)
 
+// constants
+import { LIMITER_UNAVAILABLE_LINE } from "@/constants/ai-agent/copy";
+
 // ─── dashboard links ──────────────────────────────────────────────────────────
 
 // the consultant dashboard's pages (constants/menu.ts cdashboard, the menu's own names). the
@@ -252,6 +255,7 @@ export const CHANGE_ERRORS = {
   not_approved: "التعديل من هنا متاح للحسابات المعتمدة فقط.",
   changed: "تغيّرت بياناتك بعد إعداد التعديل. اطلبه من جديد.",
   limit: "وصلت للحد اليومي للتعديلات من هنا. بإمكانك التعديل من لوحة التحكم، وتقدر تتواصل مع فريق خدمة العملاء في أي وقت",
+  limiter_unavailable: LIMITER_UNAVAILABLE_LINE,
   failed: "ما تم تطبيق التعديل. بإمكانك المحاولة من لوحة التحكم.",
   rate_limited: "محاولات كثيرة، انتظر دقيقة ثم حاول مرة ثانية.",
   server_error: "حدث خطأ ما، حاول مرة ثانية.",

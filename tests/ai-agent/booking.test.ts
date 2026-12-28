@@ -43,9 +43,10 @@ const world = {
   payments: ["visaMoyasar", "tabby"] as string[],
   allowed: true,
   rateKeys: [] as string[],
-  // the limiter's database is down: rateLimit answers as the real one does (open unless failClosed)
+  // the limiter's counter can't answer, even after its retry: rateLimit answers as the real one
+  // does (open unless failClosed), moneyRateLimit "unavailable"
   limiterDown: false,
-  rateOptions: [] as { key: string; failClosed: boolean }[],
+  rateOptions: [] as { key: string; failClosed: boolean; money: boolean }[],
   drafts: new Map<string, Draft>(),
   created: [] as any[],
   pay: (form: any): any => {
@@ -149,9 +150,15 @@ stubModule("@/handlers/admin/order/payment", {
 stubModule("@/lib/rate-limit", {
   rateLimit: async (key: string, _config: unknown, options: { failClosed?: boolean } = {}) => {
     world.rateKeys.push(key);
-    world.rateOptions.push({ key, failClosed: options.failClosed === true });
+    world.rateOptions.push({ key, failClosed: options.failClosed === true, money: false });
     if (world.limiterDown) return options.failClosed !== true;
     return world.allowed;
+  },
+  moneyRateLimit: async (key: string) => {
+    world.rateKeys.push(key);
+    world.rateOptions.push({ key, failClosed: false, money: true });
+    if (world.limiterDown) return "unavailable";
+    return world.allowed ? "allowed" : "limited";
   },
   getClientIp: async () => "1.2.3.4",
 });
@@ -166,6 +173,7 @@ const { createHash, createHmac } = require("node:crypto");
 const { getAgentClient } = require("@/lib/ai-agent/client");
 const { createAgentTools } = require("@/lib/ai-agent/tools");
 const { prepareBookingOutput, getAvailableTimesOutput } = require("@/lib/ai-agent/schemas");
+const { CONFIRM_ERRORS, LIMITER_UNAVAILABLE_LINE, LIMIT_REASONS, limitLine } = require("@/constants/ai-agent/copy");
 
 const GUEST_ID = "a".repeat(32);
 // the request's client, from world.session (the guest cookie is sent too: it never books)
@@ -339,16 +347,25 @@ describe("prepareBooking", () => {
     assert.equal(world.created.length, 0);
   });
 
-  test("the draft limits fail closed: a limiter that can't count refuses with the limit, no draft", async () => {
+  test("the draft limits fail closed: a counter that can't answer refuses with limiter_unavailable (not limit), no draft", async () => {
     world.limiterDown = true;
     const out = await prepareAgentBooking(booking(), await client());
-    assert.equal(out.reason, "limit");
+    assert.equal(out.reason, "limiter_unavailable");
     assert.equal(out.draft, null);
     assert.equal(world.created.length, 0);
-    // both the client's and the ip's caps ask to fail closed
+    // both the client's and the ip's caps are money limits (the longer timeout and the retry)
     const drafts = world.rateOptions.filter((o) => o.key.startsWith("ai-agent:draft"));
     assert.equal(drafts.length, 2);
-    assert.ok(drafts.every((o) => o.failClosed));
+    assert.ok(drafts.every((o) => o.money));
+  });
+
+  test("the model's instruction for limiter_unavailable: the honest busy line, never the limit's", async () => {
+    world.limiterDown = true;
+    const tools = createAgentTools(await client());
+    const output = await run(tools, "prepareBooking", booking());
+    const model = await tools.prepareBooking.toModelOutput({ toolCallId: "t", input: booking(), output });
+    assert.ok(model.value.instruction.includes(LIMITER_UNAVAILABLE_LINE));
+    assert.ok(!model.value.instruction.includes(limitLine(LIMIT_REASONS.bookings)));
   });
 
   test("the tool: at most 2 per request, and the model never sees the price or the draft id", async () => {
@@ -618,15 +635,19 @@ describe("confirm", () => {
     assert.equal(world.payForms.length, 0);
   });
 
-  test("the payment-link limit fails closed: a limiter that can't count refuses with the limit, no link", async () => {
+  test("the payment-link limit fails closed: a counter that can't answer refuses with the busy line, no link", async () => {
     const id = await prepared();
     world.limiterDown = true;
     const out = await confirmAgentBooking(confirmBody(id), await client());
-    assert.equal(out.reason, "limit");
+    assert.equal(out.reason, "limiter_unavailable");
+    assert.equal(out.message, LIMITER_UNAVAILABLE_LINE);
+    assert.notEqual(out.message, CONFIRM_ERRORS.limit);
     assert.equal(world.payForms.length, 0);
     assert.equal(world.drafts.get(id)!.state, "FAILED");
-    assert.equal(world.drafts.get(id)!.failure, "limit");
-    assert.ok(world.rateOptions.filter((o) => o.key.startsWith("ai-agent:link:")).every((o) => o.failClosed));
+    assert.equal(world.drafts.get(id)!.failure, "limiter_unavailable");
+    const links = world.rateOptions.filter((o) => o.key.startsWith("ai-agent:link:"));
+    assert.equal(links.length, 1);
+    assert.ok(links.every((o) => o.money));
   });
 
   test("Pay's failures: tabby's own message, a conflict as slot_taken", async () => {

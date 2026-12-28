@@ -29,7 +29,9 @@ const {
 const { createConsultantTools } = require("@/lib/ai-agent/consultant-tools");
 const { typedChange } = require("@/lib/ai-agent/change-turn");
 const { defaultPricingSettings } = require("@/constants/pricing");
-const { CHANGE_CARD } = require("@/constants/ai-agent/consultant");
+const { CHANGE_CARD, CHANGE_ERRORS } = require("@/constants/ai-agent/consultant");
+const { endpointOutcome } = require("@/lib/ai-agent/usage-log");
+const { CHANGE_USAGE_LIMITS } = require("@/lib/ai-agent/change-turn");
 const { timeZone } = require("@/utils/date");
 const { addDays, format, parseISO } = require("date-fns");
 
@@ -60,6 +62,9 @@ function reset() {
     approved: true,
     // the change log's count of the last 24 hours; an Error: the count fails
     applied: 0 as number | Error,
+    // the count's calls, and how many of the next ones fail before it answers
+    appliedCalls: 0,
+    appliedFailures: 0,
     rows: new Map<string, any>(),
     nextId: 1,
     claimOk: true,
@@ -96,6 +101,11 @@ function reset() {
 const source = {
   approved: async (userId: string, cid: number) => world.approved && userId === ME && cid === MY_CID,
   appliedSince: async () => {
+    world.appliedCalls += 1;
+    if (world.appliedFailures > 0) {
+      world.appliedFailures -= 1;
+      throw new Error("connection refused");
+    }
     if (world.applied instanceof Error) throw world.applied;
     return world.applied;
   },
@@ -560,12 +570,31 @@ describe("propose: approved consultants, the daily limit, per-message cards", ()
     assert.equal(world.saved.length, 0);
   });
 
-  test("the daily limit fails closed: a count that fails is the limit's note, no card, nothing saved", async () => {
+  test("the daily limit fails closed: a count that fails twice is limiter_unavailable (not limit), no card, nothing saved", async () => {
     world.applied = new Error("connection refused");
     const out = await propose(timingsRequest({ weekday: "SUNDAY", add: ["19:00"] }));
-    assert.equal(out.note, "limit");
+    assert.equal(out.note, "limiter_unavailable");
     assert.equal(out.change, null);
     assert.equal(world.saved.length, 0);
+    // the count was tried twice (one retry)
+    assert.equal(world.appliedCalls, 2);
+  });
+
+  test("the daily limit: a count that fails once, then answers on the retry, decides", async () => {
+    world.appliedFailures = 1;
+    assert.notEqual((await propose(timingsRequest({ weekday: "SUNDAY", add: ["19:00"] }))).change, null);
+    assert.equal(world.appliedCalls, 2);
+  });
+
+  test("the model's instruction for limiter_unavailable: the honest busy line and the support card, never the limit's", async () => {
+    world.applied = new Error("connection refused");
+    const tools = createConsultantTools(CONSULTANT, { slots: async () => [], day: async () => [], order: async () => null }, source);
+    const input = { weekday: "SUNDAY", add: ["19:00"] };
+    const output = await tools.proposeWeekdayTimings.execute(input, { toolCallId: "t", messages: [] });
+    const { instruction } = (await tools.proposeWeekdayTimings.toModelOutput({ toolCallId: "t", input, output })).value;
+    assert.ok(instruction.includes(CHANGE_ERRORS.limiter_unavailable));
+    assert.ok(instruction.includes("getSupport"));
+    assert.ok(!instruction.includes(CHANGE_ERRORS.limit));
   });
 
   test("the tools: two cards per message; another mode or no cid gets nothing", async () => {
@@ -668,13 +697,20 @@ describe("confirmAgentChange", () => {
     assert.equal(world.writes.length, 0);
   });
 
-  test("the confirm's daily limit fails closed: a count that fails is the limit's reply, nothing applied", async () => {
+  test("the confirm's daily limit fails closed: a count that fails twice is the busy reply (not the limit's), nothing applied", async () => {
     const id = await prepared();
     world.applied = new Error("connection refused");
     const out = await confirm(id);
-    assert.equal(out.reason, "limit");
+    assert.equal(out.reason, "limiter_unavailable");
+    assert.equal(out.message, CHANGE_ERRORS.limiter_unavailable);
+    assert.notEqual(out.message, CHANGE_ERRORS.limit);
     assert.equal(world.writes.length, 0);
-    assert.equal(world.finished.at(-1).failure, "limit");
+    assert.equal(world.finished.at(-1).failure, "limiter_unavailable");
+    // the change endpoint's usage row: an ERROR (a health problem), not a LIMIT
+    assert.deepEqual(endpointOutcome(changeUsageResult(out), CHANGE_USAGE_LIMITS), {
+      outcome: "ERROR",
+      errorCode: "limiter_unavailable",
+    });
   });
 
   test("a save that fails: ended as failed, not logged when nothing changed", async () => {

@@ -9940,3 +9940,64 @@ A UI task Ziad asked for.
   - makes no database call (1 ms in all).
   - eslint clean. No eval run (only the eval's preload changed).
 - **Open:** no scenario tests a limit firing yet. One that does would go past the limit inside its own conversation.
+
+## 2026-12-28: AI agent: the money limits wait longer, retry once, and say when they can't count
+
+**Why:** the money limits fail closed. A counter that timed out at 800 ms refused with the limit's own line ("وصلت للحد اليومي…"), which was untrue, and was logged as a LIMIT.
+
+**Changes:**
+- **`lib/rate-limit.ts`:**
+  - `rateLimit` is unchanged, so the message limits stay fail-open at 800 ms.
+  - New: `moneyRateLimit(key, config)` uses `MONEY_LIMIT_TIMEOUT_MS = 3000` with one retry, and answers `allowed`, `limited` or `unavailable`.
+  - New: `retryWithTimeout(run)`, the same timeout and retry for any read.
+  - A hit that timed out may still land, so a retry can count one request twice (the safe way).
+- **The three money limits** use them:
+  - the draft cap, by client and by ip (`lib/ai-agent/booking.ts`): over either cap is `limit`, otherwise an unavailable counter is `limiter_unavailable`;
+  - payment links per phone (`lib/ai-agent/confirm.ts`);
+  - the consultant's daily changes (`lib/ai-agent/changes.ts`, its change-log count through `retryWithTimeout`), at both propose and confirm.
+  - `alerts.ts` keeps `rateLimit` with `failClosed`: it isn't a money limit.
+- **The reply:** a new reason, `limiter_unavailable`, in the draft, confirm, change and change-note lists. Its message is `LIMITER_UNAVAILABLE_LINE` ("صار عندنا ضغط مؤقت، جرّب بعد دقيقة، أو تواصل مع فريق خدمة العملاء في أي وقت"), with the SupportCard wherever the limit showed one:
+  - the prepareBooking part;
+  - the summary card after a failed confirm (its «حدّث الحجز» button shows, so they can ask again; a `limit` hides it);
+  - the change card;
+  - the typed confirm's reply.
+  - The model's instructions say to write exactly that line and never say a limit was reached.
+- **The usage row:** `ERROR` / `limiter_unavailable`, never `LIMIT`.
+  - The endpoints (confirm, change, typed confirm) get it through `endpointOutcome`.
+  - A chat turn gets it through the meter: `onStepEnd` sets `errorCode` when a tool result has the reason or note (`limiterUnavailable` in `agent.ts`).
+- **Eval preload:** its in-memory limiter stub also answers `moneyRateLimit` and `retryWithTimeout`.
+
+**Files:**
+- `lib/rate-limit.ts`;
+- `lib/ai-agent/{agent,booking,change-turn,changes,confirm,consultant-tools,schemas,tools,usage-log}.ts`;
+- `constants/ai-agent/{copy,consultant}.ts`;
+- `components/clients/ai-agent/{assistant-message,booking-summary,confirm-change}.tsx`;
+- `scripts/ai-agent-eval/setup.cjs`;
+- the tests below.
+
+**Verified:**
+- tsc and eslint on the changed files. `npm test`: 909/909.
+- `rate-limit.test.ts`:
+  - the 3 s constant;
+  - a count decides;
+  - a timeout (or an error) then the retry answers: its count decides, in 2 calls;
+  - two timeouts, or an error then a timeout: `unavailable`, never `limited`, and no third try;
+  - `retryWithTimeout`'s second try and its throw.
+- `booking.test.ts`:
+  - the draft cap and the link limit answer `limiter_unavailable` with the busy line, not the limit's;
+  - no draft, no link, and the draft ends `limiter_unavailable`;
+  - the model's instruction has the busy line.
+- `changes.test.ts`:
+  - a count failing twice: `limiter_unavailable` at propose and at confirm, tried twice, nothing applied;
+  - failing once then answering decides;
+  - the model's instruction;
+  - the change endpoint's outcome: ERROR.
+- `usage.test.ts`:
+  - `endpointOutcome` gives ERROR `limiter_unavailable`;
+  - the confirm's row: ERROR, errorCode `limiter_unavailable`, no limitType;
+  - a chat turn's meter gives ERROR.
+- `safety.test.ts`: `limiterUnavailable` for the draft's reason and the change's note, not for `limit`.
+- `npm run build` passes. The manifest check prints only the 4 expected `"use cache"` files.
+
+**Open:**
+- A confirm that hits it ends its draft (the claim already happened), so the client asks for the summary again, with the «حدّث الحجز» button or a message. Keeping the draft open would need an unclaim. A `limit` ends the draft the same way.

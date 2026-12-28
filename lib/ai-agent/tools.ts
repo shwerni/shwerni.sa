@@ -28,6 +28,8 @@ import { safetyCard } from "@/constants/ai-agent/safety";
 import {
   AGENT_LOGIN_URL,
   AGENT_REGISTER_URL,
+  LIMITER_UNAVAILABLE,
+  LIMITER_UNAVAILABLE_LINE,
   LIMIT_REASONS,
   ORDER_ACTION_LABELS,
   PAYMENT_METHOD_LABELS,
@@ -700,6 +702,9 @@ export function createAgentTools(
                 : {}),
               ...(output.reason === "limit"
                 ? { instruction: `Daily booking limit reached; the customer service card is shown. Write exactly these two lines and nothing else: "${limitLine(LIMIT_REASONS.bookings)}". Don't call getSupport.` }
+                : {}),
+              ...(output.reason === LIMITER_UNAVAILABLE
+                ? { instruction: `A temporary problem on our side (not a limit); the customer service card is shown. Write exactly this line and nothing else: "${LIMITER_UNAVAILABLE_LINE}". Don't call getSupport, and never say they reached a limit.` }
                 : {}),
               ...(output.reason === "phone"
                 ? { instruction: "The phone number on the client's account can't be used for a booking; the customer service card is shown. Say in one line that customer service will help them. Don't call getSupport." }

@@ -230,7 +230,7 @@ export function BookingSummary({ draft, onSend, disabled }: Props) {
       {ended && failure && failure.alternatives.length > 0 && (
         <SlotChips slots={failure.alternatives} onSend={onSend} disabled={disabled} />
       )}
-      {ended && (failure?.reason === "limit" || failure?.reason === "phone") && (
+      {ended && (failure?.reason === "limit" || failure?.reason === "limiter_unavailable" || failure?.reason === "phone") && (
         <SupportCard support={{ url: SUPPORT_WHATSAPP, label: SUPPORT_LABEL, reason: "other" }} />
       )}
       {/* the session ended between the summary and the confirm */}

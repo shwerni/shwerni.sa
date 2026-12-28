@@ -38,14 +38,14 @@ import { AiAgentDraftState, OrderType, SessionType } from "@/lib/generated/prism
 
 // constants
 import { UNPAID_HOLD_MINUTES } from "@/constants/booking";
-import { CONFIRM_ERRORS } from "@/constants/ai-agent/copy";
+import { CONFIRM_ERRORS, LIMITER_UNAVAILABLE } from "@/constants/ai-agent/copy";
 import { AI_AGENT_LINKS_PER_PHONE_DAY } from "@/constants/ai-agent/limits";
 
 // utils
 import { TAX_PERCENT } from "@/utils/tax";
 
 // lib
-import { rateLimit } from "@/lib/rate-limit";
+import { moneyRateLimit } from "@/lib/rate-limit";
 import { errorLineOf } from "@/lib/ai-agent/usage";
 import { nearestSlots } from "@/lib/ai-agent/booking";
 import {
@@ -231,13 +231,11 @@ export async function confirmAgentBooking(body: unknown, client: AgentClient): P
   };
 
   try {
-    // 3. payment links per phone per day. closed: a limiter that can't count refuses (limit)
-    const allowed = await rateLimit(
-      linkLimitKey(contact.phone),
-      { limit: AI_AGENT_LINKS_PER_PHONE_DAY, window: "1 d" },
-      { failClosed: true },
-    );
-    if (!allowed) return fail("limit");
+    // 3. payment links per phone per day: over it refuses (limit); a counter that can't answer
+    //    after its retry refuses with the busy line (limiter_unavailable), never a link unchecked
+    const links = await moneyRateLimit(linkLimitKey(contact.phone), { limit: AI_AGENT_LINKS_PER_PHONE_DAY, window: "1 d" });
+    if (links === "limited") return fail("limit");
+    if (links === "unavailable") return fail(LIMITER_UNAVAILABLE);
 
     // 4. the consultant and the slot, again (the client's own unpaid orders don't hold it)
     const consultant = await getAgentBookableConsultant(draft.cid);

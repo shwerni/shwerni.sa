@@ -35,6 +35,7 @@ import {
   MAX_TOOL_STEPS,
   SAFETY_CHECK_CONTEXT_MESSAGES,
 } from "@/constants/ai-agent/limits";
+import { LIMITER_UNAVAILABLE } from "@/constants/ai-agent/copy";
 
 // lib
 import { agentOpenAI } from "@/lib/ai-agent/openai";
@@ -82,6 +83,17 @@ export const stopAfterConfirmCard = ({ steps }: { steps: { toolResults: { toolNa
     if ((CHANGE_TOOLS as readonly string[]).includes(r.toolName)) return !!output?.change;
     return r.toolName === "prepareBooking" && !!output?.draft;
   }) ?? false;
+
+/**
+ * a step whose tool refused because a money limit's counter couldn't answer (the draft cap's
+ * reason, a change card's note)
+ * @param step the finished step
+ */
+export const limiterUnavailable = (step: { toolResults: { output: unknown }[] }) =>
+  step.toolResults.some((r) => {
+    const output = r.output as { reason?: unknown; note?: unknown } | undefined;
+    return output?.reason === LIMITER_UNAVAILABLE || output?.note === LIMITER_UNAVAILABLE;
+  });
 
 // the client's latest message and the ones before it, for the safety pre-check (oldest first)
 export const clientTexts = (messages: AgentUIMessage[]): string[] =>
@@ -301,6 +313,8 @@ async function agentStream(
       meter.steps += 1;
       addTokens(meter.agent, step.usage);
       for (const call of step.toolCalls) meter.tools.push(call.toolName);
+      // a money limit's counter that couldn't answer: the turn is an ERROR (a health problem)
+      if (!meter.errorCode && limiterUnavailable(step)) meter.errorCode = LIMITER_UNAVAILABLE;
     },
     onEnd: () => meter?.settle(),
     onAbort: () => meter?.settle(),

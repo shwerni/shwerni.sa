@@ -80,7 +80,16 @@ stubModule("@/constants/ai-agent/services", {
 });
 
 const { checkSafety, SAFETY_CHECK_PROMPT } = require("@/lib/ai-agent/safety-check");
-const { agentTurn, bufferStream, clientTexts, gateTools, SafetyHold, stopAfterConfirmCard, stopAfterCrisisCard } = require("@/lib/ai-agent/agent");
+const {
+  agentTurn,
+  bufferStream,
+  clientTexts,
+  gateTools,
+  limiterUnavailable,
+  SafetyHold,
+  stopAfterConfirmCard,
+  stopAfterCrisisCard,
+} = require("@/lib/ai-agent/agent");
 const { sanitizeAgentMessages } = require("@/lib/ai-agent/messages");
 const { AGENT_TOOL_SCHEMAS } = require("@/lib/ai-agent/schemas");
 const { buildInstructions } = require("@/lib/ai-agent/prompt");
@@ -493,6 +502,15 @@ describe("the agent's own safety path", () => {
     assert.equal(stopAfterConfirmCard(step("getDayTimings", { change: { title: "x" } })), false);
     assert.equal(stopAfterConfirmCard({ steps: [{ toolResults: [] }] }), false);
     assert.equal(stopAfterConfirmCard({ steps: [] }), false);
+  });
+
+  test("a step whose tool refused with limiter_unavailable marks the turn (the draft's reason, a change's note), not a limit", () => {
+    const step = (output: unknown) => ({ toolResults: [{ output }] });
+    assert.equal(limiterUnavailable(step({ draft: null, reason: "limiter_unavailable" })), true);
+    assert.equal(limiterUnavailable(step({ change: null, note: "limiter_unavailable" })), true);
+    assert.equal(limiterUnavailable(step({ draft: null, reason: "limit" })), false);
+    assert.equal(limiterUnavailable(step({ change: null, note: "limit" })), false);
+    assert.equal(limiterUnavailable({ toolResults: [] }), false);
   });
 
   test("the pre-check reads the latest client message and the 2 before it", () => {

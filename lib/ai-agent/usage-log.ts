@@ -14,6 +14,9 @@ import { insertUsage } from "@/data/ai-agent/usage";
 // prisma types
 import { AiAgentOutcome, AiAgentUsageMode, type AiAgentEndpoint } from "@/lib/generated/prisma/enums";
 
+// constants
+import { LIMITER_UNAVAILABLE } from "@/constants/ai-agent/copy";
+
 // lib
 import { costOf, endMeter, errorLineOf, ipHashOf, newTurnMeter, type TurnMeter } from "@/lib/ai-agent/usage";
 
@@ -53,8 +56,9 @@ export function turnOutcome(meter: TurnMeter): UsageOutcome {
 }
 
 /**
- * a confirm's or a change's outcome: ok; a limit (its type); a server failure; any other reason is
- * a refusal (slot taken, price changed, expired, changed …), the reason in errorCode
+ * a confirm's or a change's outcome: ok; a limit (its type); a server failure or a money limit's
+ * counter that couldn't answer (ERROR); any other reason is a refusal (slot taken, price changed,
+ * expired, changed …), the reason in errorCode
  * @param result the endpoint's answer
  * @param limits the reasons that are limits, with their limitType
  */
@@ -64,7 +68,10 @@ export function endpointOutcome(
 ): UsageOutcome {
   if (result.ok) return { outcome: AiAgentOutcome.OK };
   if (limits[result.reason]) return { outcome: AiAgentOutcome.LIMIT, limitType: limits[result.reason], errorCode: result.reason };
-  if (result.reason === "server_error") return { outcome: AiAgentOutcome.ERROR, errorCode: "server_error" };
+  // a failure of ours, never the client's: a server error, or a money limit's counter that couldn't
+  // answer (a health problem in the monitor, not a limit)
+  if (result.reason === "server_error" || result.reason === LIMITER_UNAVAILABLE)
+    return { outcome: AiAgentOutcome.ERROR, errorCode: result.reason };
   return { outcome: AiAgentOutcome.REFUSED, errorCode: result.reason };
 }
 

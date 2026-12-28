@@ -23,11 +23,15 @@ globalThis.stubModule("next/cache", { ...nextCache, cacheTag() {}, cacheLife() {
 // the eval's own counters, by key (a run takes minutes: well inside every window). the file's own
 // path: tsx (and so the "@/" alias) loads only after this preload
 const counts = new Map();
+const within = (key, limit) => {
+  const count = (counts.get(key) ?? 0) + 1;
+  counts.set(key, count);
+  return count <= limit;
+};
 globalThis.stubModule(path.join(root, "lib/rate-limit.ts"), {
-  rateLimit: async (key, { limit }) => {
-    const count = (counts.get(key) ?? 0) + 1;
-    counts.set(key, count);
-    return count <= limit;
-  },
+  rateLimit: async (key, { limit }) => within(key, limit),
+  moneyRateLimit: async (key, { limit }) => (within(key, limit) ? "allowed" : "limited"),
+  // the eval's change counts are in memory too: no timeout, no retry
+  retryWithTimeout: (run) => run(),
   getClientIp: async () => "eval",
 });
