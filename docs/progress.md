@@ -9800,3 +9800,12 @@ Ziad reported that 6a87098 never showed on www.shwerni.sa: a fresh private windo
   - `npm run build` and the manifest check;
   - the browser test's new cases: the debug log's order, the blocking rule named, nothing logged without the parameter, a hidden dialog not blocking, a visible one waiting.
 - To check on production: `https://www.shwerni.sa/?promo_debug=1` in a fresh private window. The console shows each rule and the one that blocked it.
+
+## 2026-12-28: AI agent page: a home button in the header
+
+A UI task Ziad asked for.
+- `components/clients/ai-agent/agent-chat.tsx`: a lucide `House` link to `/` on the header's left (its end in RTL), after the new-chat button. It has the same 36px round style and 18px icon, `aria-label="الرئيسية"`, and a `title` as the desktop hover tooltip. The project has no tooltip component.
+- The two icons sit in one `shrink-0` group.
+- At 320px: the title side (menu 36 + logo 22 + «مساعد شاورني») plus the icons (2 × 36 + 4) plus padding (32) come to about 285px, so the title isn't crowded. This was estimated, not rendered.
+- **Not done (Ziad: "just add the icon"):** saving a guest's conversation to sessionStorage before leaving. A guest's chat isn't kept when they go home.
+- **Verified:** tsc; eslint on the file. No build (Ziad).

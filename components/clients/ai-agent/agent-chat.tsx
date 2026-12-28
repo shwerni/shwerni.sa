@@ -1,6 +1,7 @@
 "use client";
 // React & Next
 import Image from "next/image";
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 // packages
@@ -37,7 +38,7 @@ import type { AgentUIMessage } from "@/types/ai-agent";
 import type { AgentMode } from "@/lib/ai-agent/schemas";
 
 // icons
-import { MessagesSquare, SquarePen } from "lucide-react";
+import { House, MessagesSquare, SquarePen } from "lucide-react";
 
 // styles
 import "@/styles/ai-agent.css";
@@ -266,16 +267,27 @@ export function AgentChat({ signedIn, mode, chats }: Props) {
             <Image src="/svg/shwerni-logo-icon.svg" alt="" width={22} height={22} />
             <span className="text-sm font-semibold text-slate-800">{AGENT_TITLE}</span>
           </div>
-          {messages.length > 0 && (
-            <button
-              type="button"
-              onClick={reset}
-              aria-label="محادثة جديدة"
+          <div className="flex shrink-0 items-center gap-1">
+            {messages.length > 0 && (
+              <button
+                type="button"
+                onClick={reset}
+                aria-label="محادثة جديدة"
+                className="flex size-9 items-center justify-center rounded-full text-slate-500 transition-colors hover:bg-slate-50"
+              >
+                <SquarePen className="size-4.5" strokeWidth={1.5} />
+              </button>
+            )}
+            {/* back to the website's home (title: the hover tooltip on desktop) */}
+            <Link
+              href="/"
+              aria-label="الرئيسية"
+              title="الرئيسية"
               className="flex size-9 items-center justify-center rounded-full text-slate-500 transition-colors hover:bg-slate-50"
             >
-              <SquarePen className="size-4.5" strokeWidth={1.5} />
-            </button>
-          )}
+              <House className="size-4.5" strokeWidth={1.5} />
+            </Link>
+          </div>
         </header>
 
         {/* conversation (its first child is what the auto-scroll follows) */}
