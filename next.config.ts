@@ -89,6 +89,12 @@ const nextConfig: NextConfig = {
     // pages router
     // viewTransition: true,
     useLightningcss: true,
+    // the prerender reads the database: 8 pages at a time per worker (next's default) across the
+    // build's workers opened enough connections at once that the pooler's auth timed out
+    // (EAUTHTIMEOUT) and failed the build. half as many per worker, and a page that fails is tried
+    // up to 3 times (next waits 0.5 s, then 1 s, with jitter, between tries)
+    staticGenerationMaxConcurrency: 4,
+    staticGenerationRetryCount: 3,
   },
   // reactCompiler: true,
   compiler: {
