@@ -37,8 +37,9 @@ const Home = async () => {
       <HomeCards />
       {/* the ai assistant (after the launch) */}
       {AI_AGENT_PUBLIC && <AiAgentPromo />}
-      {/* its first-visits promo card: fixed, after a delay, nothing on the first paint */}
-      {AI_AGENT_PUBLIC && <AgentIntroLoader />}
+      {/* its first-visits promo card: fixed, after a delay, nothing on the first paint (off before
+          the launch; ?promo_debug=1 says so) */}
+      <AgentIntroLoader enabled={AI_AGENT_PUBLIC} />
       {/* consultant */}
       <Consultants />
       {/* services */}

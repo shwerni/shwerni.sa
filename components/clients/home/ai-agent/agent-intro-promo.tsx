@@ -9,6 +9,7 @@ import { AgentMascot } from "@/components/clients/home/ai-agent/agent-mascot";
 
 // lib
 import {
+  PROMO_ATTR,
   PROMO_EVENTS,
   chatOpen,
   pushPromoEvent,
@@ -95,6 +96,7 @@ export function AgentIntroPromo({ onDone }: Props) {
   return (
     <div
       role="dialog"
+      {...{ [PROMO_ATTR]: "" }}
       aria-labelledby={titleId}
       aria-describedby={textId}
       dir="rtl"

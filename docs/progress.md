@@ -9766,3 +9766,37 @@ A UI task Ziad asked for explicitly. It's a non-blocking promo card for the agen
     - once it closes, the promo shows;
     - when the chat opens again, the promo hides without counting a dismissal.
   - Elsewhere: not on /consultants; with reduced motion, no animation anywhere in the card.
+
+## 2026-12-28: AI agent home promo: why it "never showed" on production, and the fix
+
+Ziad reported that 6a87098 never showed on www.shwerni.sa: a fresh private window, the home page, 5s, the chat closed.
+
+**Live checks (read-only, Edge headless with a normal user agent, a fresh profile each time):**
+- The loader is in the production home page, and the card's chunk loads.
+- **Nothing on the page matches the dialog guard's selector** (`[role=dialog][data-state=open]`, `[aria-modal=true]`, the chat's open button). The only `role="dialog"` was the promo itself, once it showed.
+- **The promo did show:** at ~11s on desktop and ~6s on a phone.
+- **What blocked it: the delay.**
+  - The 4s timer started at the page's `load` event. On the live site `load` waits for the tracking tags GTM adds: TikTok's pixel, Clarity, Google Ads (viewthroughconversion), GA.
+  - That put `load` at 3.4–7s on desktop, so the card came at 7–11s, after a 5s check. Locally (no tags) `load` is immediate, so the delay looked like 4s.
+
+**Fix:**
+- The 4s timer starts when the loader hydrates, not at `load`.
+- The dialog guard counts only dialogs that are open and on screen.
+  - Open means `data-state="open"` or `aria-modal`.
+  - On screen means not `display:none`, not `visibility:hidden`, not opacity 0, and with a size.
+  - The promo's own root (`data-agent-promo`) is never counted.
+  - So a mounted but hidden dialog, from a third-party script or a closed sheet, can't block it in someone's browser.
+- **Temporary debug mode, `?promo_debug=1`:**
+  - the console logs each rule in order: AI_AGENT_PUBLIC, the path, the delay timer (started and fired), storage available, agent page not visited, not clicked, dismissals n/2, days shown n/3, not shown today, chat window closed, no dialog open (with the open dialogs' tag, role and state), recorded, showing;
+  - each line is `ok` or `BLOCKED`, with the time since hydration;
+  - nothing personal is logged, and nothing is logged without the parameter.
+  - To support that, `AgentIntroLoader` now always renders, with `enabled={AI_AGENT_PUBLIC}`, so the log can say it's off before a launch.
+
+**Files:** `lib/ai-agent/promo.ts`, `components/clients/home/ai-agent/agent-intro-loader.tsx`, `agent-intro-promo.tsx` (the `data-agent-promo` marker), `components/clients/home/index.tsx`.
+
+**Verified:**
+- tsc; eslint on the changed files. The one warning, an unused `Steps` import, was already there.
+- **Not run (Ziad: skip the build):**
+  - `npm run build` and the manifest check;
+  - the browser test's new cases: the debug log's order, the blocking rule named, nothing logged without the parameter, a hidden dialog not blocking, a visible one waiting.
+- To check on production: `https://www.shwerni.sa/?promo_debug=1` in a fresh private window. The console shows each rule and the one that blocked it.
