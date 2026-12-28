@@ -9695,3 +9695,74 @@ Ziad approved making /coupons match the agent: coupons only of consultants a cli
 - `npm test` 856/856.
 - Live data, read only: the page's total is **74**, the same as the agent's (it was 80).
 - `npm run build` (one build with the home promo below); the manifest check.
+
+## 2026-12-28: AI agent first-visits promo on the home page
+
+A UI task Ziad asked for explicitly. It's a non-blocking promo card for the agent on the home page only, behind `AI_AGENT_PUBLIC`.
+
+**Design:**
+- Desktop: a 320px card in the bottom-right corner, beside the website chat button, never over it.
+- Mobile: a bottom sheet, full width, 40vh at most (164px of 667 measured).
+  - No overlay: the page stays visible and scrolls.
+  - It covers the chat button until closed.
+- Content:
+  - the mascot, waving once (a new `waveOnce` prop on `AgentMascot`);
+  - «جديد في شاورني ✨» and the text;
+  - «جرّب المساعد» → /shwerni-ai-agent, «لاحقًا», and ×.
+- It slides and fades in and out. With reduced motion, nothing moves.
+- `role="dialog"` with its title as the label. Escape closes it, and focus is neither moved nor trapped.
+
+**Rules (`lib/ai-agent/promo.ts`, localStorage, every access in try/catch; when storage fails it isn't shown):**
+- Home only. It starts 4s after the load event, never during the first paint. It's fixed, so there's no layout shift.
+- At most once a day, and on at most 3 days.
+- It never shows again after any of these:
+  - «جرّب المساعد» is tapped;
+  - 2 dismissals in all (لاحقًا, × or Escape);
+  - the agent page is opened in any way. `AgentVisitMark` on /shwerni-ai-agent sets a flag.
+- It waits while any dialog is open: a Radix dialog or sheet, `aria-modal`, or the website chat window (its button's open label). It looks again every 2s, for up to 60s.
+- If the chat opens while the card is showing, the card steps aside without counting a dismissal.
+- **No event campaign popup exists today:** the `GLOBAL_BANNER` placement isn't rendered anywhere. The generic dialog check covers one if it's added.
+- **GTM dataLayer events:**
+  - `ai_agent_promo_view`;
+  - `ai_agent_promo_click`;
+  - `ai_agent_promo_dismiss`, with `promo_action` set to later, close or escape.
+
+**Bundle:**
+- `AgentIntroLoader` is the only part in the home page's first load: **+475 B gzip** inside its shared chunk (2.0 KB raw for its two modules).
+- The card loads after the delay, and only when the rules allow it: 6.0 KB raw / 2.3 KB gzip JS, plus 3.8 KB raw / 1.0 KB gzip CSS, mascot included.
+- The agent page also gets the small flag module.
+
+**Files:**
+- `lib/ai-agent/promo.ts` (new)
+- `components/clients/home/ai-agent/agent-intro-loader.tsx`, `agent-intro-promo.tsx`, `agent-intro-promo.module.css` (new)
+- `components/clients/ai-agent/agent-visit-mark.tsx` (new)
+- `components/clients/home/ai-agent/agent-mascot.tsx` and its `.module.css` (`waveOnce`)
+- `components/clients/home/index.tsx`
+- `app/(pages)/(ai-agent)/shwerni-ai-agent/page.tsx`
+
+**Verified:**
+- tsc; eslint on the changed files. The one warning, an unused `Steps` import in home/index.tsx, was already there.
+- `npm test` 856/856. No new unit tests: UI, no permissions, money or data.
+- `npm run build` (one build with the coupons change); the manifest check.
+- **Browser (Edge headless against `next start`), 34/34 checks, run twice:**
+  - Timing and placement:
+    - not there at 2.5s, there after the delay;
+    - the card's chunks load only then;
+    - on desktop, beside the chat button without overlap;
+    - no layout shift from it;
+    - focus not moved.
+  - Mobile: at the bottom, full width, ≤ 40%, and the page still scrolls under it.
+  - Closing:
+    - Escape, لاحقًا and × each close it, with their dismiss events;
+    - not twice the same day;
+    - shown again on another day after one dismissal, never after two.
+  - Limits and flags:
+    - not after 3 days;
+    - «جرّب المساعد» sends the click event, records the click and opens the agent page, which sets its flag;
+    - opening the agent page directly sets the flag, and the promo never shows after it;
+    - blocked storage: not shown.
+  - The chat window:
+    - while it's open, the promo isn't shown;
+    - once it closes, the promo shows;
+    - when the chat opens again, the promo hides without counting a dismissal.
+  - Elsewhere: not on /consultants; with reduced motion, no animation anywhere in the card.

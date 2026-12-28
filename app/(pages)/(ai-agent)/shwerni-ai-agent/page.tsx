@@ -6,6 +6,7 @@ import { notFound, redirect } from "next/navigation";
 
 // components
 import { AgentChat } from "@/components/clients/ai-agent/agent-chat";
+import { AgentVisitMark } from "@/components/clients/ai-agent/agent-visit-mark";
 
 // prisma data
 import { hasAgentConsent } from "@/data/ai-agent/conversations";
@@ -56,9 +57,13 @@ interface Props {
 // the gate reads the request (cookie, ?preview), so it renders inside suspense (cacheComponents)
 export default function ShwerniAiAgentPage({ searchParams }: Props) {
   return (
-    <Suspense fallback={null}>
-      <PreviewGate searchParams={searchParams} />
-    </Suspense>
+    <>
+      {/* opened: the home page's promo never shows again on this device */}
+      <AgentVisitMark />
+      <Suspense fallback={null}>
+        <PreviewGate searchParams={searchParams} />
+      </Suspense>
+    </>
   );
 }
 

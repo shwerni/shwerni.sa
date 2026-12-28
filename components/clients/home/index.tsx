@@ -17,6 +17,7 @@ import Podcast from "./youtube/youtube";
 import HomeCards from "@/components/clients/home/home-cards";
 import Categories from "./categories";
 import { AiAgentPromo } from "@/components/clients/home/ai-agent/ai-agent-promo";
+import { AgentIntroLoader } from "@/components/clients/home/ai-agent/agent-intro-loader";
 
 // constants
 import { AI_AGENT_PUBLIC } from "@/constants/ai-agent/launch";
@@ -36,6 +37,8 @@ const Home = async () => {
       <HomeCards />
       {/* the ai assistant (after the launch) */}
       {AI_AGENT_PUBLIC && <AiAgentPromo />}
+      {/* its first-visits promo card: fixed, after a delay, nothing on the first paint */}
+      {AI_AGENT_PUBLIC && <AgentIntroLoader />}
       {/* consultant */}
       <Consultants />
       {/* services */}

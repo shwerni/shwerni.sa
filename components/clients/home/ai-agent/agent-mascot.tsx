@@ -9,9 +9,15 @@ const star = (x: number, y: number, r: number) => {
 
 // the home section's mascot: a small bot whose head is a chat bubble (شاورني), floating over a
 // glowing ring with stars around it. one inline svg, css-only animation (agent-mascot.module.css),
-// theme colors only; static for prefers-reduced-motion. decorative (aria-hidden)
-export const AgentMascot = () => (
-  <svg viewBox="0 0 100 100" className={styles.mascot} aria-hidden="true" focusable="false">
+// theme colors only; static for prefers-reduced-motion. decorative (aria-hidden). waveOnce: the arm
+// waves once instead of every 3 floats (the home promo)
+export const AgentMascot = ({ waveOnce = false }: { waveOnce?: boolean }) => (
+  <svg
+    viewBox="0 0 100 100"
+    className={waveOnce ? `${styles.mascot} ${styles.waveOnce}` : styles.mascot}
+    aria-hidden="true"
+    focusable="false"
+  >
     {/* the stars around it */}
     <path className={`${styles.spark} ${styles.spark1}`} d={star(13, 24, 4.5)} />
     <path className={`${styles.spark} ${styles.spark2}`} d={star(90, 30, 3.5)} />
