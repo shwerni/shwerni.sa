@@ -1,5 +1,6 @@
 import "server-only";
-import { google } from "googleapis";
+import { meet } from "@googleapis/meet";
+import { JWT } from "google-auth-library";
 import { cacheLife } from "next/cache";
 
 // get meetings
@@ -8,25 +9,25 @@ function getMeetClient() {
     throw new Error("Google Meet API environment variables are missing!");
   }
 
-  // google.auth.JWT flawlessly handles Domain-Wide Delegation ("subject")
-  const authClient = new google.auth.JWT({
+  // the JWT client (google-auth-library, the one googleapis used) handles Domain-Wide Delegation ("subject")
+  const authClient = new JWT({
     email: process.env.MEET_CLIENT_EMAIL,
     key: process.env.MEET_PRIVATE_KEY.replace(/\\n/g, "\n"),
     scopes: ["https://www.googleapis.com/auth/meetings.space.created"],
     subject: process.env.MEET_SERVICE_EMAIL,
   });
 
-  // Returns a pure REST client — no 'fallback' tricks needed!
-  return google.meet({
+  // the meet v2 REST client alone (@googleapis/meet), the same client googleapis' google.meet built
+  return meet({
     version: "v2",
     auth: authClient,
   });
 }
 
 export async function createGoogleMeeting() {
-  const meet = getMeetClient();
+  const client = getMeetClient();
 
-  const response = await meet.spaces.create({
+  const response = await client.spaces.create({
     requestBody: {
       config: {
         accessType: "OPEN",
