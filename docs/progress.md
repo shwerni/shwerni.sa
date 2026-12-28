@@ -9922,4 +9922,21 @@ A UI task Ziad asked for.
     - one_question ×3: two questions before the card;
     - a dialect slip;
     - a guessed client gender (failing before, too);
-    - one `prepareBooking` refused with `limit`: the draft daily cap (fail-closed) was hit by the eval's own drafts, before any card.
+    - one `prepareBooking` refused with `limit`, before any card. Corrected below: a counter timeout, not the cap.
+
+## 2026-12-28: AI agent eval: its own in-memory rate limiter
+
+- **Why:** the booking eval's one `limit` refusal wasn't the daily draft cap.
+  - It was that conversation's first draft. Each run already has its own keys (`ai-agent-eval:<stamp>:<scenario>:<run>` as its user, guest and ip).
+  - The eval log has `[rate-limit] ai-agent:draft-ip:… Error: rate limit timeout`, twice in that run: the counter is a round trip to the remote database with an 800 ms timeout, and under the eval's concurrency from a local machine it sometimes doesn't answer in time.
+  - The draft cap is fail-closed (f66278f), so a timeout refuses.
+- **Change:** `scripts/ai-agent-eval/setup.cjs` stubs `lib/rate-limit.ts` for the eval only.
+  - Counts are kept in memory by key. Since every key holds the run's own eval key, each conversation starts at zero, and a limit fires only when a conversation itself goes past it.
+  - The `rate_limit` table is never read or written by the eval now. The cleanup of old eval counters stays, for runs from before this change.
+  - Production's limiter is unchanged.
+- **Verified:** under the eval preload, `withinOrderLookups`:
+  - allows 20 and refuses the 21st in one conversation;
+  - allows the first lookup of the next conversation;
+  - makes no database call (1 ms in all).
+  - eslint clean. No eval run (only the eval's preload changed).
+- **Open:** no scenario tests a limit firing yet. One that does would go past the limit inside its own conversation.

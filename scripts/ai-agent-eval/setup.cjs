@@ -5,6 +5,11 @@
 // - "server-only" resolves to an empty module (the test preload's hook)
 // - next/cache's cacheTag / cacheLife are no-ops: outside next they throw, and "use cache" is a
 //   plain string here, so the cached reads (campaigns, pricing settings) just run uncached
+// - the rate limiter counts in memory, never in the database's rate_limit table: every key holds
+//   the run's own eval key (its user, guest and ip), so each conversation starts at zero and a limit
+//   fires only when a conversation itself goes past it. the real counter is a remote round trip with
+//   an 800 ms timeout, and the money limits are fail-closed: under the eval's concurrency a slow
+//   round trip used to refuse a first draft with "limit"
 const path = require("node:path");
 
 const root = path.resolve(__dirname, "../..");
@@ -14,3 +19,15 @@ require(path.join(root, "tests/support/setup.cjs"));
 
 const nextCache = require("next/cache");
 globalThis.stubModule("next/cache", { ...nextCache, cacheTag() {}, cacheLife() {} });
+
+// the eval's own counters, by key (a run takes minutes: well inside every window). the file's own
+// path: tsx (and so the "@/" alias) loads only after this preload
+const counts = new Map();
+globalThis.stubModule(path.join(root, "lib/rate-limit.ts"), {
+  rateLimit: async (key, { limit }) => {
+    const count = (counts.get(key) ?? 0) + 1;
+    counts.set(key, count);
+    return count <= limit;
+  },
+  getClientIp: async () => "eval",
+});
