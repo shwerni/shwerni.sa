@@ -10001,3 +10001,39 @@ A UI task Ziad asked for.
 
 **Open:**
 - A confirm that hits it ends its draft (the claim already happened), so the client asks for the summary again, with the «حدّث الحجز» button or a message. Keeping the draft open would need an unclaim. A `limit` ends the draft the same way.
+
+## 2026-12-28: Build speed
+
+Four commits, one confirming build at the end.
+
+1. **755cab8, `npm run build:local`** (`scripts/build-local.mjs`): `next typegen` (the route types `tsc` reads), then `tsc --noEmit` (incremental), then the prebuild, then `next build` with `SHWERNI_SKIP_NEXT_TYPECHECK=1`.
+   - Only that flag sets `typescript.ignoreBuildErrors` in `next.config.ts`, so Next only validates the tsconfig.
+   - Vercel's `build` is unchanged and still type-checks.
+2. **f55e593, the prebuild check** (`scripts/prebuild.mjs`): `check:auth-fields` runs when `VERCEL` is set, or locally when `prisma/`, `lib/auth/mobile-auth.ts` or `package-lock.json` has an uncommitted or unpushed change. Otherwise it is skipped (about 22 s).
+   - The lockfile is guarded because a better-auth upgrade shows there.
+   - A git that can't answer runs the check.
+3. **57a813a, `googleapis` → `@googleapis/meet` + `google-auth-library`** in `lib/api/google.ts`. The installed package goes from 195 MB to 375 KB.
+   - meet 5 (googleapis-common 8) is the same stack googleapis 171 used. meet 9 needs auth library 11, which needs Node 22 or newer, and Vercel's Node version isn't visible from the repo.
+   - `google-auth-library` is pinned to 10.6.2, the installed version. firebase-admin shares it, so nothing else moved. The lockfile diff is only meet added and googleapis removed.
+   - The same JWT with domain-wide delegation. A no-network check sent the same request: `POST https://meet.googleapis.com/v2/spaces`, body `{ config: { accessType: "OPEN" } }`.
+4. **db81b91, prerender database timeouts:** `experimental.staticGenerationMaxConcurrency` 8 → 4 per worker, and `staticGenerationRetryCount` 1 → 3 attempts per page (Next backs off 0.5 s, then 1 s, with jitter). This applies to Vercel builds too.
+
+**Testing policy (memory note):** build once before pushing, covering every commit since the last push, with `build:local`.
+
+**Verified:**
+- tsc and eslint on the changed files. `npm test`: 909/909.
+- The prebuild gate: skipped locally with no guarded change (0.1 s). With `VERCEL=1` it runs the check (22 s).
+- `npm run build:local` passes in 4.2 min. The last two `npm run build` runs took 7.9 and 9.2 min.
+
+  | Step | Before | After |
+  |---|---|---|
+  | Compile | 4.5 min | 2.7 min |
+  | Next's TypeScript pass | 72 s | skipped (8 ms config check); `tsc` ran beforehand, inside the 4.2 min |
+  | Static pages | 50 s | 5.2 s |
+
+  - That is one run after against two before, with a warm build cache, so part of the drop is likely the cache.
+  - The auth check ran in this build, as it should: the Google commit changed the lockfile and wasn't pushed yet.
+- The manifest check prints only the 4 expected `"use cache"` files.
+
+**Open:**
+- Vercel's own build time is to be read after the push. It gets 3 and 4 (and 2's check still runs there), not 1.
