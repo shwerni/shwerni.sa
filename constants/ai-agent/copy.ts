@@ -68,19 +68,26 @@ export const AUDIENCE_BADGE: Record<"WOMEN_ONLY" | "MEN_ONLY", string> = {
   MEN_ONLY: "للرجال فقط",
 };
 
-// the sign-in card (showSignIn), by reason
+// the sign-in card (showSignIn), by reason. "limit" is the guest's daily limit reply only (code
+// writes it; the model's showSignIn can't pick it), with no second line
 export const SIGN_IN_CARD = {
   title: {
     booking: "كمّل حجزك بعد تسجيل الدخول",
     orders: "طلباتك وجلساتك في حسابك",
+    limit: "وصلت للحد اليومي للزوار، سجّل دخولك وتقدر تكمل",
   },
   line: "سجّل دخولك وتلقى جلساتك وروابطها",
   login: "تسجيل الدخول",
   register: "حساب جديد",
 } as const;
 
-// the daily message cap's fixed reply (the customer service card follows it)
-export const MESSAGE_LIMIT_LINE = "وصلت للحد اليومي للرسائل، فريق خدمة العملاء يكمل معك 🙏";
+// every limit's line (the daily messages, the per-user cost cap, the burst, the order lookups,
+// the payment links, the consultant's changes); the customer service card follows it
+export const MESSAGE_LIMIT_LINE = "تقدر تتواصل مع فريق خدمة العملاء في أي وقت";
+
+// the reply when the day's budget is used up or the model call failed (429, timeout, any provider
+// error); the customer service card follows it. never a raw error
+export const UNAVAILABLE_LINE = "المساعد غير متاح حاليًا، وفريق خدمة العملاء جاهز يخدمك في أي وقت";
 
 // the message a card's book button sends
 export const bookMessage = (name: string) => `أبغى أحجز مع ${name}`;
@@ -159,7 +166,7 @@ export type ChatTopicKey = keyof typeof CHAT_TOPICS;
 // the consent dialog (first use, signed in): closing it is not acceptance
 export const CONSENT_DIALOG = {
   title: "حفظ محادثاتك",
-  body: "نحفظ محادثاتك مع المساعد في حسابك عشان ترجع لها، بعد إخفاء أرقام الجوال والهوية والبطاقات والرموز منها. تقدر تحذف أي محادثة متى ما حبيت.",
+  body: "نحفظ محادثاتك مع المساعد في حسابك عشان ترجع لها، بعد إخفاء أرقام الجوال والهوية والبطاقات والرموز منها. تقدر تحذف أي محادثة متى ما حبيت. قد يطّلع فريق شاورني المختص على المحادثات المحفوظة لمتابعة جودة الخدمة.",
   terms: "اقرأ الشروط والأحكام",
   accept: "أوافق على الشروط",
   later: "ليس الآن",
@@ -250,7 +257,7 @@ export const CONFIRM_ERRORS = {
   slot_taken: "الموعد ما عاد متاح، هذي أقرب مواعيد متاحة مع نفس المستشار.",
   price_changed: "تغيّر سعر الجلسة، اطلب من المساعد يحدّث الحجز.",
   unavailable: "المستشار غير متاح حالياً.",
-  limit: "وصلت للحد اليومي لروابط الدفع، تواصل مع خدمة العملاء ونساعدك.",
+  limit: "وصلت للحد اليومي لروابط الدفع، تقدر تتواصل مع فريق خدمة العملاء في أي وقت",
   rate_limited: "طلبات كثير بوقت قصير، انتظر دقيقة وجرّب مرة ثانية.",
   server_error: "صار خطأ بسيط من عندنا، جرّب مرة ثانية.",
 } as const;

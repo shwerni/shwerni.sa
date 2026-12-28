@@ -104,6 +104,12 @@ const db: any = {
       return row;
     },
   },
+  // the usage log and the budget setting: nothing spent, rows dropped (tests/ai-agent/usage.test.ts)
+  aiAgentUsageLog: {
+    aggregate: async () => ({ _sum: { costSar: null } }),
+    create: async () => ({ id: "x" }),
+  },
+  setting: { findUnique: async () => null },
   $transaction: async (arg: any) => (typeof arg === "function" ? arg(db) : Promise.all(arg)),
 };
 const dbProxy = new Proxy(db, {
@@ -141,11 +147,11 @@ stubModule("@/lib/rate-limit", {
 });
 stubModule("@/lib/ai-agent/preview", { hasPreviewAccess: () => world.preview });
 stubModule("@/lib/ai-agent/agent", {
-  agentTurn: async (messages: any[], _tools: unknown, _signal: unknown, _mode: string, onReply?: any) => {
+  agentTurn: async (messages: any[], _tools: unknown, _signal: unknown, _mode: string, options?: any) => {
     world.turns.push({
       texts: messages.map((m) => `${m.role}:${m.parts.filter((p: any) => p.type === "text").map((p: any) => p.text).join("")}`),
     });
-    if (onReply && world.reply) await onReply(world.reply, world.flagged);
+    if (options?.onReply && world.reply) await options.onReply(world.reply, world.flagged);
     return new Response("ok");
   },
 });

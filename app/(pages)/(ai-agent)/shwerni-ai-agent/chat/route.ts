@@ -3,17 +3,23 @@ import { cookies } from "next/headers";
 import { NextResponse, type NextRequest } from "next/server";
 
 // packages
-import { createUIMessageStreamResponse } from "ai";
+import { createUIMessageStreamResponse, type UIMessageChunk } from "ai";
+
+// prisma types
+import { AiAgentEndpoint, AiAgentOutcome } from "@/lib/generated/prisma/enums";
 
 // lib
 import { agentTurn } from "@/lib/ai-agent/agent";
+import { spendCheck } from "@/lib/ai-agent/budget";
 import { getAgentClient, guestCookieOptions, isGuestId, newGuestId, type AgentClient } from "@/lib/ai-agent/client";
 import { openSavedChat, saveClientTurn, saveReply } from "@/lib/ai-agent/conversation";
-import { limitResponse, limitStream } from "@/lib/ai-agent/limit-response";
+import { limitResponse, limitStream, unavailableStream } from "@/lib/ai-agent/limit-response";
 import { sanitizeAgentMessages, savedChatBody } from "@/lib/ai-agent/messages";
 import { hasPreviewAccess } from "@/lib/ai-agent/preview";
-import { withFinishedMessage } from "@/lib/ai-agent/reply-stream";
+import { meterReply, withFinishedMessage } from "@/lib/ai-agent/reply-stream";
 import { createAgentTools, toolsForMode } from "@/lib/ai-agent/tools";
+import { endMeter, ipHashOf, newTurnMeter } from "@/lib/ai-agent/usage";
+import { logUsage, turnOutcome, type UsageOutcome } from "@/lib/ai-agent/usage-log";
 import { getClientIp, rateLimit } from "@/lib/rate-limit";
 
 // constants
@@ -37,15 +43,16 @@ export const maxDuration = 60;
 const fail = (error: "not_found" | "rate_limited" | "invalid_input" | "server_error", status: number) =>
   NextResponse.json({ error }, { status, headers: { "Cache-Control": "no-store" } });
 
-// one more client message today: a signed-in account counts per user; a guest per guest cookie
-// and per ip (a cleared cookie doesn't reset the ip's count)
-async function withinDailyMessages(client: AgentClient): Promise<boolean> {
-  if (client.userId) return rateLimit(`ai-agent:msg:user:${client.userId}`, AI_AGENT_USER_MESSAGES_DAY);
+// the daily message cap a client is over, or null: a signed-in account counts per user; a guest
+// per guest cookie and per ip (a cleared cookie doesn't reset the ip's count)
+async function overDailyMessages(client: AgentClient): Promise<"user_daily" | "guest_daily" | "guest_ip_daily" | null> {
+  if (client.userId)
+    return (await rateLimit(`ai-agent:msg:user:${client.userId}`, AI_AGENT_USER_MESSAGES_DAY)) ? null : "user_daily";
   const [byGuest, byIp] = await Promise.all([
     client.guestKey ? rateLimit(`ai-agent:msg:guest:${client.guestKey}`, AI_AGENT_GUEST_MESSAGES_DAY) : true,
     rateLimit(`ai-agent:msg-ip:${client.ip}`, AI_AGENT_GUEST_IP_MESSAGES_DAY),
   ]);
-  return byGuest && byIp;
+  return !byGuest ? "guest_daily" : !byIp ? "guest_ip_daily" : null;
 }
 
 // POST /shwerni-ai-agent/chat: one turn of the agent. outside /api, so the proxy lets it through
@@ -53,9 +60,9 @@ async function withinDailyMessages(client: AgentClient): Promise<boolean> {
 export async function POST(request: NextRequest) {
   if (!hasPreviewAccess(request.cookies.get(PREVIEW_COOKIE)?.value)) return fail("not_found", 404);
 
-  // burst limit per ip
+  // burst limit per ip: the limit's reply (not logged: a flood would write a row per request)
   const ip = await getClientIp();
-  if (!(await rateLimit(`ai-agent:${ip}`, AI_AGENT_BURST))) return fail("rate_limited", 429);
+  if (!(await rateLimit(`ai-agent:${ip}`, AI_AGENT_BURST))) return limitResponse();
 
   let body: unknown;
   try {
@@ -83,16 +90,61 @@ export async function POST(request: NextRequest) {
 
   const sanitized = await sanitizeAgentMessages(body, tools);
   if (!sanitized.ok) return fail(sanitized.error, 400);
+  return turn(request, client, tools, sanitized.messages, null);
+}
 
-  // the daily message caps, counted for valid messages only: over one, the fixed support reply
-  if (!(await withinDailyMessages(client))) return limitResponse();
+/**
+ * one checked turn: the daily message caps, then the day's budget and the requester's cost share
+ * (no model call over any of them: the fixed reply), then the agent. every turn writes one usage
+ * row. a saved chat keeps every reply, fixed or not
+ * @param request the request (its abort signal)
+ * @param client the request's client
+ * @param tools the mode's tools
+ * @param messages the checked conversation, ending with the client's message
+ * @param chat the saved conversation (its id and its reply hook), or null
+ */
+async function turn(
+  request: NextRequest,
+  client: AgentClient,
+  tools: ReturnType<typeof toolsForMode>,
+  messages: AgentUIMessage[],
+  chat: { id: string; onReply: (reply: AgentUIMessage, flagged: boolean) => Promise<void> } | null,
+): Promise<Response> {
+  const meter = newTurnMeter();
+  const ipHash = ipHashOf(client.ip);
+  request.signal.addEventListener("abort", () => endMeter(meter, true), { once: true });
+
+  // a fixed reply's outcome, or null for the agent's (read from the meter at the end)
+  let fixed: UsageOutcome | null = null;
+  void logUsage(meter, { endpoint: AiAgentEndpoint.CHAT, client, ipHash, conversationId: chat?.id }, () => fixed ?? turnOutcome(meter));
+
+  const fixedReply = (stream: ReadableStream<UIMessageChunk>, outcome: UsageOutcome) => {
+    fixed = outcome;
+    meter.settle();
+    const kept = chat ? withFinishedMessage(stream, (reply) => chat.onReply(reply, false)) : stream;
+    return createUIMessageStreamResponse({ stream: meterReply(kept, meter) });
+  };
+  const guest = !client.userId;
+
+  // the daily message caps, counted for valid messages only
+  const daily = await overDailyMessages(client);
+  if (daily) return fixedReply(limitStream(guest), { outcome: AiAgentOutcome.LIMIT, limitType: daily });
+
+  // the spend caps (the usage log; a failed read lets the turn run)
+  const spend = await spendCheck(client, ipHash).catch((error) => {
+    console.error("[ai-agent] spend check", error);
+    return "ok" as const;
+  });
+  if (spend === "budget_cap") return fixedReply(unavailableStream(), { outcome: AiAgentOutcome.BUDGET_CAP });
+  if (spend === "user_cost") return fixedReply(limitStream(guest), { outcome: AiAgentOutcome.LIMIT, limitType: "user_cost" });
 
   try {
     // the safety pre-check, then the agent (or the fixed safety reply)
-    return await agentTurn(sanitized.messages, tools, request.signal, client.mode);
+    return await agentTurn(messages, tools, request.signal, client.mode, { onReply: chat?.onReply, meter });
   } catch (error) {
     console.error("[ai-agent]", error);
-    return fail("server_error", 500);
+    meter.errorCode = "server_error";
+    return fixedReply(unavailableStream(), { outcome: AiAgentOutcome.ERROR, errorCode: "server_error" });
   }
 }
 
@@ -127,24 +179,14 @@ async function savedTurn(
     console.error("[ai-agent] chat save", error);
   }
   const keep = conversation;
-  const onReply = keep
-    ? (reply: AgentUIMessage, flagged: boolean) => saveReply(userId, keep, reply, flagged)
-    : undefined;
-  const withId = (response: Response) => {
-    if (keep) response.headers.set(AI_AGENT_CONVERSATION_HEADER, keep.id);
-    return response;
-  };
 
-  // the daily message caps: the fixed support reply, saved like any reply
-  if (!(await withinDailyMessages(client))) {
-    const stream = onReply ? withFinishedMessage(limitStream(), (reply) => onReply(reply, false)) : limitStream();
-    return withId(createUIMessageStreamResponse({ stream }));
-  }
-
-  try {
-    return withId(await agentTurn(sanitized.messages, tools, request.signal, client.mode, onReply));
-  } catch (error) {
-    console.error("[ai-agent]", error);
-    return fail("server_error", 500);
-  }
+  const response = await turn(
+    request,
+    client,
+    tools,
+    sanitized.messages,
+    keep ? { id: keep.id, onReply: (reply, flagged) => saveReply(userId, keep, reply, flagged) } : null,
+  );
+  if (keep) response.headers.set(AI_AGENT_CONVERSATION_HEADER, keep.id);
+  return response;
 }

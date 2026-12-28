@@ -90,12 +90,39 @@ export async function claimAgentDraft(id: string, contact: { name: string; phone
   return count === 1;
 }
 
-// the confirm's end: the payment link
-export async function linkAgentDraft(id: string, paymentUrl: string): Promise<void> {
+// the confirm's end: the payment link, and the order Pay made (null when it wasn't found once)
+export async function linkAgentDraft(id: string, paymentUrl: string, orderId: number | null = null): Promise<void> {
   await prisma.aiAgentBookingDraft.update({
     where: { id },
-    data: { state: AiAgentDraftState.LINKED, paymentUrl, linkedAt: new Date() },
+    data: { state: AiAgentDraftState.LINKED, paymentUrl, linkedAt: new Date(), orderId },
   });
+}
+
+/**
+ * the order Pay just made for a draft, read back (Pay only returns its redirect): this account's
+ * unpaid order with this consultant, created since the confirm started, with a meeting on the
+ * draft's date and time. at most two are read, so the caller can tell "exactly one"
+ * @param draft the draft's consultant, date and time
+ * @param author the session's user id
+ * @param since when the confirm started
+ */
+export async function agentOrdersSince(
+  draft: { cid: number; date: string; time: string },
+  author: string,
+  since: Date,
+): Promise<number[]> {
+  const orders = await prisma.order.findMany({
+    where: {
+      author,
+      consultantId: draft.cid,
+      created_at: { gte: since },
+      payment: { is: { payment: { in: [PaymentState.NEW, PaymentState.PROCESSING] } } },
+      meeting: { some: { date: draft.date, time: draft.time } },
+    },
+    select: { oid: true },
+    take: 2,
+  });
+  return orders.map((order) => order.oid);
 }
 
 // the confirm's end: a reason code (never a message or a client detail)

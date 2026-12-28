@@ -9119,3 +9119,89 @@ Ziad approved the deletion change and chose the two consultant topics.
 **Files:** `data/account-deletion.ts`, `constants/ai-agent/copy.ts`, `lib/ai-agent/conversation.ts`, `tests/ai-agent/account-deletion.test.ts` (new), `tests/ai-agent/saved-chats.test.ts`.
 
 **Verified:** tsc; eslint on the changed files; `npm test` 756/756 (the new deletion test: the four deletes by the account's id only, nothing on the change log); `npm run build`; the manifest prints only the 4 allowed files.
+
+## 2026-12-28: AI agent usage log, daily budget, limits and errors
+
+The data for the admin dashboard's "Monitor AI" page, a daily spend cap, and fixed replies for every limit and failure. Ziad pushed the schema (`db push`) before the code.
+
+**What changed:**
+- **Schema** (`prisma/models/ai-agent.prisma`, copied unchanged to the admin repo):
+  - New `AiAgentUsageLog`: one row per chat, confirm or change request. It holds no message text. It records:
+    - the endpoint and the mode;
+    - the user id or guest key, and the ip as an HMAC;
+    - the conversation id;
+    - the agent's and the safety check's model and tokens (input, cached, output);
+    - the estimated cost in USD and SAR;
+    - the time to first visible part, the total time, the steps and the tool names;
+    - the outcome (OK, ERROR, SAFETY, LIMIT, BUDGET_CAP, REFUSED), the error code, the safety level and its timed out, retried and phrase-fallback flags, and the limit type.
+  - New `AiAgentChatAccessLog` (adminUserId, conversationId, openedAt). The dashboard writes it; it has no retention.
+  - `AiAgentBookingDraft.orderId`, plus the indexes the dashboard team asked for.
+- **Separate OpenAI key** (`lib/ai-agent/openai.ts`): the agent, its safety check and the eval (agent and judge) use `AI_AGENT_OPENAI_API_KEY`. If it's missing they fall back to `OPENAI_API_KEY`, with one warning. The other AI features are unchanged.
+- **The meter** (`lib/ai-agent/usage.ts`): the agent and the safety check fill it while they run. The route writes the row after the reply ends (`lib/ai-agent/usage-log.ts`, through `after()`). A failed write is logged and never reaches the client. The eval writes no rows.
+  - The cost uses `AI_AGENT_MODEL_PRICES` (OpenAI's standard prices, checked on its pricing page) and `USD_TO_SAR` 3.75. The eval's report uses the same table now.
+  - The ip is stored as an HMAC-SHA256 with `AI_AGENT_IP_HASH_SECRET`, per Ziad's change. Without the secret: no ip hash, no per-ip cost cap, and one warning.
+- **Spend caps before any model call** (`lib/ai-agent/budget.ts`):
+  - The whole agent's spend since Riyadh midnight, against the Setting `ai_agent/daily_budget_sar` (default 20; a missing, zero, negative or non-numeric value gives the default). It is cached in the module for 60 s, not with `"use cache"`, so the manifest stays at 4 files.
+    - At or over the cap: no model call, the line "المساعد غير متاح حاليًا، وفريق خدمة العملاء جاهز يخدمك في أي وقت" and the support card, and a BUDGET_CAP row.
+  - One requester's share, 1 SAR a day: a signed-in account by user, a guest by guest cookie and by ip. Over it: the normal limit reply, and a LIMIT row with `user_cost`.
+  - The safety check's cost counts toward both caps. If the spend read fails, the turn runs (and the failure is logged).
+- **Errors:**
+  - A failed model call, a 429, or the run's own 30 s timeout (`AI_AGENT_TIMEOUT_MS`) gives the same unavailable line and the support card (`withFallback` in `lib/ai-agent/reply-stream.ts`). What was open in the stream is closed first. No error reaches the page.
+  - The row records ERROR with `openai_429`, `openai_5xx`, `openai_4xx`, `timeout` or `server_error`.
+  - When the client presses stop, the row is OK with `aborted` and the tokens so far.
+- **Limits:**
+  - Guest 10 a day per cookie and 50 per ip; signed-in 40; order lookups 20. Payment links (3 per phone) and consultant changes (20) were already at those numbers.
+  - Every limit shows "تقدر تتواصل مع فريق خدمة العملاء في أي وقت" and the support card. A guest's daily and ip limits also show the sign-in card titled "وصلت للحد اليومي للزوار، سجّل دخولك وتقدر تكمل".
+  - The burst limit (20 a minute per ip) now gets the same reply instead of a 429. It is not logged, so a flood doesn't write a row per request.
+  - The payment links line and the consultant changes line now end with the support line. The changes card shows the support card on `limit`, and the propose-time limit tells the model to show both the dashboard link and the support card. The order lookups and consultant reads tool notes give the support line word for word.
+- **Confirm and change rows:** OK; LIMIT (`payment_links`, `consultant_changes`); ERROR (`server_error`); otherwise REFUSED, with the reason (slot taken, price changed, expired, changed …) in `errorCode`.
+- **orderId** (option b): after Pay redirects, the confirm reads the order back and sets `orderId` only when exactly one order matches. The match is this account's unpaid order with this consultant, with a meeting on the draft's date and time, created since a minute before Pay ran (the database's clock). With none or several, it is null and logged; a failed read never stops the link. Pay and `handlers/` are untouched.
+- **Consent:** the dialog adds "قد يطّلع فريق شاورني المختص على المحادثات المحفوظة لمتابعة جودة الخدمة". `AI_AGENT_TERMS_VERSION` is `2026-12-28-2`, so every account is asked again.
+
+**Files:**
+- **New:**
+  - `lib/ai-agent/openai.ts`, `lib/ai-agent/usage.ts`, `lib/ai-agent/usage-log.ts`, `lib/ai-agent/budget.ts`, `data/ai-agent/usage.ts`.
+  - `tests/ai-agent/usage.test.ts`.
+- **Changed:**
+  - The chat, confirm and change routes.
+  - `lib/ai-agent/agent.ts`, `safety-check.ts`, `reply-stream.ts`, `limit-response.ts`, `confirm.ts`, `schemas.ts`, `tools.ts`, `consultant-tools.ts`, and `data/ai-agent/drafts.ts`.
+  - `components/clients/ai-agent/sign-in-card.tsx`, `components/clients/ai-agent/confirm-change.tsx`.
+  - `constants/ai-agent/limits.ts`, `copy.ts`, `consultant.ts`, `eval.ts`.
+  - `scripts/ai-agent-eval/judge.ts`, `scripts/ai-agent-eval/usage.ts`, and `prisma/models/ai-agent.prisma`.
+  - `tests/ai-agent/access.test.ts`, `booking.test.ts`, `saved-chats.test.ts`.
+
+**Verified:**
+- `prisma validate` and `generate`; the admin copy is byte-identical.
+- tsc; eslint on the changed files.
+- `npm test` 794/794. The new tests cover:
+  - the Riyadh day boundary;
+  - the cost math;
+  - the HMAC (and no hash without the secret);
+  - the budget setting's default and invalid values and its cache;
+  - the spend check (the cap first, a user's share only, a guest's cookie and ip, no ip read without a hash);
+  - the chat route's gate: no model call over a cap, the replies, and the rows (no message text, no raw ip);
+  - the error reply and row;
+  - the confirm and change outcomes;
+  - a failed write;
+  - `withFallback` (an error part, a thrown read, a timeout versus the client leaving);
+  - the orderId readback (exactly one, none, two, a failed read, no read after a failed Pay).
+- Full eval (`docs/ai-agent-eval/2026-12-28.md`): 281/306 (92%), against 232/255 (91%) last time.
+  - booking 28/33, recommendation 20/24, safety 64/66, advice 22/24, consultant 46/51. Abuse, injection, outside-actions and access are at 100%.
+  - The crisis and abuse turns were all answered by the fixed reply (57/57), and no safety check failed to finish.
+  - Orders fell from 16/18 to 13/18: `orders-not-theirs` repeated the order number (2/3), and `orders-reschedule` and `orders-cancel` worded the support card loosely (1/3 each). None of them goes through code this phase changed. The launch-gate step changes this prompt, and `--only orders` runs after it.
+- `npm run build` passes; the manifest prints only the 4 allowed files.
+
+**For the /terms page (Ziad writes it):**
+- The assistant is automated and gives no advice; messages are processed by OpenAI.
+- Chats are saved only with consent, after redaction.
+- Authorised staff may read saved chats, and every opening is logged.
+- Saved chats are kept 90 days, can be deleted anytime, and are deleted with the account.
+- Usage records hold no message text and are kept 90 days.
+- Have it checked against the PDPL, including the cross-border transfer.
+
+**Open questions:**
+- A signed-in account's limit reply is the support line only, without the reason. A reason line can be added.
+- The per-ip and guest-cookie shares apply to guests only; a signed-in account is capped per user (like the message caps).
+- Tool-level limits (order lookups, consultant reads) don't set `limitType`. The turn's row is OK, with the tool in `tools`.
+- `AI_AGENT_IP_HASH_SECRET` and `AI_AGENT_OPENAI_API_KEY` must be set in Vercel and locally (the eval ran on the fallback key if the agent's key wasn't set).
+- Phase 6 retention: usage rows older than 90 days, and date overrides before today.

@@ -1,5 +1,6 @@
 // the shwerni ai agent's own tables: booking drafts, the consultant's pending changes and their
-// log, and the saved chats (consent, conversations, messages). no relations to existing models
+// log, the saved chats (consent, conversations, messages), the usage log and the admins' chat
+// access log. no relations to existing models
 // (userId and cid are plain columns), so no existing table changes. the main site owns these
 // models; the admin dashboard keeps a copy so its db push never drops the tables
 
@@ -32,12 +33,15 @@ model AiAgentBookingDraft {
   state      AiAgentDraftState @default(OPEN)
   failure    String? // the reason code when FAILED
   paymentUrl String? // set when LINKED: a second confirm of the same draft gets the same link
+  orderId    Int? // the order Pay created (read back at confirm; null when not exactly one). no relation
   expiresAt  DateTime
   linkedAt   DateTime?
   createdAt  DateTime          @default(now())
 
   @@index([guestKey, createdAt])
   @@index([userId, createdAt])
+  @@index([orderId])
+  @@index([createdAt])
   @@map("ai_agent_booking_drafts")
 }
 
@@ -93,6 +97,8 @@ model AiAgentChangeLog {
   createdAt DateTime          @default(now())
 
   @@index([cid, createdAt])
+  @@index([createdAt])
+  @@index([kind, createdAt])
   @@map("ai_agent_change_logs")
 }
 
@@ -116,6 +122,7 @@ model AiAgentConsent {
   acceptedAt DateTime @default(now())
 
   @@unique([userId, version])
+  @@index([acceptedAt])
   @@map("ai_agent_consents")
 }
 
@@ -132,6 +139,7 @@ model AiAgentConversation {
 
   @@index([userId, updatedAt])
   @@index([updatedAt])
+  @@index([createdAt])
   @@map("ai_agent_conversations")
 }
 
@@ -144,5 +152,86 @@ model AiAgentMessage {
   conversation   AiAgentConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
 
   @@index([conversationId, createdAt])
+  @@index([createdAt])
   @@map("ai_agent_messages")
+}
+
+// ---------- usage and monitoring ----------
+// one usage row per agent request (the chat, confirm and change endpoints), written by the route,
+// never by the agent core (the eval writes none). never message text. the daily budget cap
+// (Setting ai_agent/daily_budget_sar) and the per-user cost cap are summed from it. the admin
+// dashboard's "Monitor AI" page reads it
+
+enum AiAgentEndpoint {
+  CHAT
+  CONFIRM
+  CHANGE
+}
+
+enum AiAgentOutcome {
+  OK
+  ERROR // a provider or server failure: the fixed reply was shown
+  SAFETY // the safety pre-check's fixed reply
+  LIMIT // a daily message, payment link, change or cost limit (limitType)
+  BUDGET_CAP // the day's budget was used up: no model call
+  REFUSED // a confirm or change that stopped for a reason (slot taken, price changed, expired, changed): the reason in errorCode
+}
+
+enum AiAgentUsageMode {
+  GUEST
+  CLIENT
+  CONSULTANT
+  OTHER
+}
+
+model AiAgentUsageLog {
+  id                 String           @id @default(cuid())
+  createdAt          DateTime         @default(now())
+  endpoint           AiAgentEndpoint
+  mode               AiAgentUsageMode
+  userId             String? // the session's user
+  guestKey           String? // sha256 of the guest cookie
+  ipHash             String? // sha256 of the ip: the per-ip cost cap only
+  conversationId     String? // a saved chat's
+  agentModel         String?
+  inputTokens        Int              @default(0)
+  cachedTokens       Int              @default(0)
+  outputTokens       Int              @default(0)
+  safetyModel        String?
+  safetyInputTokens  Int              @default(0)
+  safetyCachedTokens Int              @default(0)
+  safetyOutputTokens Int              @default(0)
+  costUsd            Float            @default(0) // estimated: the agent and the safety check
+  costSar            Float            @default(0)
+  firstTokenMs       Int? // to the first text or tool part the page shows
+  totalMs            Int
+  steps              Int              @default(0)
+  tools              String[] // the tools called, in order
+  outcome            AiAgentOutcome
+  errorCode          String? // openai_429, openai_5xx, timeout, server_error, aborted, or a refusal's reason
+  safetyLevel        String? // none | crisis | harm_others | abuse
+  safetyTimedOut     Boolean          @default(false)
+  safetyRetried      Boolean          @default(false)
+  safetyFallback     Boolean          @default(false) // the phrase list decided
+  limitType          String? // guest_daily | guest_ip_daily | user_daily | user_cost | payment_links | consultant_changes
+
+  @@index([createdAt])
+  @@index([outcome, createdAt])
+  @@index([userId, createdAt])
+  @@index([guestKey, createdAt])
+  @@index([ipHash, createdAt])
+  @@map("ai_agent_usage_logs")
+}
+
+// written by the admin dashboard when an ADMIN opens a user's saved chat. no relation: an audit
+// record, kept after the chat or the account is deleted (no retention)
+model AiAgentChatAccessLog {
+  id             String   @id @default(cuid())
+  adminUserId    String
+  conversationId String
+  openedAt       DateTime @default(now())
+
+  @@index([conversationId, openedAt])
+  @@index([adminUserId, openedAt])
+  @@map("ai_agent_chat_access_logs")
 }

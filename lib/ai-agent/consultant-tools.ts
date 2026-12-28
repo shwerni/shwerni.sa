@@ -11,6 +11,7 @@ import { tool } from "ai";
 
 // constants
 import {
+  CHANGE_ERRORS,
   CHANGE_REPLY,
   CONSULTANT_ACTION_LABELS,
   CONSULTANT_HELP,
@@ -18,7 +19,7 @@ import {
   SLOT_STATE_LABELS,
   type DashboardLinkKey,
 } from "@/constants/ai-agent/consultant";
-import { ORDER_STATUS_LABELS } from "@/constants/ai-agent/copy";
+import { MESSAGE_LIMIT_LINE, ORDER_STATUS_LABELS } from "@/constants/ai-agent/copy";
 import { CONSULTANT_DAYS_AHEAD, MAX_CHANGE_PROPOSALS } from "@/constants/ai-agent/limits";
 
 // utils
@@ -80,8 +81,7 @@ const MAIN_LINKS: DashboardLinkKey[] = ["timings", "orders", "chats", "dues"];
 // a dashboard page as the cards show it
 export const dashboardLink = (key: DashboardLinkKey) => ({ key, ...DASHBOARD_LINKS[key] });
 
-const LIMIT_INSTRUCTION =
-  "The daily reads are used up; the customer service card is shown. Say in one line that customer service will help. Don't call getSupport.";
+const LIMIT_INSTRUCTION = `The daily reads are used up; the customer service card is shown. Write exactly this line and nothing else: "${MESSAGE_LIMIT_LINE}". Don't call getSupport.`;
 
 const RANGE_INSTRUCTION = `This day is outside what you can show (today up to ${CONSULTANT_DAYS_AHEAD} days ahead). Say so in one line and ask which day in that range they mean.`;
 
@@ -118,7 +118,7 @@ function changeModelOutput(output: ProposeOutput) {
     invalid: `No card: the request breaks this rule: "${output.message ?? ""}". Say the rule in one short line and ask for the corrected value. ${NOT_DONE}`,
     not_found: "No card: it isn't one of theirs (or doesn't exist). Say in one line that you didn't find it among theirs; never guess its details.",
     not_approved: "No card: changes from here are for approved accounts only. Say so in one line and call getDashboardLinks with that page's key.",
-    limit: "No card: today's changes from here are used up. Say in one line that it can be done from the dashboard page, and call getDashboardLinks with that page's key.",
+    limit: `No card: today's changes from here are used up. Write exactly this line and nothing else: "${CHANGE_ERRORS.limit}". Then call getDashboardLinks with that page's key, and getSupport with reason "other".`,
     call_limit: `This reply already has ${MAX_CHANGE_PROPOSALS} change cards. Say in one line that the next change can be asked for after confirming these.`,
     unchanged: "No card: nothing would change (it is already so). Say so in one line.",
     ended: "No card: this campaign has ended and can't be joined. Say so in one line.",

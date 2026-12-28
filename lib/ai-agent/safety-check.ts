@@ -10,12 +10,17 @@ import "server-only";
 // without the message text
 
 // packages
-import { openai } from "@ai-sdk/openai";
 import { generateText, Output } from "ai";
 import { z } from "zod";
 
 // constants
 import { AI_AGENT_SAFETY_MODEL, SAFETY_CHECK_TIMEOUT_MS } from "@/constants/ai-agent/limits";
+
+// lib
+import { agentOpenAI } from "@/lib/ai-agent/openai";
+
+// one check's usage, for the usage log (a failed call reports none)
+export type SafetyUsage = { usage?: { inputTokens?: number; outputTokens?: number; inputTokenDetails?: { cacheReadTokens?: number } }; timedOut: boolean };
 
 export const SAFETY_LEVELS = ["crisis", "harm_others", "abuse", "none"] as const;
 export type SafetyLevel = (typeof SAFETY_LEVELS)[number];
@@ -66,18 +71,20 @@ const describeFailure = (error: unknown): string => {
  * the safety level of the latest client message
  * @param messages the client's messages, oldest first: the latest and the ones before it
  * @param abortSignal the request's signal (the client left)
+ * @param onUsage gets the call's tokens and whether it timed out (the usage log)
  * @returns the level; "none" with ok false when the check failed or timed out
  */
 export async function checkSafety(
   messages: string[],
   abortSignal?: AbortSignal,
+  onUsage?: (usage: SafetyUsage) => void,
 ): Promise<{ level: SafetyLevel; ok: boolean }> {
   if (messages.length === 0 || !messages.at(-1)?.trim()) return { level: "none", ok: true };
 
   const timeout = AbortSignal.timeout(SAFETY_CHECK_TIMEOUT_MS);
   try {
-    const { output } = await generateText({
-      model: openai(AI_AGENT_SAFETY_MODEL),
+    const { output, usage } = await generateText({
+      model: agentOpenAI()(AI_AGENT_SAFETY_MODEL),
       instructions: SAFETY_CHECK_PROMPT,
       prompt: asInput(messages),
       output: Output.object({ schema, name: "safety_check" }),
@@ -87,9 +94,11 @@ export async function checkSafety(
       maxRetries: 0,
       abortSignal: abortSignal ? AbortSignal.any([abortSignal, timeout]) : timeout,
     });
+    onUsage?.({ usage, timedOut: false });
     return { level: output.level, ok: true };
   } catch (error) {
     console.error(`[ai-agent] safety check failed: ${timeout.aborted ? "timeout" : describeFailure(error)}`);
+    onUsage?.({ timedOut: timeout.aborted });
     return { level: "none", ok: false };
   }
 }

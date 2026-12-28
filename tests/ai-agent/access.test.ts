@@ -40,6 +40,9 @@ stubModule("@/lib/rate-limit", {
   getClientIp: async () => "1.2.3.4",
 });
 stubModule("@/lib/ai-agent/preview", { hasPreviewAccess: () => true });
+// the usage log: nothing spent, rows dropped (tests/ai-agent/usage.test.ts covers both)
+stubModule("@/data/ai-agent/usage", { insertUsage: async () => {}, spendSince: async () => 0 });
+stubModule("@/data/admin/settings/settings", { getSetting: async () => null });
 stubModule("@/lib/ai-agent/agent", {
   agentTurn: async (_messages: unknown, tools: Record<string, unknown>, _signal: unknown, mode: string) => {
     world.turns.push({ mode, tools: Object.keys(tools).sort() });
@@ -273,28 +276,39 @@ describe("chat route", () => {
     // the burst key is always the first call of a request
     assert.equal(world.rateKeys[0], "ai-agent:1.2.3.4");
 
+    // over it: the limit's reply (the support line and card), nothing else counted, no agent
     world.rateKeys = [];
     world.blocked = ["ai-agent:1.2.3.4"];
-    const limited = await chat(body);
-    assert.equal(limited.status, 429);
+    const message = await replyOf(await chat(body));
     assert.deepEqual(world.rateKeys, ["ai-agent:1.2.3.4"]);
     assert.equal(world.turns.length, 1);
+    const parts = message.parts.filter((p: any) => p.type !== "step-start");
+    assert.deepEqual(parts.map((p: any) => p.type), ["text", "tool-getSupport"]);
+    assert.equal(parts[0].text, MESSAGE_LIMIT_LINE);
   });
 
-  for (const [who, prefix] of [
-    ["the guest cookie", "ai-agent:msg:guest:"],
-    ["the ip", "ai-agent:msg-ip:"],
-    ["the user", "ai-agent:msg:user:"],
-  ]) {
-    test(`over ${who}'s daily cap: the fixed support reply, the agent doesn't run`, async () => {
-      if (prefix.includes(":user:")) world.session = CLIENT;
+  for (const [who, prefix, guest] of [
+    ["the guest cookie", "ai-agent:msg:guest:", true],
+    ["the ip", "ai-agent:msg-ip:", true],
+    ["the user", "ai-agent:msg:user:", false],
+  ] as const) {
+    test(`over ${who}'s daily cap: the fixed support reply${guest ? " and the sign-in card" : ""}, the agent doesn't run`, async () => {
+      if (!guest) world.session = CLIENT;
       world.blocked = [prefix];
       const message = await replyOf(await chat(body));
       assert.equal(world.turns.length, 0);
       const parts = message.parts.filter((p: any) => p.type !== "step-start");
-      assert.deepEqual(parts.map((p: any) => p.type), ["text", "tool-getSupport"]);
-      assert.equal(parts[0].text, MESSAGE_LIMIT_LINE);
-      assert.equal(parts[1].output.url, SUPPORT_WHATSAPP);
+      assert.deepEqual(
+        parts.map((p: any) => p.type),
+        guest ? ["tool-showSignIn", "text", "tool-getSupport"] : ["text", "tool-getSupport"],
+      );
+      const [line, support] = parts.slice(guest ? 1 : 0);
+      assert.equal(line.text, MESSAGE_LIMIT_LINE);
+      assert.equal(support.output.url, SUPPORT_WHATSAPP);
+      if (guest) {
+        assert.equal(parts[0].output.reason, "limit");
+        assert.equal(parts[0].output.loginUrl, AGENT_LOGIN_URL);
+      }
     });
   }
 });
@@ -312,6 +326,17 @@ describe("limitResponse", () => {
       );
       assert.equal(next.ok, true, mode);
       if (next.ok) assert.ok(next.messages[1].parts.some((p: any) => p.type === "tool-getSupport"), mode);
+    }
+  });
+
+  test("a guest's limit reply (the sign-in card too) is valid history as a guest and once signed in", async () => {
+    const reply = await replyOf(limitResponse(true));
+    for (const mode of ["guest", "client"]) {
+      const next = await sanitizeAgentMessages(
+        { messages: [user("1", "هلا"), { ...reply, id: "a1" }, user("2", "طيب")] },
+        schemasOf(mode),
+      );
+      assert.equal(next.ok, true, mode);
     }
   });
 });

@@ -367,9 +367,10 @@ export const showSafetyOutput = z.object({
     .max(5),
 });
 
-// the sign-in card: the login and register pages, each coming back to the agent
+// the sign-in card: the login and register pages, each coming back to the agent. "limit" is the
+// guest's daily limit reply (lib/ai-agent/limit-response.ts), never the tool's input
 export const showSignInOutput = z.object({
-  reason: showSignInInput.shape.reason,
+  reason: z.enum(["booking", "orders", "limit"]),
   loginUrl: z.literal(AGENT_LOGIN_URL),
   registerUrl: z.literal(AGENT_REGISTER_URL),
 });

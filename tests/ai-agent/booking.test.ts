@@ -53,6 +53,9 @@ const world = {
   session: null as null | Session,
   // platform consultant ids by user id
   consultantOf: new Map<string, number>(),
+  // the order read back after Pay: what it finds, and how it was asked
+  orderIds: [] as number[] | Error,
+  orderReads: [] as any[],
 };
 
 type Session = { id: string; name: string; phone: string; role: string };
@@ -116,8 +119,13 @@ stubModule("@/data/ai-agent/drafts", {
     Object.assign(d, { state: "CONFIRMING", ...contact });
     return true;
   },
-  linkAgentDraft: async (id: string, url: string) => {
-    Object.assign(world.drafts.get(id)!, { state: "LINKED", paymentUrl: url, linkedAt: new Date() });
+  linkAgentDraft: async (id: string, url: string, orderId: number | null = null) => {
+    Object.assign(world.drafts.get(id)!, { state: "LINKED", paymentUrl: url, linkedAt: new Date(), orderId });
+  },
+  agentOrdersSince: async (draft: any, author: string, since: Date) => {
+    world.orderReads.push({ cid: draft.cid, date: draft.date, time: draft.time, author, since });
+    if (world.orderIds instanceof Error) throw world.orderIds;
+    return world.orderIds;
   },
   failAgentDraft: async (id: string, failure: string) => {
     Object.assign(world.drafts.get(id)!, { state: "FAILED", failure });
@@ -182,6 +190,8 @@ beforeEach(() => {
   world.payForms = [];
   world.session = SIGNED_IN;
   world.consultantOf = new Map();
+  world.orderIds = [501];
+  world.orderReads = [];
 });
 
 const booking = (over: any = {}) => ({
@@ -369,6 +379,36 @@ describe("confirm", () => {
       holdMinutes: 15,
     });
     assert.equal(world.drafts.get(id)!.state, "LINKED");
+  });
+
+  test("the order Pay made is read back and kept on the draft: the account's, the draft's slot, since the confirm", async () => {
+    const id = await prepared();
+    const before = Date.now();
+    await confirmAgentBooking(confirmBody(id), await client());
+    assert.equal((world.drafts.get(id) as any).orderId, 501);
+    assert.equal(world.orderReads.length, 1);
+    const read = world.orderReads[0];
+    assert.deepEqual({ ...read, since: undefined }, { cid: 7, date: day(), time: "19:30", author: "u1", since: undefined });
+    // from a little before Pay ran (the database's clock), never later
+    assert.ok(read.since.getTime() <= before && before - read.since.getTime() <= 61_000);
+  });
+
+  test("no order, two orders or a failed read: the link is still given, the order id stays empty", async () => {
+    for (const found of [[], [501, 502], new Error("db down")]) {
+      world.orderIds = found;
+      const id = await prepared();
+      const out = await confirmAgentBooking(confirmBody(id), await client());
+      assert.equal(out.ok, true, String(found));
+      assert.equal(world.drafts.get(id)!.state, "LINKED");
+      assert.equal((world.drafts.get(id) as any).orderId, null, String(found));
+    }
+  });
+
+  test("a failed Pay reads no order back", async () => {
+    world.pay = () => ({ step: "conflict" });
+    const id = await prepared();
+    await confirmAgentBooking(confirmBody(id), await client());
+    assert.equal(world.orderReads.length, 0);
   });
 
   test("the booking Pay gets: built on the server, the account's id, name and phone", async () => {

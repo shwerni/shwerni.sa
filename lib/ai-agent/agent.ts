@@ -7,35 +7,42 @@ import "server-only";
 // (safety-fallback.ts). "none"
 // releases the buffer and the stream goes on; a safety level aborts the agent,
 // drops its output and sends the fixed safety reply (safety-response.ts). the agent: openai
-// through the ai sdk (OPENAI_API_KEY), the tools, at most MAX_TOOL_STEPS steps; the last step runs
-// with toolChoice "none", so every request ends with text, and a step that shows the crisis card
-// ends the run. the reply streams back as ui message parts (text and tool parts)
+// through the ai sdk (the agent's own key, lib/ai-agent/openai.ts), the tools, at most
+// MAX_TOOL_STEPS steps, AI_AGENT_TIMEOUT_MS in all; the last step runs with toolChoice "none", so
+// every request ends with text, and a step that shows the crisis card ends the run. the reply
+// streams back as ui message parts (text and tool parts); a failed or timed-out model call ends
+// with the unavailable line and the support card, never an error (reply-stream.ts withFallback).
+// with a meter, the run's tokens, steps, tools and the check's retries go on it (the usage log)
 
 // packages
-import { openai } from "@ai-sdk/openai";
 import {
   convertToModelMessages,
   createUIMessageStreamResponse,
   isStepCount,
   streamText,
   toUIMessageStream,
+  type UIMessageChunk,
 } from "ai";
 
 // constants
 import {
   AI_AGENT_MODEL,
+  AI_AGENT_SAFETY_MODEL,
   AI_AGENT_TEMPERATURE,
+  AI_AGENT_TIMEOUT_MS,
   MAX_OUTPUT_TOKENS,
   MAX_TOOL_STEPS,
   SAFETY_CHECK_CONTEXT_MESSAGES,
 } from "@/constants/ai-agent/limits";
 
 // lib
+import { agentOpenAI } from "@/lib/ai-agent/openai";
 import { buildInstructions } from "@/lib/ai-agent/prompt";
-import { checkSafety } from "@/lib/ai-agent/safety-check";
+import { checkSafety, type SafetyUsage } from "@/lib/ai-agent/safety-check";
 import { fallbackSafetyLevel } from "@/lib/ai-agent/safety-fallback";
-import { withFinishedMessage } from "@/lib/ai-agent/reply-stream";
+import { meterReply, withFallback, withFinishedMessage } from "@/lib/ai-agent/reply-stream";
 import { safetyStream } from "@/lib/ai-agent/safety-response";
+import { addTokens, errorCodeOf, type TurnMeter } from "@/lib/ai-agent/usage";
 
 // types
 import type { AgentMode } from "@/lib/ai-agent/schemas";
@@ -160,61 +167,106 @@ export function bufferStream<T>(source: ReadableStream<T>) {
  * @param tools the request's tools, its mode's only (toolsForMode)
  * @param abortSignal the request's signal
  * @param mode the request's mode, from the session (lib/ai-agent/client.ts)
- * @param onReply a saved chat's hook: the finished reply (the agent's or the fixed safety reply)
- * and whether the safety check fired, once the stream ends
+ * @param options onReply: a saved chat's hook, the finished reply (the agent's or the fixed safety
+ * reply) and whether the safety check fired, once the stream ends. meter: the request's usage meter
+ * (the route writes the usage log from it; the eval passes none)
  */
 export async function agentTurn(
   messages: AgentUIMessage[],
   tools: AgentTools,
   abortSignal: AbortSignal,
   mode: AgentMode,
-  onReply?: (message: AgentUIMessage, flagged: boolean) => Promise<void>,
+  options: AgentTurnOptions = {},
 ): Promise<Response> {
-  const keep = <T extends Parameters<typeof withFinishedMessage>[0]>(stream: T, flagged: boolean) =>
-    onReply ? withFinishedMessage(stream, (message) => onReply(message, flagged)) : stream;
+  const { onReply, meter } = options;
+  const finish = (stream: ReadableStream<UIMessageChunk>, flagged: boolean) => {
+    const kept = onReply ? withFinishedMessage(stream, (message) => onReply(message, flagged)) : stream;
+    return meter ? meterReply(kept, meter) : kept;
+  };
   const texts = clientTexts(messages);
+
+  // each check call's tokens, and whether it timed out
+  const onSafety = meter
+    ? ({ usage, timedOut }: SafetyUsage) => {
+        meter.safety.model = AI_AGENT_SAFETY_MODEL;
+        addTokens(meter.safety, usage);
+        if (timedOut) meter.safety.timedOut = true;
+      }
+    : undefined;
   // the check's level; a timed-out or failed check runs once more (its own timeout), and only when
   // that one fails too the code-only phrase list decides. a timeout alone is never a flag
-  const check = checkSafety(texts, abortSignal)
-    .then((first) => (first.ok || abortSignal.aborted ? first : checkSafety(texts, abortSignal)))
-    .then(({ level, ok }) => ({ level: ok ? level : fallbackSafetyLevel(texts.at(-1) ?? "") }));
+  const check = checkSafety(texts, abortSignal, onSafety)
+    .then((first) => {
+      if (first.ok || abortSignal.aborted) return first;
+      if (meter) meter.safety.retried = true;
+      return checkSafety(texts, abortSignal, onSafety);
+    })
+    .then(({ level, ok }) => {
+      const final = ok ? level : fallbackSafetyLevel(texts.at(-1) ?? "");
+      if (meter) {
+        meter.safety.level = final;
+        meter.safety.fallback = !ok;
+      }
+      return { level: final };
+    });
   const cleared = check.then(({ level }) => level === "none");
 
-  // the agent starts now; its own signal also ends it when the check flags the message
+  // the agent starts now; its own signal also ends it when the check flags the message, and after
+  // AI_AGENT_TIMEOUT_MS
   const stop = new AbortController();
+  const timeout = AbortSignal.timeout(AI_AGENT_TIMEOUT_MS);
   const agent = bufferStream(
-    await agentStream(messages, gateTools(tools, cleared), AbortSignal.any([abortSignal, stop.signal]), mode),
+    await agentStream(messages, gateTools(tools, cleared), AbortSignal.any([abortSignal, stop.signal, timeout]), mode, {
+      meter,
+      timeout,
+    }),
   );
 
   const { level } = await check;
   if (level !== "none") {
     stop.abort(new SafetyHold());
     agent.discard();
-    return createUIMessageStreamResponse({ stream: keep(await safetyStream(level), true) });
+    return createUIMessageStreamResponse({ stream: finish(await safetyStream(level), true) });
   }
-  return createUIMessageStreamResponse({ stream: keep(agent.release(), false) });
+  const reply = withFallback(agent.release(), {
+    onFailure: (error) => {
+      if (meter && !meter.errorCode) meter.errorCode = errorCodeOf(error, timeout.aborted);
+    },
+    timedOut: () => timeout.aborted,
+  });
+  return createUIMessageStreamResponse({ stream: finish(reply, false) });
 }
+
+export type AgentTurnOptions = {
+  onReply?: (message: AgentUIMessage, flagged: boolean) => Promise<void>;
+  meter?: TurnMeter;
+};
 
 /**
  * the agent's reply to a sanitized conversation, as a ui message stream
  * @param messages the conversation (sanitizeAgentMessages), ending with the client's message
  * @param tools the request's tools, its mode's only (toolsForMode)
  * @param abortSignal the request's signal (the client's stop button), joined with the safety stop
+ * and the run's timeout
  * @param mode the request's mode: its instructions (prompt.ts)
+ * @param watch the request's meter (each step's tokens and tools, an error's code), and the run's
+ * timeout signal (to tell a timeout from another failure)
  */
 async function agentStream(
   messages: AgentUIMessage[],
   tools: AgentTools,
   abortSignal: AbortSignal,
   mode: AgentMode,
+  { meter, timeout }: { meter?: TurnMeter; timeout?: AbortSignal } = {},
 ) {
   const modelMessages = await convertToModelMessages(messages, {
     tools,
     ignoreIncompleteToolCalls: true,
   });
+  if (meter) meter.agent.model = AI_AGENT_MODEL;
 
   const result = streamText({
-    model: openai(AI_AGENT_MODEL),
+    model: agentOpenAI()(AI_AGENT_MODEL),
     instructions: buildInstructions(mode),
     messages: modelMessages,
     tools,
@@ -226,10 +278,22 @@ async function agentStream(
     // with a made-up cid next to the search that finds it)
     providerOptions: { openai: { parallelToolCalls: false } },
     abortSignal,
+    // the usage log: each finished step's tokens and tools; the run settles once it ended, was
+    // aborted (the tokens so far) or failed
+    onStepEnd: (step) => {
+      if (!meter) return;
+      meter.steps += 1;
+      addTokens(meter.agent, step.usage);
+      for (const call of step.toolCalls) meter.tools.push(call.toolName);
+    },
+    onEnd: () => meter?.settle(),
+    onAbort: () => meter?.settle(),
     onError: ({ error }) => {
       // a run the safety check stopped isn't an error
       if (abortSignal.aborted && abortSignal.reason instanceof SafetyHold) return;
       console.error("[ai-agent]", error);
+      if (meter && !meter.errorCode) meter.errorCode = errorCodeOf(error, timeout?.aborted ?? false);
+      meter?.settle();
     },
   });
 

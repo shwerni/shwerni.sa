@@ -5,7 +5,7 @@
 // the classifier's latency can be read even when it shares the agent's model
 
 // constants
-import { EVAL_MODEL_PRICES } from "@/constants/ai-agent/eval";
+import { AI_AGENT_MODEL_PRICES } from "@/constants/ai-agent/limits";
 
 export type ModelUsage = { calls: number; input: number; cached: number; output: number };
 
@@ -148,7 +148,7 @@ export async function safetyCallStats() {
 export async function usageTotals() {
   await Promise.all(pending);
   const models = [...totals.entries()].map(([model, u]) => {
-    const price = EVAL_MODEL_PRICES[model.split(" (")[0]];
+    const price = AI_AGENT_MODEL_PRICES[model.split(" (")[0]];
     const cost = price
       ? ((u.input - u.cached) * price.input + u.cached * price.cached + u.output * price.output) / 1_000_000
       : null;

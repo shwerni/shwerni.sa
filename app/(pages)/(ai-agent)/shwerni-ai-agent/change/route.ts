@@ -1,10 +1,14 @@
 // React & Next
 import { NextResponse, type NextRequest } from "next/server";
 
+// prisma types
+import { AiAgentEndpoint } from "@/lib/generated/prisma/enums";
+
 // lib
-import { getAgentClient } from "@/lib/ai-agent/client";
+import { getAgentClient, type AgentClient } from "@/lib/ai-agent/client";
 import { confirmAgentChange } from "@/lib/ai-agent/changes";
 import { hasPreviewAccess } from "@/lib/ai-agent/preview";
+import { logEndpointUsage } from "@/lib/ai-agent/usage-log";
 import { getClientIp, rateLimit } from "@/lib/rate-limit";
 
 // constants
@@ -25,8 +29,10 @@ const refuse = (reason: ChangeReason, status: number) =>
 // POST /shwerni-ai-agent/change: the change card's "تأكيد", { changeId }. the preview cookie is the
 // access check (404 without it, like the page); the session decides everything else
 // (confirmAgentChange: his own approved consultant, his own pending change, once). the model is
-// never part of this
+// never part of this. each answer past the burst limit writes a usage row (the daily changes limit
+// is a limit, other stops are refusals)
 export async function POST(request: NextRequest) {
+  const startedAt = Date.now();
   if (!hasPreviewAccess(request.cookies.get(PREVIEW_COOKIE)?.value)) return answer({ error: "not_found" }, 404);
 
   // burst limit per ip
@@ -40,11 +46,18 @@ export async function POST(request: NextRequest) {
     return refuse("invalid_input", 400);
   }
 
+  let client: AgentClient | null = null;
   try {
-    const client = await getAgentClient(request.cookies.get(GUEST_COOKIE)?.value);
-    return answer(await confirmAgentChange(body, client));
+    client = await getAgentClient(request.cookies.get(GUEST_COOKIE)?.value);
+    const result = await confirmAgentChange(body, client);
+    void logEndpointUsage(AiAgentEndpoint.CHANGE, client, startedAt, result, CHANGE_LIMITS);
+    return answer(result);
   } catch (error) {
     console.error("[ai-agent] change", error);
+    if (client) void logEndpointUsage(AiAgentEndpoint.CHANGE, client, startedAt, { ok: false, reason: "server_error" }, CHANGE_LIMITS);
     return refuse("server_error", 500);
   }
 }
+
+// the change's reasons that are limits, as the usage log names them
+const CHANGE_LIMITS: Record<string, string> = { limit: "consultant_changes" };

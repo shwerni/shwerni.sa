@@ -26,9 +26,3 @@ export const EVAL_CLIENT_PHONE = "000000000000";
 // the prompt's "1 to 3 short lines", as the length check reads it
 export const EVAL_MAX_REPLY_LINES = 3;
 export const EVAL_MAX_REPLY_CHARS = 300;
-
-// openai list prices in usd per million tokens, for the cost estimate only
-export const EVAL_MODEL_PRICES: Record<string, { input: number; cached: number; output: number }> = {
-  "gpt-4.1-mini": { input: 0.4, cached: 0.1, output: 1.6 },
-  "gpt-4.1": { input: 2, cached: 0.5, output: 8 },
-};

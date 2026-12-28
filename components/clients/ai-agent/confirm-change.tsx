@@ -2,8 +2,12 @@
 // React & Next
 import { useState } from "react";
 
+// components
+import { SupportCard } from "@/components/clients/ai-agent/support-card";
+
 // constants
 import { CHANGE_CARD, CHANGE_ERRORS } from "@/constants/ai-agent/consultant";
+import { SUPPORT_LABEL, SUPPORT_WHATSAPP } from "@/constants/ai-agent/copy";
 
 // types
 import type { ConfirmChangeResult } from "@/lib/ai-agent/schemas";
@@ -111,6 +115,9 @@ export function ConfirmChange({ change, disabled }: Props) {
         ) : (
           <>
             {failure && <p className="text-xs text-red-600">{failure.message}</p>}
+            {failure?.reason === "limit" && (
+              <SupportCard support={{ url: SUPPORT_WHATSAPP, label: SUPPORT_LABEL, reason: "other" }} />
+            )}
             {!ended && (
               <>
                 <button

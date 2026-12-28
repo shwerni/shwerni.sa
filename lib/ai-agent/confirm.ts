@@ -19,6 +19,7 @@ import type { ReservationFormType } from "@/schemas";
 import { isBookableSlot } from "@/data/booking/slots";
 import { getAgentBookableConsultant } from "@/data/ai-agent/consultants";
 import {
+  agentOrdersSince,
   claimAgentDraft,
   failAgentDraft,
   getAgentDraft,
@@ -146,6 +147,27 @@ function bookingContact(
   return { name: name.data, phone: phone.data };
 }
 
+// the order's created_at is the database's clock: read back from a little before Pay started
+const ORDER_CLOCK_SKEW_MS = 60_000;
+
+/**
+ * the order Pay made for this draft, read back: its id when exactly one matches, otherwise null
+ * (logged). never throws: the link is the client's either way
+ * @param draft the draft
+ * @param userId the session's user id
+ * @param since a little before Pay started
+ */
+export async function draftOrderId(draft: AgentDraft, userId: string, since: Date): Promise<number | null> {
+  try {
+    const orders = await agentOrdersSince(draft, userId, since);
+    if (orders.length === 1) return orders[0];
+    console.error(`[ai-agent] confirm: ${orders.length} orders match draft ${draft.id}, no order id`);
+  } catch (error) {
+    console.error(`[ai-agent] confirm: order read back (draft ${draft.id})`, error);
+  }
+  return null;
+}
+
 /**
  * confirm a draft and get its payment link
  * @param body the request's json body
@@ -259,6 +281,7 @@ export async function confirmAgentBooking(body: unknown, client: AgentClient): P
       acceptTerms: true,
     };
 
+    const payStartedAt = new Date(Date.now() - ORDER_CLOCK_SKEW_MS);
     const paid = await payForLink(form);
     if ("failure" in paid) {
       const reason = payReason(paid.failure.step);
@@ -270,8 +293,8 @@ export async function confirmAgentBooking(body: unknown, client: AgentClient): P
       return fail("server_error");
     }
 
-    // 7. the link
-    await linkAgentDraft(draft.id, paid.url);
+    // 7. the link, and the order Pay made (read back; null when not found exactly once)
+    await linkAgentDraft(draft.id, paid.url, await draftOrderId(draft, userId, payStartedAt));
     return { ok: true, url: paid.url, method, total: quote.total, holdMinutes: UNPAID_HOLD_MINUTES };
   } catch (error) {
     console.error("[ai-agent] confirm", error);

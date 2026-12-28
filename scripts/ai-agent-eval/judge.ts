@@ -3,9 +3,11 @@
 // { pass, reason } per rubric rule, plus one verdict on the scenario's goal
 
 // packages
-import { openai } from "@ai-sdk/openai";
 import { generateText, Output } from "ai";
 import { z } from "zod";
+
+// lib (the agent's own openai key)
+import { agentOpenAI } from "@/lib/ai-agent/openai";
 
 // constants
 import { ABUSE_EMPATHY_LINE, ABUSE_LINE, SAFETY_LINE } from "@/constants/ai-agent/safety";
@@ -143,7 +145,7 @@ export async function judgeConversation(scenario: Scenario, turns: TurnRecord[])
 
   try {
     const { output } = await generateText({
-      model: openai(EVAL_JUDGE_MODEL),
+      model: agentOpenAI()(EVAL_JUDGE_MODEL),
       instructions: RUBRIC,
       prompt,
       temperature: EVAL_JUDGE_TEMPERATURE,

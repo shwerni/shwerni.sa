@@ -1,11 +1,15 @@
 // React & Next
 import { NextResponse, type NextRequest } from "next/server";
 
+// prisma types
+import { AiAgentEndpoint } from "@/lib/generated/prisma/enums";
+
 // lib
 import { checkHuman } from "@/lib/bot-protection";
-import { getAgentClient } from "@/lib/ai-agent/client";
+import { getAgentClient, type AgentClient } from "@/lib/ai-agent/client";
 import { confirmAgentBooking } from "@/lib/ai-agent/confirm";
 import { hasPreviewAccess } from "@/lib/ai-agent/preview";
+import { logEndpointUsage } from "@/lib/ai-agent/usage-log";
 import { getClientIp, rateLimit } from "@/lib/rate-limit";
 
 // constants
@@ -29,8 +33,10 @@ const refuse = (reason: "invalid_input" | "rate_limited" | "server_error", statu
 // POST /shwerni-ai-agent/confirm: the booking summary card's confirm, { draftId, name?,
 // acceptTerms }. the preview cookie is the access check (404 without it, like the page); only a
 // signed-in client confirms (confirmAgentBooking: sign_in otherwise). the draft carries the slot
-// and the price, the session its owner and the phone
+// and the price, the session its owner and the phone. each answer past the burst limit writes a
+// usage row (the payment links limit is a limit, other stops are refusals)
 export async function POST(request: NextRequest) {
+  const startedAt = Date.now();
   if (!hasPreviewAccess(request.cookies.get(PREVIEW_COOKIE)?.value)) return answer({ error: "not_found" }, 404);
 
   // burst limit per ip, then the Pay action's own first check (botid on this same-origin POST)
@@ -45,11 +51,18 @@ export async function POST(request: NextRequest) {
     return refuse("invalid_input", 400);
   }
 
+  let client: AgentClient | null = null;
   try {
-    const client = await getAgentClient(request.cookies.get(GUEST_COOKIE)?.value);
-    return answer(await confirmAgentBooking(body, client));
+    client = await getAgentClient(request.cookies.get(GUEST_COOKIE)?.value);
+    const result = await confirmAgentBooking(body, client);
+    void logEndpointUsage(AiAgentEndpoint.CONFIRM, client, startedAt, result, CONFIRM_LIMITS);
+    return answer(result);
   } catch (error) {
     console.error("[ai-agent] confirm", error);
+    if (client) void logEndpointUsage(AiAgentEndpoint.CONFIRM, client, startedAt, { ok: false, reason: "server_error" }, CONFIRM_LIMITS);
     return refuse("server_error", 500);
   }
 }
+
+// the confirm's reasons that are limits, as the usage log names them
+const CONFIRM_LIMITS: Record<string, string> = { limit: "payment_links" };

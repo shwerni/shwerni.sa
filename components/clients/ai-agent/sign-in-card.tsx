@@ -31,7 +31,7 @@ export function SignInCard({ signIn }: Props) {
         </span>
         <div className="space-y-0.5">
           <h3 className="text-sm font-semibold text-slate-800">{SIGN_IN_CARD.title[signIn.reason]}</h3>
-          <p className="text-xs text-slate-500">{SIGN_IN_CARD.line}</p>
+          {signIn.reason !== "limit" && <p className="text-xs text-slate-500">{SIGN_IN_CARD.line}</p>}
         </div>
       </div>
 

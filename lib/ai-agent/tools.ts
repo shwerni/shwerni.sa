@@ -28,6 +28,7 @@ import { safetyCard } from "@/constants/ai-agent/safety";
 import {
   AGENT_LOGIN_URL,
   AGENT_REGISTER_URL,
+  MESSAGE_LIMIT_LINE,
   ORDER_ACTION_LABELS,
   PAYMENT_METHOD_LABELS,
   SUPPORT_LABEL,
@@ -286,8 +287,7 @@ function ordersInstruction(orders: OrderBrief[]): string {
   return `The cards show these orders; tapping one asks about it. Don't ask which order they mean when the question fits one of these: ${picks.join("; ")}. Otherwise ask in one short line which order they mean, without listing them (the cards show them).`;
 }
 
-const ORDER_LIMIT_INSTRUCTION =
-  "The daily order lookups are used up; the customer service card is shown. Say in one line that customer service will help them with their order. Don't call getSupport.";
+const ORDER_LIMIT_INSTRUCTION = `The daily order lookups are used up; the customer service card is shown. Write exactly this line and nothing else: "${MESSAGE_LIMIT_LINE}". Don't call getSupport.`;
 
 /**
  * what the model says about one order: the question answered from the brief, the button that fits,

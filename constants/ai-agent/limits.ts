@@ -17,6 +17,31 @@ export const SAFETY_CHECK_TIMEOUT_MS = 6000;
 // earlier client messages the pre-check reads with the latest one
 export const SAFETY_CHECK_CONTEXT_MESSAGES = 2;
 
+// openai list prices in usd per million tokens (developers.openai.com/api/docs/pricing, standard
+// tier, 2026-12-28): the usage log's cost estimate, the budget caps and the eval's report
+export const AI_AGENT_MODEL_PRICES: Record<string, { input: number; cached: number; output: number }> = {
+  "gpt-4.1-mini": { input: 0.4, cached: 0.1, output: 1.6 },
+  "gpt-4.1": { input: 2, cached: 0.5, output: 8 },
+};
+// the riyal's peg to the dollar
+export const USD_TO_SAR = 3.75;
+
+// the agent's whole run (every step and tool) gives up after this long: the fixed reply instead
+export const AI_AGENT_TIMEOUT_MS = 30_000;
+
+// the day's budget for the agent's openai spend (the agent and its safety check), from the usage
+// log since riyadh midnight. the cap is the Setting ai_agent/daily_budget_sar (the admin dashboard
+// edits it), this default when it's missing; read again after AI_AGENT_BUDGET_CACHE_MS. at or over
+// it the model doesn't run
+export const AI_AGENT_BUDGET_SETTING = { category: "ai_agent", subKey: "daily_budget_sar" } as const;
+export const AI_AGENT_DAILY_BUDGET_SAR = 20;
+export const AI_AGENT_BUDGET_CACHE_MS = 60_000;
+
+// one account's, guest cookie's or ip's share of the day's spend, in riyals: over it, the daily
+// limit's reply (a signed-in account per user; a guest per guest cookie and per ip, like the
+// message caps)
+export const AI_AGENT_USER_COST_SAR_DAY = 1;
+
 // sampling and output size of every step
 export const AI_AGENT_TEMPERATURE = 0.3;
 export const MAX_OUTPUT_TOKENS = 600;
@@ -41,11 +66,12 @@ export const AI_AGENT_BURST: RateLimitConfig = { limit: 20, window: "1 m" };
 export const AI_AGENT_GO_BURST: RateLimitConfig = { limit: 20, window: "1 m" };
 
 // client messages per day: a guest per guest cookie, and per ip (a cleared cookie doesn't reset
-// it; higher, since many phones share a carrier's ip); a signed-in account per user. over a cap
-// the reply is the customer service card and the model doesn't run
-export const AI_AGENT_GUEST_MESSAGES_DAY: RateLimitConfig = { limit: 30, window: "1 d" };
-export const AI_AGENT_GUEST_IP_MESSAGES_DAY: RateLimitConfig = { limit: 100, window: "1 d" };
-export const AI_AGENT_USER_MESSAGES_DAY: RateLimitConfig = { limit: 80, window: "1 d" };
+// it; higher, since many phones share a carrier's ip); a signed-in account (a client or a
+// consultant) per user. over a cap the reply is the customer service card (a guest's also the
+// sign-in card) and the model doesn't run
+export const AI_AGENT_GUEST_MESSAGES_DAY: RateLimitConfig = { limit: 10, window: "1 d" };
+export const AI_AGENT_GUEST_IP_MESSAGES_DAY: RateLimitConfig = { limit: 50, window: "1 d" };
+export const AI_AGENT_USER_MESSAGES_DAY: RateLimitConfig = { limit: 40, window: "1 d" };
 
 // the conversation kept in the tab's sessionStorage while a guest signs in (the sign-in card), so
 // the agent comes back where it was. read once and cleared on the page's next load; an older one
@@ -115,7 +141,7 @@ export const MAX_SLOT_ALTERNATIVES = 3;
 
 // order lookups per signed-in client per day: getMyOrders, getMyOrder and each link checker
 // redirect (/shwerni-ai-agent/go/…) count. over it → the support card (the link checker: 429)
-export const AI_AGENT_ORDER_LOOKUPS_DAY: RateLimitConfig = { limit: 40, window: "1 d" };
+export const AI_AGENT_ORDER_LOOKUPS_DAY: RateLimitConfig = { limit: 20, window: "1 d" };
 
 // the order cards getMyOrders shows, and the client's latest paid orders it reads to pick them
 export const MAX_ORDER_CARDS = 3;
@@ -159,7 +185,8 @@ export const MAX_CHANGE_WARNINGS = 5;
 
 // the terms version a signed-in account accepts before its chats are saved (ai_agent_consents). a
 // new version asks again; until accepted nothing is saved and the agent still works
-export const AI_AGENT_TERMS_VERSION = "2026-12-28";
+// 2026-12-28-2: the consent says authorised staff may read saved chats
+export const AI_AGENT_TERMS_VERSION = "2026-12-28-2";
 
 // the sidebar's latest chats, and how many "عرض الكل" lists
 export const AI_AGENT_SIDEBAR_CHATS = 3;
