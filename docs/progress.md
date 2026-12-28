@@ -9809,3 +9809,62 @@ A UI task Ziad asked for.
 - At 320px: the title side (menu 36 + logo 22 + «مساعد شاورني») plus the icons (2 × 36 + 4) plus padding (32) come to about 285px, so the title isn't crowded. This was estimated, not rendered.
 - **Not done (Ziad: "just add the icon"):** saving a guest's conversation to sessionStorage before leaving. A guest's chat isn't kept when they go home.
 - **Verified:** tsc; eslint on the file. No build (Ziad).
+
+## 2026-12-28: AI agent: BotID on every write endpoint, the guests' budget share, telegram alerts
+
+**Audit before the change (server-side BotID per route):**
+
+| Route | Method | BotID before | Now |
+|---|---|---|---|
+| `/shwerni-ai-agent/chat` | POST | no | yes |
+| `/shwerni-ai-agent/confirm` | POST | yes (403 `server_error`, no usage row) | yes (429 `rate_limited`, a usage row) |
+| `/shwerni-ai-agent/change` | POST | no | yes |
+| `/shwerni-ai-agent/consent` | POST | no | yes |
+| `/shwerni-ai-agent/chats/<id>` | DELETE | no, and the browser sent no BotID headers on DELETE | yes |
+| `/shwerni-ai-agent/chats`, `/chats/<id>` | GET | no | no (read-only, the session's own chats) |
+
+**BotID (`lib/ai-agent/bot-guard.ts`, new):**
+- `agentHuman(action)` wraps `checkHuman`. It runs right after each endpoint's burst limit and before the body, the session or any data read.
+- A bot verdict gets the endpoint's limit answer:
+  - chat: the fixed limit reply (the support line and card; a guest also gets the sign-in card), with no model call;
+  - confirm and change: `rate_limited` (429);
+  - consent and delete: `rate_limited` (429), via `chatsAccount(request, botAction)`. The GET reads pass no action, so BotID isn't asked.
+- The usage row: chat, confirm and change write one `LIMIT` row with `limitType`/`errorCode` `"bot"` and zero tokens. Consent and delete write none, because `AiAgentEndpoint` has no saved-chats value; adding one is a schema change.
+- Who asked, for the reply and the row, comes from the session **token** only. This is `sessionTokenUser()` (`lib/auth/guards.ts`, over the new `tokenUserServer()` in `lib/auth/server.ts`): `auth()` without the revocation read, so there's no database call. A USER is `client`; any other account is `other`, because the consultant lookup is a database read. It is used only to word a refusal, never to allow anything.
+- Browser side: `utils/bot-protection.ts` adds `BOT_PROTECTED_DELETE_PATHS = ["/shwerni-ai-agent/*"]`, which `instrumentation-client.ts` protects with method DELETE. Every same-origin POST was already covered by `"/*"`.
+
+**Guests' share of the day's budget (`lib/ai-agent/budget.ts`):**
+- The new Setting `ai_agent/daily_budget_guest_sar` (default `AI_AGENT_DAILY_BUDGET_GUEST_SAR = 8`, a positive number else the default, cached like the budget).
+- For a guest, `spendCheck` also reads all guests' spend today (`mode: GUEST`). At or over the share it returns `guest_cap`. The chat replies with the guest limit reply (the sign-in card, the support line and card), logged `LIMIT`/`guest_budget`.
+- Signed-in accounts don't read the share and go on until the full budget.
+- The order is: the full budget, then the guests' share, then the requester's own share.
+
+**Telegram alerts (`lib/ai-agent/alerts.ts`, new):**
+- They go through the existing `telegramAdmin` (the same sender as daftra and consultant-busy).
+- There are three, each at most once per Riyadh day:
+  - the day's spend past 50% of the budget before 12:00 Riyadh;
+  - the budget reached;
+  - more than 50 bot verdicts in an hour (a fixed-window counter).
+- The texts carry numbers only: no user, guest, IP or message.
+- The once-a-day marks are `rate_limit` counters with `failClosed`, so a counter that can't count sends nothing. An instance also remembers a mark it already read.
+- Everything runs in `after()`. The spend alerts are fed by every `spendCheck`.
+
+**Files:**
+- New: `lib/ai-agent/bot-guard.ts`, `lib/ai-agent/alerts.ts`, `tests/ai-agent/bot-protection.test.ts`.
+- Changed: the chat, confirm, change, consent and `chats/[id]` routes; `lib/ai-agent/chats-access.ts`, `lib/ai-agent/budget.ts`, `data/ai-agent/usage.ts` (`SpendScope` by mode), `constants/ai-agent/limits.ts`, `lib/auth/server.ts`, `lib/auth/guards.ts`, `utils/bot-protection.ts`, `instrumentation-client.ts`.
+- Tests: `tests/ai-agent/usage.test.ts`, `access.test.ts` and `saved-chats.test.ts` (BotID and Telegram stubs, the guest-share cases).
+
+**Verified:**
+- tsc and eslint on the changed files.
+- `npm test`: 875/875.
+- `bot-protection.test.ts` records every database call. On a bot verdict:
+  - no model call, no session read, no body read;
+  - the only database call is the usage row (chat, confirm, change), and there is none for consent or delete;
+  - the burst limit comes first, and a human goes on.
+- The alerts' tests cover once a day, before and after noon, the budget reached, the 51st bot verdict, and a failed counter. The texts carry no personal data.
+- `npm run build` passes. The manifest check prints only the 4 expected `"use cache"` files.
+
+**Open:**
+- The admin dashboard has no field for `ai_agent/daily_budget_guest_sar` yet. The default of 8 applies until a Setting row exists.
+- The admin monitor shows the new `limitType` values `bot` and `guest_budget` as plain limits.
+- Vercel Firewall: a rate limit rule on `/shwerni-ai-agent/chat` is Ziad's call in the dashboard (see the commit report).

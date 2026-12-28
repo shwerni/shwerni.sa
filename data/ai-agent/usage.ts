@@ -9,11 +9,18 @@ import prisma from "@/lib/database/db";
 
 // prisma types
 import type { Prisma } from "@/lib/generated/prisma/client";
+import type { AiAgentUsageMode } from "@/lib/generated/prisma/enums";
 
 export type UsageRow = Prisma.AiAgentUsageLogCreateInput;
 
-// whose spend: one account, one guest cookie or one ip (hmac); none is the whole agent's
-export type SpendScope = { userId: string } | { guestKey: string } | { ipHash: string } | null;
+// whose spend: one account, one guest cookie, one ip (hmac) or one mode (all guests); none is the
+// whole agent's
+export type SpendScope =
+  | { userId: string }
+  | { guestKey: string }
+  | { ipHash: string }
+  | { mode: AiAgentUsageMode }
+  | null;
 
 /**
  * one request's row

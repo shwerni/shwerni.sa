@@ -146,6 +146,9 @@ stubModule("@/lib/rate-limit", {
   getClientIp: async () => "1.2.3.4",
 });
 stubModule("@/lib/ai-agent/preview", { hasAgentAccess: () => world.preview });
+// botid says human, no alert goes out (tests/ai-agent/bot-protection.test.ts covers both)
+stubModule("@/lib/bot-protection", { checkHuman: async () => true });
+stubModule("@/lib/api/telegram/telegram", { telegramAdmin: async () => true });
 stubModule("@/lib/ai-agent/agent", {
   agentTurn: async (messages: any[], _tools: unknown, _signal: unknown, _mode: string, options?: any) => {
     world.turns.push({

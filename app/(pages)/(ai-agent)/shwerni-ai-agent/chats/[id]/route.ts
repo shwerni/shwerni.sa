@@ -40,7 +40,7 @@ export async function GET(request: NextRequest, { params }: Props) {
 // DELETE /shwerni-ai-agent/chats/<id>: delete one of the session account's chats and its messages
 // (a real delete). another account's id answers exactly like a missing one
 export async function DELETE(request: NextRequest, { params }: Props) {
-  const access = await chatsAccount(request);
+  const access = await chatsAccount(request, "AiAgentChatDelete");
   if (!access.ok) return access.response;
   const { userId, mode } = access.account;
 

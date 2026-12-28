@@ -37,6 +37,19 @@ export const AI_AGENT_BUDGET_SETTING = { category: "ai_agent", subKey: "daily_bu
 export const AI_AGENT_DAILY_BUDGET_SAR = 20;
 export const AI_AGENT_BUDGET_CACHE_MS = 60_000;
 
+// the guests' share of the day's budget, in riyals (all guests together, the usage log's GUEST
+// rows): the Setting ai_agent/daily_budget_guest_sar, this default when it's missing. at or over
+// it a guest gets the limit's reply (the sign-in card); signed-in accounts go on to the full budget
+export const AI_AGENT_GUEST_BUDGET_SETTING = { category: "ai_agent", subKey: "daily_budget_guest_sar" } as const;
+export const AI_AGENT_DAILY_BUDGET_GUEST_SAR = 8;
+
+// the telegram alerts (lib/ai-agent/alerts.ts), each at most once per riyadh day: the day's spend
+// past this share of the budget before this riyadh hour, the budget reached, and more than
+// AI_AGENT_BOT_ALERT bot verdicts in an hour
+export const AI_AGENT_SPEND_ALERT_SHARE = 0.5;
+export const AI_AGENT_SPEND_ALERT_BEFORE_HOUR = 12;
+export const AI_AGENT_BOT_ALERT: RateLimitConfig = { limit: 50, window: "1 h" };
+
 // one account's, guest cookie's or ip's share of the day's spend, in riyals: over it, the daily
 // limit's reply (a signed-in account per user; a guest per guest cookie and per ip, like the
 // message caps)

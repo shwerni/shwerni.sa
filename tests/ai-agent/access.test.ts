@@ -40,6 +40,9 @@ stubModule("@/lib/rate-limit", {
   getClientIp: async () => "1.2.3.4",
 });
 stubModule("@/lib/ai-agent/preview", { hasAgentAccess: () => true });
+// botid says human, no alert goes out (tests/ai-agent/bot-protection.test.ts covers both)
+stubModule("@/lib/bot-protection", { checkHuman: async () => true });
+stubModule("@/lib/api/telegram/telegram", { telegramAdmin: async () => true });
 // the usage log: nothing spent, rows dropped (tests/ai-agent/usage.test.ts covers both)
 stubModule("@/data/ai-agent/usage", { insertUsage: async () => {}, spendSince: async () => 0 });
 stubModule("@/data/admin/settings/settings", { getSetting: async () => null });

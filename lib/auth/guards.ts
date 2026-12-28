@@ -4,7 +4,7 @@ import "server-only";
 import { getOwnerbyAuthor } from "@/data/consultant";
 
 // lib
-import { userServer } from "@/lib/auth/server";
+import { tokenUserServer, userServer } from "@/lib/auth/server";
 
 // prisma types
 import { UserRole } from "@/lib/generated/prisma/enums";
@@ -14,6 +14,13 @@ import { UserRole } from "@/lib/generated/prisma/enums";
 // the logged-in user, or null
 export async function sessionUser() {
   const user = await userServer();
+  return user?.id ? user : null;
+}
+
+// the session token's user, or null, read without the database (no revocation check): only to
+// word a refusal, never to allow anything
+export async function sessionTokenUser() {
+  const user = await tokenUserServer();
   return user?.id ? user : null;
 }
 

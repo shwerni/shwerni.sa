@@ -16,6 +16,8 @@ type Row = Record<string, any>;
 const store = {
   rows: [] as Row[],
   setting: undefined as unknown,
+  // the guests' share setting (ai_agent/daily_budget_guest_sar)
+  guestSetting: undefined as unknown,
   aggregates: [] as any[],
 };
 
@@ -36,7 +38,10 @@ const db: any = {
     },
   },
   setting: {
-    findUnique: async () => (store.setting === undefined ? null : { value: store.setting }),
+    findUnique: async ({ where }: any) => {
+      const value = where.category_subKey.subKey === "daily_budget_guest_sar" ? store.guestSetting : store.setting;
+      return value === undefined ? null : { value };
+    },
   },
 };
 stubModule("@/lib/database/db", { __esModule: true, default: db, prismaAll: db });
@@ -62,6 +67,9 @@ stubModule("@/lib/rate-limit", {
   getClientIp: async () => "1.2.3.4",
 });
 stubModule("@/lib/ai-agent/preview", { hasAgentAccess: () => true });
+// botid says human, no alert goes out (tests/ai-agent/bot-protection.test.ts covers both)
+stubModule("@/lib/bot-protection", { checkHuman: async () => true });
+stubModule("@/lib/api/telegram/telegram", { telegramAdmin: async () => true });
 stubModule("next/headers", {
   cookies: async () => ({
     get: () => (world.cookie ? { value: world.cookie } : undefined),
@@ -91,7 +99,11 @@ const usageLog = require("@/lib/ai-agent/usage-log");
 const { withFallback } = require("@/lib/ai-agent/reply-stream");
 const { POST } = require("@/app/(pages)/(ai-agent)/shwerni-ai-agent/chat/route");
 const { LIMIT_REASONS, MESSAGE_LIMIT_LINE, SUPPORT_WHATSAPP, UNAVAILABLE_LINE } = require("@/constants/ai-agent/copy");
-const { AI_AGENT_DAILY_BUDGET_SAR, AI_AGENT_USER_COST_SAR_DAY } = require("@/constants/ai-agent/limits");
+const {
+  AI_AGENT_DAILY_BUDGET_GUEST_SAR,
+  AI_AGENT_DAILY_BUDGET_SAR,
+  AI_AGENT_USER_COST_SAR_DAY,
+} = require("@/constants/ai-agent/limits");
 
 const GUEST_ID = "a".repeat(32);
 const GUEST_KEY = createHash("sha256").update(GUEST_ID).digest("hex");
@@ -139,6 +151,7 @@ const secretBefore = process.env.AI_AGENT_IP_HASH_SECRET;
 beforeEach(() => {
   store.rows = [];
   store.setting = undefined;
+  store.guestSetting = undefined;
   store.aggregates = [];
   world.session = null;
   world.blocked = [];
@@ -352,6 +365,45 @@ describe("spend check", () => {
     assert.equal(await budget.spendCheck(guest, null), "ok");
     assert.ok(!store.aggregates.some((where) => "ipHash" in where));
   });
+
+  test("the guests' share (all guests together): a guest stops at it, a signed-in account goes on to the full budget", async () => {
+    assert.equal(AI_AGENT_DAILY_BUDGET_GUEST_SAR, 8);
+    // many guests, each under its own share, together at the guests' share
+    for (let i = 0; i < 16; i++) spent({ costSar: AI_AGENT_DAILY_BUDGET_GUEST_SAR / 16, mode: "GUEST", guestKey: `g${i}` });
+    assert.equal(await budget.spendCheck(guest, IP_HASH), "guest_cap");
+    assert.equal(await budget.spendCheck(client, IP_HASH), "ok");
+    // signed-in spend up to the full budget: everyone stops
+    spent({ costSar: AI_AGENT_DAILY_BUDGET_SAR - AI_AGENT_DAILY_BUDGET_GUEST_SAR, mode: "CLIENT", userId: "u2" });
+    assert.equal(await budget.spendCheck(client, IP_HASH), "budget_cap");
+    assert.equal(await budget.spendCheck(guest, IP_HASH), "budget_cap");
+  });
+
+  test("the guests' share: just under it is ok; signed-in spend doesn't count toward it", async () => {
+    spent({ costSar: AI_AGENT_DAILY_BUDGET_GUEST_SAR - 0.01, mode: "GUEST", guestKey: "another" });
+    spent({ costSar: 5, mode: "CLIENT", userId: "u2" });
+    assert.equal(await budget.spendCheck(guest, IP_HASH), "ok");
+    assert.ok(store.aggregates.some((where) => where.mode === "GUEST"));
+  });
+
+  test("the guests' share comes from its own setting (a positive number, else 8); a signed-in check doesn't read it", async () => {
+    store.guestSetting = 3;
+    spent({ costSar: 3, mode: "GUEST", guestKey: "another" });
+    assert.equal(await budget.guestBudgetSar(), 3);
+    assert.equal(await budget.spendCheck(guest, null), "guest_cap");
+    budget.resetBudgetCache();
+    store.guestSetting = "5";
+    assert.equal(await budget.spendCheck(guest, null), "ok");
+    for (const value of [0, -2, "abc", null]) {
+      budget.resetBudgetCache();
+      store.guestSetting = value;
+      assert.equal(await budget.guestBudgetSar(), AI_AGENT_DAILY_BUDGET_GUEST_SAR, JSON.stringify(value));
+    }
+    // the day's budget keeps its own setting
+    assert.equal(await budget.dailyBudgetSar(), AI_AGENT_DAILY_BUDGET_SAR);
+    store.aggregates = [];
+    await budget.spendCheck(client, null);
+    assert.ok(!store.aggregates.some((where) => "mode" in where));
+  });
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -417,6 +469,26 @@ describe("chat route: usage rows and the caps", () => {
     assert.equal(parts[1].text, MESSAGE_LIMIT_LINE);
     const rows = await rowsAfter(2);
     assert.deepEqual([rows[1].outcome, rows[1].limitType], ["LIMIT", "user_cost"]);
+  });
+
+  test("the guests' share used up: a guest gets the sign-in card and the support line, a LIMIT guest_budget row, no model call", async () => {
+    spent({ costSar: AI_AGENT_DAILY_BUDGET_GUEST_SAR, mode: "GUEST", guestKey: "another" });
+    const message = await replyOf(await chat());
+    assert.equal(world.turns, 0);
+    const parts = partsOf(message);
+    assert.deepEqual(parts.map((p: any) => p.type), ["tool-showSignIn", "text", "tool-getSupport"]);
+    assert.equal(parts[1].text, MESSAGE_LIMIT_LINE);
+    const rows = await rowsAfter(2);
+    assert.deepEqual([rows[1].outcome, rows[1].limitType, rows[1].costSar], ["LIMIT", "guest_budget", 0]);
+  });
+
+  test("the guests' share used up: a signed-in client's turn still runs", async () => {
+    world.session = CLIENT;
+    spent({ costSar: AI_AGENT_DAILY_BUDGET_GUEST_SAR, mode: "GUEST", guestKey: "another" });
+    await replyOf(await chat());
+    assert.equal(world.turns, 1);
+    const rows = await rowsAfter(2);
+    assert.equal(rows[1].outcome, "OK");
   });
 
   test("a signed-in account's share used up: the limit line and the support card, no sign-in card", async () => {

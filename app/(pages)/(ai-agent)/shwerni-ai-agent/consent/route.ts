@@ -15,7 +15,7 @@ import { AI_AGENT_TERMS_VERSION } from "@/constants/ai-agent/limits";
 // current terms version (AI_AGENT_TERMS_VERSION), with its date; nothing is read from the body.
 // from then on its chats are saved (chat/route.ts)
 export async function POST(request: NextRequest) {
-  const access = await chatsAccount(request);
+  const access = await chatsAccount(request, "AiAgentConsent");
   if (!access.ok) return access.response;
 
   try {

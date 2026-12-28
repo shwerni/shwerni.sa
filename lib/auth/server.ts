@@ -18,6 +18,10 @@ export const userServer = async () => {
   return user;
 };
 
+// the session token's user as it stands, without the database (no revocation check): only to word
+// a refusal (a bot verdict's reply and its usage row), never to allow anything
+export const tokenUserServer = async () => (await auth())?.user;
+
 // server components
 export const roleServer = async () => {
   //   return user role (none for a deleted account or an ended login)

@@ -6,6 +6,7 @@ import { AiAgentEndpoint } from "@/lib/generated/prisma/enums";
 
 // lib
 import { errorLineOf } from "@/lib/ai-agent/usage";
+import { agentHuman, botClient, logBotUsage } from "@/lib/ai-agent/bot-guard";
 import { getAgentClient, type AgentClient } from "@/lib/ai-agent/client";
 import { confirmAgentChange } from "@/lib/ai-agent/changes";
 import { hasAgentAccess } from "@/lib/ai-agent/preview";
@@ -36,9 +37,14 @@ export async function POST(request: NextRequest) {
   const startedAt = Date.now();
   if (!hasAgentAccess(request.cookies.get(PREVIEW_COOKIE)?.value)) return answer({ error: "not_found" }, 404);
 
-  // burst limit per ip
+  // burst limit per ip, then botid on this same-origin POST: a bot gets the limit's answer and one
+  // usage row, before any other database read
   const ip = await getClientIp();
   if (!(await rateLimit(`ai-agent:change:${ip}`, AI_AGENT_CHANGE_BURST))) return refuse("rate_limited", 429);
+  if (!(await agentHuman("AiAgentChange"))) {
+    void logBotUsage(AiAgentEndpoint.CHANGE, await botClient(request.cookies.get(GUEST_COOKIE)?.value), startedAt);
+    return refuse("rate_limited", 429);
+  }
 
   let body: unknown;
   try {

@@ -11,6 +11,7 @@ import { AiAgentEndpoint, AiAgentOutcome } from "@/lib/generated/prisma/enums";
 // lib
 import { agentTurn } from "@/lib/ai-agent/agent";
 import { spendCheck } from "@/lib/ai-agent/budget";
+import { agentHuman, botClient, logBotUsage } from "@/lib/ai-agent/bot-guard";
 import { getAgentClient, guestCookieOptions, isGuestId, newGuestId, type AgentClient } from "@/lib/ai-agent/client";
 import { openSavedChat, saveClientTurn, saveReply } from "@/lib/ai-agent/conversation";
 import { limitResponse, limitStream, unavailableStream } from "@/lib/ai-agent/limit-response";
@@ -59,11 +60,20 @@ async function overDailyMessages(client: AgentClient): Promise<"user_daily" | "g
 // POST /shwerni-ai-agent/chat: one turn of the agent. outside /api, so the proxy lets it through
 // without a session; the preview cookie is the access check (404 without it, like the page)
 export async function POST(request: NextRequest) {
+  const startedAt = Date.now();
   if (!hasAgentAccess(request.cookies.get(PREVIEW_COOKIE)?.value)) return fail("not_found", 404);
 
   // burst limit per ip: the limit's reply (not logged: a flood would write a row per request)
   const ip = await getClientIp();
   if (!(await rateLimit(`ai-agent:${ip}`, AI_AGENT_BURST))) return limitResponse();
+
+  // botid on the page's same-origin POST: a bot gets the limit's reply (a guest's with the sign-in
+  // card) and one usage row; no model call and no other database read
+  if (!(await agentHuman("AiAgentChat"))) {
+    const client = await botClient(request.cookies.get(GUEST_COOKIE)?.value);
+    void logBotUsage(AiAgentEndpoint.CHAT, client, startedAt);
+    return limitResponse(!client.userId);
+  }
 
   let body: unknown;
   try {
@@ -137,6 +147,9 @@ async function turn(
     return "ok" as const;
   });
   if (spend === "budget_cap") return fixedReply(unavailableStream(), { outcome: AiAgentOutcome.BUDGET_CAP });
+  // the guests' share of the budget is used up: a guest's limit reply (the sign-in card first)
+  if (spend === "guest_cap")
+    return fixedReply(limitStream(true), { outcome: AiAgentOutcome.LIMIT, limitType: "guest_budget" });
   // the share is spent by messages: the same reason as the daily messages
   if (spend === "user_cost")
     return fixedReply(limitStream(guest, LIMIT_REASONS.messages), { outcome: AiAgentOutcome.LIMIT, limitType: "user_cost" });

@@ -9,6 +9,7 @@ import "server-only";
 import { NextResponse, type NextRequest } from "next/server";
 
 // lib
+import { agentHuman } from "@/lib/ai-agent/bot-guard";
 import { getAgentClient } from "@/lib/ai-agent/client";
 import { savedModeOf } from "@/lib/ai-agent/conversation";
 import { hasAgentAccess } from "@/lib/ai-agent/preview";
@@ -49,9 +50,13 @@ export type ChatsAccount = {
 /**
  * the request's account for the saved chats, or the answer that refuses it
  * @param request the request
+ * @param botAction a write's name in the botid log (the consent, a delete): botid checks it after
+ *   the burst limit; a bot gets the limit's answer before the session is read (no usage row: the
+ *   usage log has no saved-chats endpoint). the reads (the list, reopening) leave it out
  */
 export async function chatsAccount(
   request: NextRequest,
+  botAction?: string,
 ): Promise<{ ok: true; account: ChatsAccount } | { ok: false; response: NextResponse }> {
   if (!hasAgentAccess(request.cookies.get(PREVIEW_COOKIE)?.value))
     return { ok: false, response: chatsFail("not_found", 404) };
@@ -60,6 +65,7 @@ export async function chatsAccount(
   const ip = await getClientIp();
   if (!(await rateLimit(`ai-agent:chats:${ip}`, AI_AGENT_CHATS_BURST)))
     return { ok: false, response: chatsFail("rate_limited", 429) };
+  if (botAction && !(await agentHuman(botAction))) return { ok: false, response: chatsFail("rate_limited", 429) };
 
   // the session only: a guest's or another account's chats are never saved
   const client = await getAgentClient(request.cookies.get(GUEST_COOKIE)?.value);
