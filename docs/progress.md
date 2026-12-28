@@ -9421,3 +9421,30 @@ Ziad's request: fix the agent run's error log before the switch, on its own, ahe
 
 **Open questions:**
 - The rest of the logs audit (item 3) and the fail-closed money limits (item 2) come after the launch.
+
+## 2026-12-28: AI agent launch (`AI_AGENT_PUBLIC = true`)
+
+Ziad's call: flip the switch, in its own commit, after the retention cron (`d3864bb`) and the run-error log fix (`67224f0`).
+
+**What changed:** `constants/ai-agent/launch.ts`: `AI_AGENT_PUBLIC = true`.
+- The page and every agent route (chat, confirm, change, consent, chats, go) are open without the preview cookie.
+- These now show:
+  - the home section, before the consultants;
+  - the menu link with its badge (header and mobile);
+  - the chat window's pinned line and its "احجز مع المساعد" button;
+  - the WhatsApp and website bot's agent link rule;
+  - the page's Arabic title and description.
+- The page stays noindex, nofollow and nocache, out of the sitemap and in `NO_TRACKING_PATH`.
+
+**Files:** `constants/ai-agent/launch.ts`.
+
+**Verified:**
+- tsc; `npm test` 829/829 with the switch on.
+- One `npm run build` covering this commit and the log fix: it passes (209 pages, 11.4 min on this machine) and the manifest prints only the 4 allowed files.
+- In the build output:
+  - `/` has the agent section and a link to `/shwerni-ai-agent`;
+  - `/shwerni-ai-agent` has `<title>مساعد شاورني | شاورني</title>` and `<meta name="robots" content="noindex, nofollow, nocache"/>`;
+  - no sitemap lists it.
+
+**Open questions:**
+- After the push: check on production that the page opens without the preview cookie, that a guest's message gets a reply, and that the retention cron is listed under the project's Cron Jobs on Vercel.
