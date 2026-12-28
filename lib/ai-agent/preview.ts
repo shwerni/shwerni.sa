@@ -9,6 +9,7 @@ import "server-only";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 
 // constants
+import { AI_AGENT_PUBLIC } from "@/constants/ai-agent/launch";
 import { PREVIEW_KEY_MIN_LENGTH } from "@/constants/ai-agent/limits";
 
 // the configured key, or null when unset or too short
@@ -55,4 +56,14 @@ export function hasPreviewAccess(cookie: string | null | undefined): boolean {
   const token = previewToken();
   if (!token || !cookie) return false;
   return safeEqual(cookie, token);
+}
+
+/**
+ * may this request use the agent (the page and every agent route)? everyone once launched
+ * (AI_AGENT_PUBLIC); until then, the preview cookie only
+ * @param cookie the preview cookie's value
+ * @param launched the launch switch (a test passes it)
+ */
+export function hasAgentAccess(cookie: string | null | undefined, launched: boolean = AI_AGENT_PUBLIC): boolean {
+  return launched || hasPreviewAccess(cookie);
 }

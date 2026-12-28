@@ -7,7 +7,7 @@ import { AiAgentEndpoint } from "@/lib/generated/prisma/enums";
 // lib
 import { getAgentClient, type AgentClient } from "@/lib/ai-agent/client";
 import { confirmAgentChange } from "@/lib/ai-agent/changes";
-import { hasPreviewAccess } from "@/lib/ai-agent/preview";
+import { hasAgentAccess } from "@/lib/ai-agent/preview";
 import { logEndpointUsage } from "@/lib/ai-agent/usage-log";
 import { getClientIp, rateLimit } from "@/lib/rate-limit";
 
@@ -33,7 +33,7 @@ const refuse = (reason: ChangeReason, status: number) =>
 // is a limit, other stops are refusals)
 export async function POST(request: NextRequest) {
   const startedAt = Date.now();
-  if (!hasPreviewAccess(request.cookies.get(PREVIEW_COOKIE)?.value)) return answer({ error: "not_found" }, 404);
+  if (!hasAgentAccess(request.cookies.get(PREVIEW_COOKIE)?.value)) return answer({ error: "not_found" }, 404);
 
   // burst limit per ip
   const ip = await getClientIp();

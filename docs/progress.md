@@ -9205,3 +9205,46 @@ The data for the admin dashboard's "Monitor AI" page, a daily spend cap, and fix
 - Tool-level limits (order lookups, consultant reads) don't set `limitType`. The turn's row is OK, with the tool in `tools`.
 - `AI_AGENT_IP_HASH_SECRET` and `AI_AGENT_OPENAI_API_KEY` must be set in Vercel and locally (the eval ran on the fallback key if the agent's key wasn't set).
 - Phase 6 retention: usage rows older than 90 days, and date overrides before today.
+
+## 2026-12-28: AI agent launch gate
+
+The switch is not flipped: `AI_AGENT_PUBLIC` is `false`, so everything behaves exactly as before.
+
+**What changed:**
+- **The launch switch:** `constants/ai-agent/launch.ts` holds `AI_AGENT_PUBLIC`. `hasAgentAccess(cookie)` (`lib/ai-agent/preview.ts`) returns `AI_AGENT_PUBLIC || hasPreviewAccess(cookie)`.
+  - The page and every agent route call it: chat, confirm, change, go, and consent, chats and chats/[id] (through `chatsAccount`).
+  - When it's true, they are all open without the preview cookie.
+  - The page keeps its noindex metadata. The sitemap is an explicit list without the agent, and `NO_TRACKING_PATH` and robots are unchanged.
+  - The unlock route and `?preview=` still work either way.
+- **Contact details out of consultant text** (`lib/ai-agent/contact-scrub.ts`, `stripContacts`): the consultant's title and bio (`nabout`) go through it before any tool output, in both the card and the model's view (searchConsultants, getConsultant).
+  - Emails, links (including bare domains like t.me, wa.me, bit.ly), phone numbers (8+ digits, western or Arabic digits, any separators) and @handles are cut out.
+  - A clause that names a messaging app (WhatsApp, Telegram, Instagram, Snapchat, X/Twitter, TikTok, Facebook, in Arabic and Latin) or asks to talk off the platform ("خارج المنصة", "على الخاص", "راسلني", "رقمي", "تواصل معي مباشرة" …) is dropped whole. The rest of the bio stays.
+  - "الرقمي" and "تواصل معي على شاورني" are not touched. The stored profile is never changed. Specialties come from a fixed table and aren't scrubbed.
+- **No refunds:** the prompt already sends refund, cancel and reschedule requests to the support card in every mode. getSupport's description now names cancelling, rescheduling and postponing too ("no tool here does them").
+
+**Files:**
+- **New:** `constants/ai-agent/launch.ts`, `lib/ai-agent/contact-scrub.ts`, `tests/ai-agent/contact-scrub.test.ts`, `tests/ai-agent/no-refunds.test.ts`.
+- **Changed:**
+  - `lib/ai-agent/preview.ts`, `lib/ai-agent/chats-access.ts`, `lib/ai-agent/tools.ts`.
+  - The page, and the chat, confirm, change and go routes.
+  - `tests/ai-agent/preview.test.ts`, `tools.test.ts`, and the preview stub in `access`, `consultant`, `orders`, `saved-chats` and `usage` tests.
+
+**Verified:**
+- tsc; eslint on the changed files.
+- `npm test` 814/814. The new tests cover:
+  - **The switch:** not launched is exactly the cookie's rule; launched is open without a cookie or a key; the default follows the constant. A static check confirms the page and every route call `hasAgentAccess` and never `hasPreviewAccess`, and that the saved-chats routes go through `chatsAccount`.
+  - **The scrub:** Saudi, international, spaced and Arabic-digit phones; emails; links; handles; app clauses; off-platform phrases; only the clause removed; plain bios unchanged. getConsultant's card and model view, and searchConsultants' cards, are scrubbed.
+  - **No refunds** (no model):
+    - No tool, order button or consultant button is a cancel, refund or reschedule.
+    - The change kinds are pinned to the consultant's own settings.
+    - No file of the agent writes an order, meeting, payment, reschedule or wallet.
+    - None reaches `updateOrderStatus` or the refund and status handlers; from the payment handlers it imports only `Pay`.
+    - getSupport only returns the card and exists in every mode.
+    - Every mode's prompt holds the support-card rule.
+- Eval `--only orders,recommendation` (`2026-12-28-orders-recommendation-launch-gate.md`): orders 17/18 (16/18 before the usage-log phase, 13/18 in its full run), recommendation 21/24. `rec-soonest` fails 3/3 here and in the full run, so it predates this change: the reply doesn't name the soonest time.
+- `npm run build` passes; the manifest prints only the 4 allowed files.
+
+**Open questions:**
+- Flipping `AI_AGENT_PUBLIC` is Ziad's call, in its own commit.
+- When launched, the page's static shell still has no title (it was hidden for the preview). The chat sets the title once it loads. Ziad can decide whether the launched page gets a real title.
+- The scrub covers the title and the bio. The consultant's name isn't scrubbed.

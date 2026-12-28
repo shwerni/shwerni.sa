@@ -3,7 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 // lib
 import { getAgentClient } from "@/lib/ai-agent/client";
-import { hasPreviewAccess } from "@/lib/ai-agent/preview";
+import { hasAgentAccess } from "@/lib/ai-agent/preview";
 import { dbOrderSource, orderLink, withinOrderLookups } from "@/lib/ai-agent/orders";
 import { consultantLink, dbConsultantSource, withinConsultantLookups } from "@/lib/ai-agent/consultant";
 import {
@@ -51,7 +51,7 @@ type Props = { params: Promise<{ action: string; oid: string; session: string }>
 // the tools: the client's ownership, or the session consultant's cid) and the button being allowed
 // now (orderLink, consultantLink). each redirect counts as a lookup of that mode
 export async function GET(request: NextRequest, { params }: Props) {
-  if (!hasPreviewAccess(request.cookies.get(PREVIEW_COOKIE)?.value)) return notFound();
+  if (!hasAgentAccess(request.cookies.get(PREVIEW_COOKIE)?.value)) return notFound();
 
   // burst limit per ip
   const ip = await getClientIp();

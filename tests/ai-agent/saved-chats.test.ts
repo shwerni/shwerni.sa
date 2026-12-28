@@ -145,7 +145,7 @@ stubModule("@/lib/rate-limit", {
   rateLimit: async (key: string) => !world.blocked.some((prefix) => key.startsWith(prefix)),
   getClientIp: async () => "1.2.3.4",
 });
-stubModule("@/lib/ai-agent/preview", { hasPreviewAccess: () => world.preview });
+stubModule("@/lib/ai-agent/preview", { hasAgentAccess: () => world.preview });
 stubModule("@/lib/ai-agent/agent", {
   agentTurn: async (messages: any[], _tools: unknown, _signal: unknown, _mode: string, options?: any) => {
     world.turns.push({

@@ -14,7 +14,7 @@ import { hasAgentConsent } from "@/data/ai-agent/conversations";
 import { sessionUser } from "@/lib/auth/guards";
 import { agentModeOf } from "@/lib/ai-agent/client";
 import { savedModeOf } from "@/lib/ai-agent/conversation";
-import { hasPreviewAccess } from "@/lib/ai-agent/preview";
+import { hasAgentAccess } from "@/lib/ai-agent/preview";
 
 // constants
 import { AI_AGENT_TERMS_VERSION, PREVIEW_COOKIE } from "@/constants/ai-agent/limits";
@@ -45,15 +45,15 @@ export default function ShwerniAiAgentPage({ searchParams }: Props) {
   );
 }
 
-// ?preview=<key> goes to the unlock route (it checks the key and sets the cookie); without a valid
-// preview cookie the page doesn't exist
+// ?preview=<key> goes to the unlock route (it checks the key and sets the cookie); before the launch
+// (AI_AGENT_PUBLIC) the page doesn't exist without a valid preview cookie
 async function PreviewGate({ searchParams }: Props) {
   const { preview } = await searchParams;
   if (typeof preview === "string" && preview.length > 0)
     redirect(`/shwerni-ai-agent/unlock?preview=${encodeURIComponent(preview)}`);
 
   const store = await cookies();
-  if (!hasPreviewAccess(store.get(PREVIEW_COOKIE)?.value)) notFound();
+  if (!hasAgentAccess(store.get(PREVIEW_COOKIE)?.value)) notFound();
 
   // signed in or not (the sign-in card) and the mode (the empty state), from the session the same way
   // the chat endpoint decides them; the endpoint still reads the session itself on every message

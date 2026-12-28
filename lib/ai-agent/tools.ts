@@ -62,6 +62,7 @@ import { agentAvailableTimes, bookingDays, prepareAgentBooking } from "@/lib/ai-
 import { dbChangeSource, type AgentChangeSource } from "@/lib/ai-agent/changes";
 import { dbConsultantSource, type AgentConsultantSource } from "@/lib/ai-agent/consultant";
 import { createConsultantTools } from "@/lib/ai-agent/consultant-tools";
+import { stripContacts } from "@/lib/ai-agent/contact-scrub";
 import {
   dbOrderSource,
   orderCards,
@@ -186,7 +187,8 @@ function toAgentConsultant(
   return {
     cid: row.cid,
     name: clip(row.name, 120),
-    title: clip(row.title, 200),
+    // the consultant's own text: no contact details or off-platform requests (contact-scrub.ts)
+    title: clip(stripContacts(row.title), 200),
     image: row.image,
     gender: row.gender,
     audience: row.audience,
@@ -502,7 +504,7 @@ export function createAgentTools(
               next,
               today,
             ),
-            about: clip(htmlToText(consultant.nabout ?? ""), 400),
+            about: clip(stripContacts(htmlToText(consultant.nabout ?? "")), 400),
           },
         };
       },
@@ -609,7 +611,7 @@ export function createAgentTools(
 
     getSupport: tool({
       description:
-        "Show the customer service WhatsApp card. Use it for refunds, missed or absent sessions, complaints, payment or account problems, and anything you cannot answer.",
+        "Show the customer service WhatsApp card. Use it for refunds, cancelling, rescheduling or postponing a session (always: no tool here does them), missed or absent sessions, complaints, payment or account problems, and anything you cannot answer.",
       inputSchema: getSupportInput,
       outputSchema: getSupportOutput,
       execute: async ({ reason }) => ({ url: SUPPORT_WHATSAPP, label: SUPPORT_LABEL, reason }),

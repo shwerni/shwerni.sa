@@ -11,7 +11,7 @@ import { NextResponse, type NextRequest } from "next/server";
 // lib
 import { getAgentClient } from "@/lib/ai-agent/client";
 import { savedModeOf } from "@/lib/ai-agent/conversation";
-import { hasPreviewAccess } from "@/lib/ai-agent/preview";
+import { hasAgentAccess } from "@/lib/ai-agent/preview";
 import { AGENT_MODE_TOOLS } from "@/lib/ai-agent/schemas";
 import { getClientIp, rateLimit } from "@/lib/rate-limit";
 
@@ -53,7 +53,7 @@ export type ChatsAccount = {
 export async function chatsAccount(
   request: NextRequest,
 ): Promise<{ ok: true; account: ChatsAccount } | { ok: false; response: NextResponse }> {
-  if (!hasPreviewAccess(request.cookies.get(PREVIEW_COOKIE)?.value))
+  if (!hasAgentAccess(request.cookies.get(PREVIEW_COOKIE)?.value))
     return { ok: false, response: chatsFail("not_found", 404) };
 
   // burst limit per ip

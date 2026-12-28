@@ -61,7 +61,7 @@ stubModule("@/lib/rate-limit", {
   rateLimit: async (key: string) => !world.blocked.some((prefix) => key.startsWith(prefix)),
   getClientIp: async () => "1.2.3.4",
 });
-stubModule("@/lib/ai-agent/preview", { hasPreviewAccess: () => true });
+stubModule("@/lib/ai-agent/preview", { hasAgentAccess: () => true });
 stubModule("next/headers", {
   cookies: async () => ({
     get: () => (world.cookie ? { value: world.cookie } : undefined),

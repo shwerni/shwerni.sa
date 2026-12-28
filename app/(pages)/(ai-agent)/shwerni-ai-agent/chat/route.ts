@@ -15,7 +15,7 @@ import { getAgentClient, guestCookieOptions, isGuestId, newGuestId, type AgentCl
 import { openSavedChat, saveClientTurn, saveReply } from "@/lib/ai-agent/conversation";
 import { limitResponse, limitStream, unavailableStream } from "@/lib/ai-agent/limit-response";
 import { sanitizeAgentMessages, savedChatBody } from "@/lib/ai-agent/messages";
-import { hasPreviewAccess } from "@/lib/ai-agent/preview";
+import { hasAgentAccess } from "@/lib/ai-agent/preview";
 import { meterReply, withFinishedMessage } from "@/lib/ai-agent/reply-stream";
 import { createAgentTools, toolsForMode } from "@/lib/ai-agent/tools";
 import { endMeter, ipHashOf, newTurnMeter } from "@/lib/ai-agent/usage";
@@ -58,7 +58,7 @@ async function overDailyMessages(client: AgentClient): Promise<"user_daily" | "g
 // POST /shwerni-ai-agent/chat: one turn of the agent. outside /api, so the proxy lets it through
 // without a session; the preview cookie is the access check (404 without it, like the page)
 export async function POST(request: NextRequest) {
-  if (!hasPreviewAccess(request.cookies.get(PREVIEW_COOKIE)?.value)) return fail("not_found", 404);
+  if (!hasAgentAccess(request.cookies.get(PREVIEW_COOKIE)?.value)) return fail("not_found", 404);
 
   // burst limit per ip: the limit's reply (not logged: a flood would write a row per request)
   const ip = await getClientIp();

@@ -50,7 +50,7 @@ stubModule("@/lib/rate-limit", {
   },
   getClientIp: async () => "1.2.3.4",
 });
-stubModule("@/lib/ai-agent/preview", { hasPreviewAccess: () => world.preview });
+stubModule("@/lib/ai-agent/preview", { hasAgentAccess: () => world.preview });
 stubModule("@/lib/ai-agent/client", { getAgentClient: async () => world.client });
 
 const { orderActions, orderCards, orderDetails, orderLink, sessionStatus } = require("@/lib/ai-agent/orders");

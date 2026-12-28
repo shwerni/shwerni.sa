@@ -300,6 +300,28 @@ describe("getConsultant", () => {
     const view = await tools.getConsultant.toModelOutput({ toolCallId: "t1", input: { cid: 1 }, output });
     assert.equal(view.value.instruction, undefined);
   });
+
+  test("the bio and the title reach the card and the model without contact details", async () => {
+    world.consultant = {
+      ...consultant("BOTH"),
+      title: "مستشارة أسرية، واتساب 0551234567",
+      nabout: "<p>خبرة 8 سنوات. تواصل معي خارج المنصة على sara@mail.com. أقدّم جلسات زوجية.</p>",
+    };
+    const tools = createAgentTools();
+    const output = await run(tools, "getConsultant", { cid: 1 });
+    const view = await tools.getConsultant.toModelOutput({ toolCallId: "t1", input: { cid: 1 }, output });
+    for (const shown of [JSON.stringify(output), JSON.stringify(view)]) {
+      for (const bit of ["0551234567", "واتساب", "sara@mail.com", "خارج المنصة"]) assert.ok(!shown.includes(bit), bit);
+      assert.ok(shown.includes("أقدّم جلسات زوجية"));
+    }
+    assert.equal(output.consultant.title, "مستشارة أسرية");
+  });
+
+  test("searchConsultants' cards: the title without contact details", async () => {
+    world.rows = [row(1, { title: "مستشار نفسي @coach_ali" })];
+    const output = await run(createAgentTools(), "searchConsultants", {});
+    assert.equal(output.consultants[0].title, "مستشار نفسي");
+  });
 });
 
 describe("nameKey", () => {
