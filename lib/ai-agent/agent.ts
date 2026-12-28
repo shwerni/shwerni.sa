@@ -42,7 +42,7 @@ import { checkSafety, type SafetyUsage } from "@/lib/ai-agent/safety-check";
 import { fallbackSafetyLevel } from "@/lib/ai-agent/safety-fallback";
 import { meterReply, withFallback, withFinishedMessage } from "@/lib/ai-agent/reply-stream";
 import { safetyStream } from "@/lib/ai-agent/safety-response";
-import { addTokens, errorCodeOf, type TurnMeter } from "@/lib/ai-agent/usage";
+import { addTokens, errorCodeOf, errorLineOf, type TurnMeter } from "@/lib/ai-agent/usage";
 
 // types
 import type { AgentMode } from "@/lib/ai-agent/schemas";
@@ -291,7 +291,8 @@ async function agentStream(
     onError: ({ error }) => {
       // a run the safety check stopped isn't an error
       if (abortSignal.aborted && abortSignal.reason instanceof SafetyHold) return;
-      console.error("[ai-agent]", error);
+      // the code, status and name only: the provider's error carries the whole request
+      console.error(`[ai-agent] run failed: ${errorLineOf(error, timeout?.aborted ?? false)}`);
       if (meter && !meter.errorCode) meter.errorCode = errorCodeOf(error, timeout?.aborted ?? false);
       meter?.settle();
     },

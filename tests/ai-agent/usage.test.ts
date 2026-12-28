@@ -199,6 +199,48 @@ describe("cost", () => {
     assert.equal(usage.errorCodeOf(new Error("x"), false), "server_error");
     assert.equal(usage.errorCodeOf({ statusCode: 429 }, true), "timeout");
   });
+
+  // a provider error as the sdk builds it: the request's body (prompt, messages, tool inputs) and
+  // the response ride on the error
+  const providerError = () => {
+    const error: any = new Error("Rate limit reached for gpt-4.1 in organization org-abc on tokens: نورة 0551234567");
+    error.name = "AI_APICallError";
+    error.statusCode = 429;
+    error.url = "https://api.openai.com/v1/responses";
+    error.requestBodyValues = {
+      instructions: "You are Shwerni's booking assistant…",
+      input: [{ role: "user", content: "اسمي نورة ورقمي 0551234567 أبغى مستشار" }],
+      tools: [{ name: "prepareBooking", arguments: '{"name":"نورة","phone":"0551234567"}' }],
+    };
+    error.responseBody = '{"error":{"message":"…"}}';
+    return error;
+  };
+  const SECRETS = ["نورة", "0551234567", "Shwerni's booking assistant", "prepareBooking", "org-abc", "api.openai.com", "Rate limit"];
+
+  test("an error's log line: the code, the status and a short name only", () => {
+    assert.equal(usage.errorLineOf(providerError(), false), "code=openai_429 status=429 name=AI_APICallError");
+    assert.equal(usage.errorLineOf(providerError(), true), "code=timeout status=429 name=AI_APICallError");
+    assert.equal(usage.errorLineOf(new TypeError("cannot read 0551234567"), false), "code=server_error name=TypeError");
+    // a name that isn't a plain identifier, and a thrown non-error, print nothing of their own
+    const odd = new Error("x");
+    odd.name = "Error: اسمي نورة 0551234567";
+    assert.equal(usage.errorLineOf(odd, false), "code=server_error name=unknown");
+    assert.equal(usage.errorLineOf("اسمي نورة 0551234567", false), "code=server_error name=string");
+    for (const line of [usage.errorLineOf(providerError(), false), usage.errorLineOf(odd, false)])
+      for (const secret of SECRETS) assert.ok(!line.includes(secret), `${secret} leaked: ${line}`);
+  });
+
+  test("the agent's run never hands an error object to the console", () => {
+    const { readFileSync } = require("node:fs");
+    const path = require("node:path");
+    const source: string = readFileSync(path.join(process.cwd(), "lib/ai-agent/agent.ts"), "utf8");
+    const calls = [...source.matchAll(/console\.(?:error|warn|log|info|debug)\(([\s\S]*?)\);/g)].map((m) => m[1]);
+    assert.ok(calls.length > 0);
+    for (const args of calls) {
+      assert.ok(!/(^|,)\s*(error|err|e)\s*($|,)/.test(args), `an error object is logged: console(${args})`);
+      assert.ok(args.includes("errorLineOf(") || !args.includes("error"), `not through errorLineOf: console(${args})`);
+    }
+  });
 });
 
 describe("ip hash", () => {

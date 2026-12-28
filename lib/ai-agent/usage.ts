@@ -119,6 +119,21 @@ export function errorCodeOf(error: unknown, timedOut: boolean): string {
   return "server_error";
 }
 
+/**
+ * an error as one log line: its code (errorCodeOf), the http status and a short name. never the
+ * error itself: a provider error carries the request (the prompt, the messages, the tool inputs)
+ * and its response body
+ * @param error what was thrown or streamed
+ * @param timedOut the run's own timeout fired
+ */
+export function errorLineOf(error: unknown, timedOut: boolean): string {
+  const status = (error as { statusCode?: unknown } | null)?.statusCode;
+  const raw = error instanceof Error ? error.name : typeof error;
+  // only a plain identifier ("AI_APICallError", "TypeError"); anything else isn't printed
+  const name = /^[A-Za-z0-9_.-]{1,60}$/.test(raw) ? raw : "unknown";
+  return `code=${errorCodeOf(error, timedOut)}${typeof status === "number" ? ` status=${status}` : ""} name=${name}`;
+}
+
 let warnedNoSecret = false;
 
 /**

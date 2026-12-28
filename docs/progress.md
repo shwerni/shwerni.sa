@@ -9397,3 +9397,27 @@ Ziad's request: a daily cron for the agent's data. Booking drafts and pending ch
 
 **Open questions:**
 - None. The cron's first run deletes any backlog in batches of up to 40 × 500 rows per table.
+
+## 2026-12-28: AI agent run errors logged by code only (before the launch)
+
+Ziad's request: fix the agent run's error log before the switch, on its own, ahead of the full logs audit. `lib/ai-agent/agent.ts`'s `streamText` `onError` printed the whole error object. For a provider failure the AI SDK's `APICallError` carries `requestBodyValues`, which is the prompt with the messages and the tool inputs, plus the response body, so the server logs could get message text, names and phones.
+
+**What changed:**
+- `errorLineOf(error, timedOut)` (`lib/ai-agent/usage.ts`, next to `errorCodeOf`) gives `code=<errorCodeOf> status=<http status> name=<error name>`.
+  - The name is printed only when it's a plain identifier (`AI_APICallError`, `TypeError`), otherwise `unknown`.
+  - The error's message, body and properties are never printed.
+- The agent's `onError` logs `[ai-agent] run failed: <that line>`. The usage log's `errorCode` is unchanged.
+- The AI SDK's own default `onError` (`console.error(error)`) doesn't run: the agent passes its own. `generateText` (the safety check) has no default logging, and its catch already logs the name and status only.
+
+**Files:** `lib/ai-agent/usage.ts`, `lib/ai-agent/agent.ts`, `tests/ai-agent/usage.test.ts`.
+
+**Verified:**
+- tsc; eslint on the changed files.
+- `npm test` 829/829:
+  - a provider-style error carrying a prompt, a name, a phone and a tool input gives only the code, status and name;
+  - an odd name or a thrown string prints nothing of its own;
+  - a static check confirms `agent.ts` never passes an error object to the console.
+- `npm run build` (one build with the launch switch's commit); the manifest check.
+
+**Open questions:**
+- The rest of the logs audit (item 3) and the fail-closed money limits (item 2) come after the launch.
