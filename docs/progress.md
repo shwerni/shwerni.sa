@@ -9531,3 +9531,49 @@ Ziad's request: check every console call in `lib/ai-agent`, `data/ai-agent`, the
   - a static scan of every agent file: no console call gets an error object, an error reaches a log only through `errorLineOf`, `describeFailure` or `errorCode`, and no limiter key names a phone.
 - The scan flags each of the old patterns.
 - `npm run build`: one build covering this commit and the fail-closed commit; the manifest check.
+
+## 2026-12-28: AI agent mascot on the home page section
+
+A UI task Ziad asked for explicitly. It's a small decorative bot over the top-left corner of the home section's chat preview. It shows only where the section renders (`AI_AGENT_PUBLIC`).
+
+**Design (original):**
+- The head is a chat bubble with a tail. It has a navy screen, two round eyes, a smile, a short antenna with a star, two arms, and no legs.
+- It floats over a glowing ring, with three twinkling stars around it.
+- Colors use only theme tokens:
+  - `--theme`: the body;
+  - `--theme-900`: the screen;
+  - `--theme-200`: the eyes, the glow, the ring and the stars;
+  - `--background`: the highlights.
+- The theme has no cyan token, so `--theme-200` stands in for the cyan accent.
+
+**Animation (CSS only):**
+- A 6s float, with the ring pulsing in step.
+- A blink every 4s.
+- The antenna star and the stars twinkle.
+- One arm waves every 3 floats (18s).
+- The eyes glance toward the preview every 12s.
+- On hover or tap, a small bounce, and the eyes become ^ ^ arcs.
+- With `prefers-reduced-motion`, it's fully static and the eyes don't change.
+
+**Layout:**
+- The mascot is `absolute` over the preview's corner: 56px on mobile, 80px from `md`.
+- Its box is fixed-size and takes no flow space, so nothing shifts when it loads.
+- It's `aria-hidden`.
+- It loads through its own `next/dynamic` (`ssr: false`), once the preview is in view, the same way the preview does.
+
+**Files:**
+- `components/clients/home/ai-agent/agent-mascot.tsx` (new): one inline SVG.
+- `components/clients/home/ai-agent/agent-mascot.module.css` (new).
+- `components/clients/home/ai-agent/chat-preview-on-view.tsx`: the wrapper and the mascot's slot.
+
+**Bundle (production build, gzip -9):**
+- The mascot's JS chunk is 3,066 B raw / 1,056 B gzip.
+- Its CSS chunk is 3,324 B raw / 899 B gzip.
+- Both load only when the section is in view.
+- The home page's first load grows only by the loader entry (+50 B gzip in the shared async-loader chunk), plus the wrapper and the `dynamic()` call in the section's chunk.
+
+**Verified:**
+- tsc; eslint on the changed files.
+- Headless Edge screenshots of the static SVG at 160, 80 and 56px, plus the hover eyes, the wave's peak and the glance frame.
+- `npm run build` (209 pages); the manifest check prints only the 4 allowed files.
+- No unit tests: it's a decorative UI change with no permissions, money or data.

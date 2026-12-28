@@ -1,0 +1,303 @@
+/* the home section's mascot. theme colors only: the body --theme, the face --theme-900 (navy), the
+   glow (eyes, smile, ring, stars) --theme-200, the highlights --background (white). every element's
+   base style is its resting state, so with no animation (reduced motion) it stands still */
+
+.mascot {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+/* transform origins in the viewBox's own units (0–100) */
+.mascot g,
+.mascot path,
+.mascot rect,
+.mascot circle,
+.mascot ellipse {
+  transform-box: view-box;
+}
+
+/* ─── colors ──────────────────────────────────────────────────────────────── */
+
+.head,
+.arm {
+  fill: var(--theme);
+}
+
+.antenna {
+  fill: none;
+  stroke: var(--theme);
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+
+.shine {
+  fill: none;
+  stroke: var(--background);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  opacity: 0.55;
+}
+
+.screen {
+  fill: var(--theme-900);
+}
+
+.eye {
+  fill: var(--theme-200);
+}
+
+.glint {
+  fill: var(--background);
+}
+
+.smile,
+.happy path {
+  fill: none;
+  stroke: var(--theme-200);
+  stroke-width: 2.4;
+  stroke-linecap: round;
+}
+
+.starFill {
+  fill: var(--background);
+}
+
+.halo {
+  fill: var(--theme-200);
+  opacity: 0.45;
+}
+
+.spark {
+  fill: var(--theme-200);
+}
+
+.ring {
+  fill: var(--theme-200);
+  fill-opacity: 0.35;
+  stroke: var(--theme-200);
+  stroke-width: 1.5;
+  transform-origin: 50px 92px;
+}
+
+/* ─── the loops ───────────────────────────────────────────────────────────── */
+
+/* float and ring: one 6s cycle, the ring shrinks as the bot rises */
+.float {
+  animation: float 6s ease-in-out infinite;
+}
+
+.ring {
+  animation: ring 6s ease-in-out infinite;
+}
+
+/* a blink every 4s */
+.blink {
+  transform-origin: 50px 47px;
+  animation: blink 4s ease-in-out infinite;
+}
+
+/* the antenna star twinkles */
+.antennaStar {
+  transform-origin: 50px 11px;
+  animation: twinkle 3s ease-in-out infinite;
+}
+
+/* the right arm waves once every 3 floats */
+.wave {
+  transform-origin: 85px 48px;
+  animation: wave 18s ease-in-out infinite;
+}
+
+/* the eyes glance toward the chat preview now and then */
+.glance {
+  animation: glance 12s ease-in-out infinite;
+}
+
+.spark {
+  opacity: 0.25;
+  animation: twinkle 3s ease-in-out infinite;
+}
+
+.spark1 {
+  transform-origin: 13px 24px;
+}
+
+.spark2 {
+  transform-origin: 90px 30px;
+  animation-delay: 1s;
+}
+
+.spark3 {
+  transform-origin: 88px 78px;
+  animation-delay: 2s;
+}
+
+/* ─── hover / tap: a happy hop and ^ ^ eyes ───────────────────────────────── */
+
+.hop {
+  transform-origin: 50px 80px;
+}
+
+.happy {
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+.eyes {
+  transition: opacity 0.15s;
+}
+
+.mascot:hover .hop,
+.mascot:active .hop {
+  animation: hop 0.6s ease-out;
+}
+
+.mascot:hover .eyes,
+.mascot:active .eyes {
+  opacity: 0;
+}
+
+.mascot:hover .happy,
+.mascot:active .happy {
+  opacity: 1;
+}
+
+/* touch screens: a tap shows the hover state */
+@media (hover: none) {
+  .mascot {
+    cursor: pointer;
+  }
+}
+
+@keyframes float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes ring {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.9;
+  }
+  50% {
+    transform: scale(0.82);
+    opacity: 0.5;
+  }
+}
+
+@keyframes blink {
+  0%,
+  90%,
+  100% {
+    transform: scaleY(1);
+  }
+  93% {
+    transform: scaleY(0.1);
+  }
+}
+
+@keyframes twinkle {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.35;
+    transform: scale(0.7);
+  }
+}
+
+@keyframes wave {
+  0%,
+  16%,
+  100% {
+    transform: rotate(0);
+  }
+  4% {
+    transform: rotate(-125deg);
+  }
+  6.5% {
+    transform: rotate(-100deg);
+  }
+  9% {
+    transform: rotate(-130deg);
+  }
+  11.5% {
+    transform: rotate(-105deg);
+  }
+  13% {
+    transform: rotate(-125deg);
+  }
+}
+
+@keyframes glance {
+  0%,
+  38%,
+  58%,
+  100% {
+    transform: translate(0, 0);
+  }
+  42%,
+  54% {
+    transform: translate(2.2px, 1.6px);
+  }
+}
+
+@keyframes hop {
+  0%,
+  100% {
+    transform: translateY(0) scale(1);
+  }
+  30% {
+    transform: translateY(-7px) scale(1.04, 0.97);
+  }
+  55% {
+    transform: translateY(0) scale(0.97, 1.03);
+  }
+  75% {
+    transform: translateY(-2px) scale(1);
+  }
+}
+
+/* completely static: no loop, no hop, no eye change */
+@media (prefers-reduced-motion: reduce) {
+  .float,
+  .ring,
+  .blink,
+  .antennaStar,
+  .wave,
+  .glance,
+  .spark,
+  .mascot:hover .hop,
+  .mascot:active .hop {
+    animation: none;
+  }
+
+  .spark {
+    opacity: 0.8;
+  }
+
+  .eyes,
+  .happy {
+    transition: none;
+  }
+
+  .mascot:hover .eyes,
+  .mascot:active .eyes {
+    opacity: 1;
+  }
+
+  .mascot:hover .happy,
+  .mascot:active .happy {
+    opacity: 0;
+  }
+}
