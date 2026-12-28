@@ -52,6 +52,9 @@ const htmlLimitedBots = new RegExp(
 
 const nextConfig: NextConfig = {
   htmlLimitedBots,
+  // npm run build:local checks the types with tsc first (scripts/build-local.mjs) and sets this
+  // flag, so next skips its own pass; every other build (vercel's "build") type-checks as before
+  typescript: { ignoreBuildErrors: process.env.SHWERNI_SKIP_NEXT_TYPECHECK === "1" },
   async redirects() {
     return [
       { source: "/available", destination: "/discover", permanent: true },

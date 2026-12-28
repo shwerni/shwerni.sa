@@ -6,6 +6,7 @@
     "dev": "next dev",
     "prebuild": "npm run check:auth-fields",
     "build": "next build",
+    "build:local": "node scripts/build-local.mjs",
     "start": "next start",
     "lint": "eslint",
     "postinstall": "prisma generate",
