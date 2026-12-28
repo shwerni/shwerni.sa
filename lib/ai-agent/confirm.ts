@@ -8,7 +8,7 @@ import "server-only";
 // the gateway becomes the payment link card. the model is never part of this
 
 // packages
-import { createHash } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { isRedirectError } from "next/dist/client/components/redirect-error";
 import { getURLFromRedirectError } from "next/dist/client/components/redirect";
 
@@ -64,13 +64,23 @@ type Slot = { date: string; time: string; label: string };
 // the gateways' hosts: a payment link anywhere else is never handed to the client
 const GATEWAY_HOSTS = ["moyasar.com", "tabby.ai"] as const;
 
+let warnedNoLinkSecret = false;
+
 /**
- * the payment-link limit's key: a sha256 of the phone, never the phone itself (the limiter's error
- * log prints its key)
+ * the payment-link limit's key: an hmac-sha256 of the phone with AI_AGENT_IP_HASH_SECRET, never the
+ * phone itself (the limiter's error log prints its key; a plain hash of a phone is reversed by
+ * trying every number). without the secret: a plain sha256, with one warning per process
  * @param phone the booking's phone (bookingContact: normalized)
  */
-export const linkLimitKey = (phone: string): string =>
-  `ai-agent:link:${createHash("sha256").update(phone).digest("hex").slice(0, 32)}`;
+export function linkLimitKey(phone: string): string {
+  const secret = process.env.AI_AGENT_IP_HASH_SECRET;
+  if (!secret && !warnedNoLinkSecret) {
+    console.warn("[ai-agent] AI_AGENT_IP_HASH_SECRET is not set: the payment-link limit's key is a plain sha256");
+    warnedNoLinkSecret = true;
+  }
+  const hash = secret ? createHmac("sha256", secret) : createHash("sha256");
+  return `ai-agent:link:${hash.update(phone).digest("hex").slice(0, 32)}`;
+}
 
 /**
  * is this a gateway's https page (moyasar's hosted invoice, tabby's checkout)?

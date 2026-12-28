@@ -162,7 +162,7 @@ stubModule("@/data/ai-agent/identity", {
 
 const { bookingDays, prepareAgentBooking, agentAvailableTimes } = require("@/lib/ai-agent/booking");
 const { confirmAgentBooking, isGatewayUrl, linkLimitKey } = require("@/lib/ai-agent/confirm");
-const { createHash } = require("node:crypto");
+const { createHash, createHmac } = require("node:crypto");
 const { getAgentClient } = require("@/lib/ai-agent/client");
 const { createAgentTools } = require("@/lib/ai-agent/tools");
 const { prepareBookingOutput, getAvailableTimesOutput } = require("@/lib/ai-agent/schemas");
@@ -445,11 +445,52 @@ describe("confirm", () => {
     assert.equal(form.acceptTerms, true);
     assert.equal(form.hasCoupon, false);
     assert.equal(form.method, "visaMoyasar");
-    // the payment-link limit's key is a hash of the phone: no limiter key holds the phone itself
-    const hashed = `ai-agent:link:${createHash("sha256").update("966551234567").digest("hex").slice(0, 32)}`;
-    assert.equal(linkLimitKey("966551234567"), hashed);
-    assert.equal(world.rateKeys.includes(hashed), true);
-    assert.ok(!world.rateKeys.some((key) => key.includes("966551234567") || key.includes("551234567")));
+  });
+
+  // the payment-link limit's key, with and without AI_AGENT_IP_HASH_SECRET
+  const withSecret = async (secret: string | undefined, run: () => Promise<void>) => {
+    const before = process.env.AI_AGENT_IP_HASH_SECRET;
+    const warn = console.warn;
+    const warnings: string[] = [];
+    console.warn = (line: string) => warnings.push(line);
+    if (secret === undefined) delete process.env.AI_AGENT_IP_HASH_SECRET;
+    else process.env.AI_AGENT_IP_HASH_SECRET = secret;
+    try {
+      await run();
+    } finally {
+      console.warn = warn;
+      if (before === undefined) delete process.env.AI_AGENT_IP_HASH_SECRET;
+      else process.env.AI_AGENT_IP_HASH_SECRET = before;
+    }
+    return warnings;
+  };
+  const PHONE = "966551234567";
+  const plainKey = `ai-agent:link:${createHash("sha256").update(PHONE).digest("hex").slice(0, 32)}`;
+
+  test("the payment-link limit's key: an hmac of the phone with the secret, never the phone or its plain hash", async () => {
+    const warnings = await withSecret("test-secret", async () => {
+      const id = await prepared();
+      await confirmAgentBooking(confirmBody(id), await client());
+      const key = `ai-agent:link:${createHmac("sha256", "test-secret").update(PHONE).digest("hex").slice(0, 32)}`;
+      assert.equal(linkLimitKey(PHONE), key);
+      assert.notEqual(key, plainKey);
+      assert.equal(world.rateKeys.includes(key), true);
+      assert.ok(!world.rateKeys.includes(plainKey));
+      assert.ok(!world.rateKeys.some((k) => k.includes(PHONE) || k.includes("551234567")));
+      // another secret, another key
+      process.env.AI_AGENT_IP_HASH_SECRET = "another";
+      assert.notEqual(linkLimitKey(PHONE), key);
+    });
+    assert.deepEqual(warnings, []);
+  });
+
+  test("the payment-link limit's key without the secret: the plain sha256, and a warning", async () => {
+    const warnings = await withSecret(undefined, async () => {
+      assert.equal(linkLimitKey(PHONE), plainKey);
+      assert.equal(linkLimitKey(PHONE), plainKey);
+    });
+    assert.ok(warnings.length <= 1);
+    assert.ok(warnings.every((line) => line.includes("AI_AGENT_IP_HASH_SECRET") && !line.includes(PHONE)));
   });
 
   test("the session's name and phone, whatever the body says", async () => {
