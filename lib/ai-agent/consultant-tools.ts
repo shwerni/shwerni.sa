@@ -19,7 +19,7 @@ import {
   SLOT_STATE_LABELS,
   type DashboardLinkKey,
 } from "@/constants/ai-agent/consultant";
-import { MESSAGE_LIMIT_LINE, ORDER_STATUS_LABELS } from "@/constants/ai-agent/copy";
+import { LIMIT_REASONS, ORDER_STATUS_LABELS, limitLine } from "@/constants/ai-agent/copy";
 import { CONSULTANT_DAYS_AHEAD, MAX_CHANGE_PROPOSALS } from "@/constants/ai-agent/limits";
 
 // utils
@@ -81,7 +81,7 @@ const MAIN_LINKS: DashboardLinkKey[] = ["timings", "orders", "chats", "dues"];
 // a dashboard page as the cards show it
 export const dashboardLink = (key: DashboardLinkKey) => ({ key, ...DASHBOARD_LINKS[key] });
 
-const LIMIT_INSTRUCTION = `The daily reads are used up; the customer service card is shown. Write exactly this line and nothing else: "${MESSAGE_LIMIT_LINE}". Don't call getSupport.`;
+const LIMIT_INSTRUCTION = `The daily reads are used up; the customer service card is shown. Write exactly these two lines and nothing else: "${limitLine(LIMIT_REASONS.consultantReads)}". Don't call getSupport.`;
 
 const RANGE_INSTRUCTION = `This day is outside what you can show (today up to ${CONSULTANT_DAYS_AHEAD} days ahead). Say so in one line and ask which day in that range they mean.`;
 

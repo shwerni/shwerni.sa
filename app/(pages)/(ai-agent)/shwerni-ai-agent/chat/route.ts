@@ -32,6 +32,7 @@ import {
   GUEST_COOKIE,
   PREVIEW_COOKIE,
 } from "@/constants/ai-agent/limits";
+import { LIMIT_REASONS } from "@/constants/ai-agent/copy";
 
 // types
 import type { AgentUIMessage } from "@/types/ai-agent";
@@ -128,7 +129,7 @@ async function turn(
 
   // the daily message caps, counted for valid messages only
   const daily = await overDailyMessages(client);
-  if (daily) return fixedReply(limitStream(guest), { outcome: AiAgentOutcome.LIMIT, limitType: daily });
+  if (daily) return fixedReply(limitStream(guest, LIMIT_REASONS.messages), { outcome: AiAgentOutcome.LIMIT, limitType: daily });
 
   // the spend caps (the usage log; a failed read lets the turn run)
   const spend = await spendCheck(client, ipHash).catch((error) => {
@@ -136,7 +137,9 @@ async function turn(
     return "ok" as const;
   });
   if (spend === "budget_cap") return fixedReply(unavailableStream(), { outcome: AiAgentOutcome.BUDGET_CAP });
-  if (spend === "user_cost") return fixedReply(limitStream(guest), { outcome: AiAgentOutcome.LIMIT, limitType: "user_cost" });
+  // the share is spent by messages: the same reason as the daily messages
+  if (spend === "user_cost")
+    return fixedReply(limitStream(guest, LIMIT_REASONS.messages), { outcome: AiAgentOutcome.LIMIT, limitType: "user_cost" });
 
   try {
     // the safety pre-check, then the agent (or the fixed safety reply)

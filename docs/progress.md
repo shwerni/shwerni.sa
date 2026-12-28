@@ -9248,3 +9248,25 @@ The switch is not flipped: `AI_AGENT_PUBLIC` is `false`, so everything behaves e
 - Flipping `AI_AGENT_PUBLIC` is Ziad's call, in its own commit.
 - When launched, the page's static shell still has no title (it was hidden for the preview). The chat sets the title once it loads. Ziad can decide whether the launched page gets a real title.
 - The scrub covers the title and the bio. The consultant's name isn't scrubbed.
+
+## 2026-12-28: AI agent limit reasons for signed-in accounts
+
+Ziad's answers: a signed-in account's limit reply gets one short reason line before the support line. The page metadata isn't touched (the launch-prep session adds it). Consultant names aren't scrubbed. `rec-soonest` waits for the final eval round.
+
+**What changed:**
+- `LIMIT_REASONS` and `limitLine(reason)` (`constants/ai-agent/copy.ts`): the reason, a newline, then "تقدر تتواصل مع فريق خدمة العملاء في أي وقت". Both lines sit in the same text part, because the page shows only a reply's last text part and renders text with `whitespace-pre-wrap`.
+  - **Daily messages and the per-user cost cap** (chat route, a fixed reply): "وصلت للحد اليومي للرسائل".
+  - **Order lookups** (the tool note, written word for word): "وصلت للحد اليومي للاستعلام عن الطلبات".
+  - **Daily booking preparations** (prepareBooking's `limit`): "وصلت للحد اليومي لتجهيز الحجوزات".
+  - **A consultant's daily reads:** "وصلت للحد اليومي للاستعلامات".
+  - **Payment links and consultant changes:** their card lines already start with the reason ("وصلت للحد اليومي لروابط الدفع، …", "وصلت للحد اليومي للتعديلات من هنا. …"). They are unchanged.
+- **Guests:** unchanged. The sign-in card's title is their reason.
+- **The burst limit:** unchanged. It's checked before the session is read, so there is no signed-in reason to give.
+
+**Files:** `constants/ai-agent/copy.ts`, `lib/ai-agent/limit-response.ts`, the chat route, `lib/ai-agent/tools.ts`, `lib/ai-agent/consultant-tools.ts`, `tests/ai-agent/access.test.ts`, `tests/ai-agent/usage.test.ts`.
+
+**Verified:**
+- tsc; eslint on the changed files.
+- `npm test` 814/814: a signed-in account's daily cap and cost cap give the reason and then the support line; a guest's and the burst's replies are unchanged.
+- No eval: no eval scenario reaches these limits.
+- `npm run build`; the manifest check.

@@ -1,8 +1,8 @@
 import "server-only";
 
 // shwerni ai agent: the fixed replies no model writes. a limit (the daily messages, the per-user
-// cost cap, the burst): MESSAGE_LIMIT_LINE and the customer service card, and for a guest the
-// sign-in card first. the day's budget used up, or a failed model call: UNAVAILABLE_LINE and the
+// cost cap, the burst): MESSAGE_LIMIT_LINE and the customer service card; a signed-in account
+// gets the reason's line above it (not the burst), a guest the sign-in card first. the day's budget used up, or a failed model call: UNAVAILABLE_LINE and the
 // customer service card. the cards are the same tool parts the agent's own tools produce
 // (getSupport in every mode, showSignIn in guest mode), so the next request's sanitizer keeps them
 
@@ -15,6 +15,7 @@ import {
   AGENT_LOGIN_URL,
   AGENT_REGISTER_URL,
   MESSAGE_LIMIT_LINE,
+  limitLine,
   SUPPORT_LABEL,
   SUPPORT_WHATSAPP,
   UNAVAILABLE_LINE,
@@ -70,10 +71,11 @@ const fixedStream = (parts: FixedPart[]) =>
     },
   });
 
-// the limit reply's parts: a guest gets the sign-in card first
-const limitParts = (guest: boolean): FixedPart[] => [
+// the limit reply's parts: a guest gets the sign-in card first (its title is the reason); a
+// signed-in account the reason's line above the support line, when the limit has one
+const limitParts = (guest: boolean, reason: string | null): FixedPart[] => [
   ...(guest ? [{ card: "signIn" } as const] : []),
-  { text: MESSAGE_LIMIT_LINE },
+  { text: !guest && reason ? limitLine(reason) : MESSAGE_LIMIT_LINE },
   { card: "support" },
 ];
 
@@ -83,14 +85,17 @@ export const UNAVAILABLE_PARTS: FixedPart[] = [{ text: UNAVAILABLE_LINE }, { car
 /**
  * a limit's reply, as a ui message stream
  * @param guest the requester isn't signed in (the sign-in card too)
+ * @param reason a signed-in account's reason line (LIMIT_REASONS), or null (the burst: none)
  */
-export const limitStream = (guest = false) => fixedStream(limitParts(guest));
+export const limitStream = (guest = false, reason: string | null = null) => fixedStream(limitParts(guest, reason));
 
 /**
  * a limit's reply, as the chat endpoint's response
  * @param guest the requester isn't signed in
+ * @param reason a signed-in account's reason line, or null
  */
-export const limitResponse = (guest = false): Response => createUIMessageStreamResponse({ stream: limitStream(guest) });
+export const limitResponse = (guest = false, reason: string | null = null): Response =>
+  createUIMessageStreamResponse({ stream: limitStream(guest, reason) });
 
 /**
  * the day's budget used up, or a failed model call: the unavailable line and the support card

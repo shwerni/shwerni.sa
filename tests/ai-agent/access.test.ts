@@ -62,7 +62,13 @@ const { buildInstructions } = require("@/lib/ai-agent/prompt");
 const { limitResponse } = require("@/lib/ai-agent/limit-response");
 const { sanitizeAgentMessages } = require("@/lib/ai-agent/messages");
 const { safeCallbackUrl, withCallbackUrl } = require("@/utils/callback-url");
-const { AGENT_LOGIN_URL, AGENT_REGISTER_URL, MESSAGE_LIMIT_LINE, SUPPORT_WHATSAPP } = require("@/constants/ai-agent/copy");
+const {
+  AGENT_LOGIN_URL,
+  AGENT_REGISTER_URL,
+  LIMIT_REASONS,
+  MESSAGE_LIMIT_LINE,
+  SUPPORT_WHATSAPP,
+} = require("@/constants/ai-agent/copy");
 const { POST } = require("@/app/(pages)/(ai-agent)/shwerni-ai-agent/chat/route");
 
 const MODES = ["guest", "client", "consultant", "other"];
@@ -303,7 +309,8 @@ describe("chat route", () => {
         guest ? ["tool-showSignIn", "text", "tool-getSupport"] : ["text", "tool-getSupport"],
       );
       const [line, support] = parts.slice(guest ? 1 : 0);
-      assert.equal(line.text, MESSAGE_LIMIT_LINE);
+      // a signed-in account: the reason's line, then the support line; a guest: the card's title
+      assert.equal(line.text, guest ? MESSAGE_LIMIT_LINE : `${LIMIT_REASONS.messages}\n${MESSAGE_LIMIT_LINE}`);
       assert.equal(support.output.url, SUPPORT_WHATSAPP);
       if (guest) {
         assert.equal(parts[0].output.reason, "limit");

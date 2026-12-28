@@ -28,11 +28,12 @@ import { safetyCard } from "@/constants/ai-agent/safety";
 import {
   AGENT_LOGIN_URL,
   AGENT_REGISTER_URL,
-  MESSAGE_LIMIT_LINE,
+  LIMIT_REASONS,
   ORDER_ACTION_LABELS,
   PAYMENT_METHOD_LABELS,
   SUPPORT_LABEL,
   SUPPORT_WHATSAPP,
+  limitLine,
 } from "@/constants/ai-agent/copy";
 import {
   BUDGET_PRICED_POOL,
@@ -289,7 +290,7 @@ function ordersInstruction(orders: OrderBrief[]): string {
   return `The cards show these orders; tapping one asks about it. Don't ask which order they mean when the question fits one of these: ${picks.join("; ")}. Otherwise ask in one short line which order they mean, without listing them (the cards show them).`;
 }
 
-const ORDER_LIMIT_INSTRUCTION = `The daily order lookups are used up; the customer service card is shown. Write exactly this line and nothing else: "${MESSAGE_LIMIT_LINE}". Don't call getSupport.`;
+const ORDER_LIMIT_INSTRUCTION = `The daily order lookups are used up; the customer service card is shown. Write exactly these two lines and nothing else: "${limitLine(LIMIT_REASONS.orders)}". Don't call getSupport.`;
 
 /**
  * what the model says about one order: the question answered from the brief, the button that fits,
@@ -690,7 +691,7 @@ export function createAgentTools(
                 ? { instruction: "Booking attempt limit reached for this message. Ask the client one question instead." }
                 : {}),
               ...(output.reason === "limit"
-                ? { instruction: "Daily booking limit reached; the customer service card is shown. Say in one line that customer service will help them book. Don't call getSupport." }
+                ? { instruction: `Daily booking limit reached; the customer service card is shown. Write exactly these two lines and nothing else: "${limitLine(LIMIT_REASONS.bookings)}". Don't call getSupport.` }
                 : {}),
               ...(output.reason === "phone"
                 ? { instruction: "The phone number on the client's account can't be used for a booking; the customer service card is shown. Say in one line that customer service will help them. Don't call getSupport." }

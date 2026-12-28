@@ -90,7 +90,7 @@ const budget = require("@/lib/ai-agent/budget");
 const usageLog = require("@/lib/ai-agent/usage-log");
 const { withFallback } = require("@/lib/ai-agent/reply-stream");
 const { POST } = require("@/app/(pages)/(ai-agent)/shwerni-ai-agent/chat/route");
-const { MESSAGE_LIMIT_LINE, SUPPORT_WHATSAPP, UNAVAILABLE_LINE } = require("@/constants/ai-agent/copy");
+const { LIMIT_REASONS, MESSAGE_LIMIT_LINE, SUPPORT_WHATSAPP, UNAVAILABLE_LINE } = require("@/constants/ai-agent/copy");
 const { AI_AGENT_DAILY_BUDGET_SAR, AI_AGENT_USER_COST_SAR_DAY } = require("@/constants/ai-agent/limits");
 
 const GUEST_ID = "a".repeat(32);
@@ -366,6 +366,7 @@ describe("chat route: usage rows and the caps", () => {
     const message = await replyOf(await chat());
     assert.equal(world.turns, 0);
     assert.deepEqual(partsOf(message).map((p: any) => p.type), ["text", "tool-getSupport"]);
+    assert.equal(partsOf(message)[0].text, `${LIMIT_REASONS.messages}\n${MESSAGE_LIMIT_LINE}`);
     const rows = await rowsAfter(2);
     assert.deepEqual([rows[1].outcome, rows[1].limitType], ["LIMIT", "user_cost"]);
   });

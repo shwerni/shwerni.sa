@@ -85,6 +85,22 @@ export const SIGN_IN_CARD = {
 // the payment links, the consultant's changes); the customer service card follows it
 export const MESSAGE_LIMIT_LINE = "تقدر تتواصل مع فريق خدمة العملاء في أي وقت";
 
+// a signed-in account's limit: the reason, on its own line before MESSAGE_LIMIT_LINE (a guest's
+// reason is the sign-in card's title). the payment links and the consultant's changes lines
+// (CONFIRM_ERRORS.limit, CHANGE_ERRORS.limit) start with their own reason
+export const LIMIT_REASONS = {
+  messages: "وصلت للحد اليومي للرسائل",
+  orders: "وصلت للحد اليومي للاستعلام عن الطلبات",
+  bookings: "وصلت للحد اليومي لتجهيز الحجوزات",
+  consultantReads: "وصلت للحد اليومي للاستعلامات",
+} as const;
+
+/**
+ * a signed-in account's limit reply text: the reason, then the support line
+ * @param reason the limit's reason (LIMIT_REASONS)
+ */
+export const limitLine = (reason: string) => `${reason}\n${MESSAGE_LIMIT_LINE}`;
+
 // the reply when the day's budget is used up or the model call failed (429, timeout, any provider
 // error); the customer service card follows it. never a raw error
 export const UNAVAILABLE_LINE = "المساعد غير متاح حاليًا، وفريق خدمة العملاء جاهز يخدمك في أي وقت";
