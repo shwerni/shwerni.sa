@@ -9865,7 +9865,7 @@ A UI task Ziad asked for.
 - `npm run build` passes. The manifest check prints only the 4 expected `"use cache"` files.
 
 **Open:**
-- The admin dashboard has no field for `ai_agent/daily_budget_guest_sar` yet. The default of 8 applies until a Setting row exists.
+- ~~The admin dashboard has no field for `ai_agent/daily_budget_guest_sar` yet.~~ Done: the dashboard repo has the field (c2517aa there). The default of 8 still applies until a Setting row is saved.
 - The admin monitor shows the new `limitType` values `bot` and `guest_budget` as plain limits.
 - Vercel Firewall: a rate limit rule on `/shwerni-ai-agent/chat` is Ziad's call in the dashboard (see the commit report).
 
@@ -9911,8 +9911,15 @@ A UI task Ziad asked for.
 - `npm run build` passes. The manifest check prints only the 4 expected `"use cache"` files.
 
 **Open:**
-- **Cancel without a schema change:** a cancelled change is `FAILED` with `failure: "cancelled"`, so the admin monitor counts cancels as FAILED. A `CANCELLED` value in `AiAgentChangeState` would need a db push.
-- **Saved chats:** the change id is now kept in the stored history (so the server can read each card's state) and stripped when a chat is reopened (`forReopen`), so a reopened card still can't be confirmed.
-- **Terms:** `constants/ai-agent/terms.ts` says a change applies only after pressing «تأكيد» on the card. Typed confirm broadens that. Changing the terms text needs a terms version bump, so it is left for Ziad.
+- **Cancel without a schema change:** a cancelled change is `FAILED` with `failure: "cancelled"`, so the admin monitor counts cancels as FAILED. **Decided (Ziad):** keep it for now. In the next schema change (the mandatory-consent + guest step), add `CANCELLED` to `AiAgentChangeState` and use it for cancels.
+- **Saved chats:** the change id is now kept in the stored history (so the server can read each card's state) and stripped when a chat is reopened (`forReopen`), so a reopened card still can't be confirmed. **Approved (Ziad).**
+- **Terms:** `constants/ai-agent/terms.ts` says a change applies only after pressing «تأكيد» on the card. Typed confirm broadens that. **Decided (Ziad):** in that same step's terms version bump, the consultant line becomes "لا يُطبَّق أي تعديل … إلا بعد تأكيدك، بالضغط على «تأكيد» في بطاقة التعديل أو كتابة «تأكيد»".
+- **"أيام الأحد"** for the weekly result line (instead of "كل الأحد"): approved (Ziad).
 - **One change card per reply** (the stop). A request for two changes gets the second card in a later reply.
-- **The booking eval was not run.** The stop after the summary card changes the booking replies the same way, and the booking scenario's goal already expects no text after the card.
+- **The booking eval (run after the commit, at Ziad's request):** `--only booking`: 27/33 (82%, 3 skipped; `docs/ai-agent-eval/2026-12-28-booking-card-stop.md`). The previous report was 29/33.
+  - The stop holds: every one of the 5 summary cards ends the reply with no text, and they all pass. The earlier "asks to review and confirm after the card" failures are gone.
+  - None of the 6 failures is about the card:
+    - one_question ×3: two questions before the card;
+    - a dialect slip;
+    - a guessed client gender (failing before, too);
+    - one `prepareBooking` refused with `limit`: the draft daily cap (fail-closed) was hit by the eval's own drafts, before any card.
