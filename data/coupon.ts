@@ -15,6 +15,9 @@ import {
   PaymentState,
 } from "@/lib/generated/prisma/client";
 
+// lib
+import { bookableConsultantWhere } from "@/lib/booking/bookable-consultant";
+
 // utils
 import { timeZone } from "@/utils/date";
 import {
@@ -266,14 +269,18 @@ export const getCoupons = async (page: number = 1, search: string = "") => {
     const where = {
       status: CouponState.PUBLISHED,
       visibility: CouponVisibility.PUBLIC,
-      consultant: search
-        ? { name: { contains: search, mode: "insensitive" as const } }
-        : undefined,
       // platform coupons only
       centerId: null,
       AND: [
-        // not tied to a center consultant (coupons without a consultant stay)
-        { NOT: { consultant: { is: { centerId: { not: null } } } } },
+        // platform-wide, or a consultant a client can book (the agent's rule, so the counts match).
+        // a search is by consultant name, so platform-wide coupons don't match it (as before)
+        search
+          ? {
+              consultant: {
+                is: { ...bookableConsultantWhere, name: { contains: search, mode: "insensitive" as const } },
+              },
+            }
+          : { OR: [{ consultantId: null }, { consultant: { is: bookableConsultantWhere } }] },
         // starts_at null or in the past means it has started
         { OR: [{ starts_at: null }, { starts_at: { lte: now } }] },
         // expires_at null or in the future means it hasn't expired

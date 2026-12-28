@@ -9670,3 +9670,28 @@ A hotfix from a live screenshot. The agent told a guest «there are only 5 coupo
 
 **Open:**
 - Fix the /coupons page's count (80, including 6 unbookable consultants' coupons) to match the agent's 74?
+
+## 2026-12-28: /coupons uses the agent's bookable-consultant rule
+
+Ziad approved making /coupons match the agent: coupons only of consultants a client can book.
+
+**What changed:**
+- `lib/booking/bookable-consultant.ts` (new): `bookableConsultantWhere`, the one rule. The consultant is active, PUBLISHED, APPROVED and not a center's.
+- The /coupons page's `getCoupons` (`data/coupon.ts`) and the agent's `getAgentCoupons` (`data/ai-agent/offers.ts`) both use this same object, so a change to it moves both.
+- **The page:**
+  - Without a search, it lists platform-wide coupons plus those of a bookable consultant.
+  - With a search, a bookable consultant's coupons by name. Platform-wide coupons don't match a name search, as before.
+  - The old "not a center consultant" clause is part of the rule now.
+- **The agent's name lookup** (raw SQL, for the folded Arabic match) no longer repeats the rule. It matches by name only, up to 200 consultants. The coupon query keeps only bookable ones, so the rule exists in one place.
+- Coupons of an inactive, held, hidden, flagged, rejected or center consultant are on neither.
+
+**Files:**
+- `lib/booking/bookable-consultant.ts` (new), `data/coupon.ts`, `data/ai-agent/offers.ts`
+- `tests/coupon/coupons-page-rule.test.ts` (new): one test. The page, with and without a search, and the agent use the same rule object.
+- `tests/ai-agent/offers.test.ts`: the name lookup's test, without the SQL clause.
+
+**Verified:**
+- tsc; eslint on the changed files.
+- `npm test` 856/856.
+- Live data, read only: the page's total is **74**, the same as the agent's (it was 80).
+- `npm run build` (one build with the home promo below); the manifest check.

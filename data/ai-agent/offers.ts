@@ -1,29 +1,25 @@
 import "server-only";
 
 // shwerni ai agent: getActiveOffers' reads. getActiveDiscounts (data/discounts.ts) reads every
-// discount with status on, whatever its dates, visibility or center, and getCoupons (data/coupon.ts)
-// keeps coupons of hidden consultants, so neither is used here
+// discount with status on, whatever its dates, visibility or center, so it isn't used here. the
+// coupons follow the /coupons page's rule (getCoupons, data/coupon.ts): both use
+// bookableConsultantWhere (lib/booking/bookable-consultant.ts), so their counts match
 
 // prisma db
 import prisma from "@/lib/database/db";
 
 // prisma types
-import {
-  ApprovalState,
-  Categories,
-  ConsultantState,
-  CouponState,
-  CouponVisibility,
-} from "@/lib/generated/prisma/enums";
+import { Categories, CouponState, CouponVisibility } from "@/lib/generated/prisma/enums";
 
 // lib
 import { ARABIC_FOLD_FROM, ARABIC_FOLD_TO, nameKey } from "@/lib/ai-agent/arabic";
+import { bookableConsultantWhere } from "@/lib/booking/bookable-consultant";
 
 // utils
 import { timeZone } from "@/utils/date";
 
-// the most consultants a name filter matches
-const NAME_MATCH_LIMIT = 50;
+// the most consultants a name filter matches (any state: the coupon query keeps the bookable ones)
+const NAME_MATCH_LIMIT = 200;
 
 export type AgentCouponFilters = {
   // part of the consultant's name, as the client wrote it (nameKey folds it)
@@ -48,19 +44,16 @@ const couponOrder = [
 ];
 
 /**
- * listable platform consultants whose name holds the client's words, matched the way
- * searchConsultants matches a name (the folded letter forms, dots as spaces)
+ * consultants whose name holds the client's words, matched the way searchConsultants matches a
+ * name (the folded letter forms, dots as spaces). by name only: the coupon query applies the
+ * bookable rule (bookableConsultantWhere) to every coupon, so it isn't repeated here
  * @param name the client's words, already folded by nameKey
  */
-async function listableCidsByName(name: string): Promise<number[]> {
+async function cidsByName(name: string): Promise<number[]> {
   const rows = await prisma.$queryRaw<{ cid: number }[]>`
     SELECT c.cid
     FROM "consultants" c
-    WHERE c.status = true
-      AND c."statusA" = ${ConsultantState.PUBLISHED}::"ConsultantState"
-      AND c.approved = ${ApprovalState.APPROVED}::"ApprovalState"
-      AND c."centerId" IS NULL
-      AND regexp_replace(translate(lower(c."name"), ${`${ARABIC_FOLD_FROM}.`}, ${`${ARABIC_FOLD_TO} `}), ${"\\s+"}, ' ', 'g') LIKE ${`%${name}%`}
+    WHERE regexp_replace(translate(lower(c."name"), ${`${ARABIC_FOLD_FROM}.`}, ${`${ARABIC_FOLD_TO} `}), ${"\\s+"}, ' ', 'g') LIKE ${`%${name}%`}
     LIMIT ${NAME_MATCH_LIMIT}
   `;
   return rows.map((r) => r.cid);
@@ -68,12 +61,11 @@ async function listableCidsByName(name: string): Promise<number[]> {
 
 /**
  * the public, published, started and unexpired platform coupons a client can use: platform-wide
- * ones, and those of a listable platform consultant (status on, PUBLISHED, APPROVED, no center).
- * the /coupons page (getCoupons) also lists coupons of hidden consultants, who can't be booked, so
- * those are left out here. platform-wide coupons first, then the consultants' by highest discount
- * and soonest end. a name or category narrows the consultants' coupons; platform-wide ones work
- * with every consultant, so they stay. the relation filter isn't covered by the safe client, so
- * the consultant clause is written here
+ * ones, and those of a consultant a client can book (bookableConsultantWhere, the same rule as the
+ * /coupons page). platform-wide coupons first, then the consultants' by highest discount and
+ * soonest end. a name or category narrows the consultants' coupons; platform-wide ones work with
+ * every consultant, so they stay. the relation filter isn't covered by the safe client, so the
+ * consultant clause is written here
  * @param limit the most to return
  * @param filters part of a consultant's name, or a category
  * @returns up to limit coupons, and how many match in all
@@ -81,7 +73,7 @@ async function listableCidsByName(name: string): Promise<number[]> {
 export async function getAgentCoupons(limit: number, filters: AgentCouponFilters = {}) {
   const now = new Date();
   const name = filters.consultantName ? nameKey(filters.consultantName) : "";
-  const cids = name ? await listableCidsByName(name) : null;
+  const cids = name ? await cidsByName(name) : null;
 
   const live = {
     status: CouponState.PUBLISHED,
@@ -98,10 +90,7 @@ export async function getAgentCoupons(limit: number, filters: AgentCouponFilters
     consultantId: cids ? { in: cids } : { not: null },
     consultant: {
       is: {
-        status: true,
-        statusA: ConsultantState.PUBLISHED,
-        approved: ApprovalState.APPROVED,
-        centerId: null,
+        ...bookableConsultantWhere,
         ...(filters.category ? { category: filters.category } : {}),
       },
     },

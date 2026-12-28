@@ -115,20 +115,21 @@ describe("getAgentCoupons", () => {
     assert.equal(world.raw.length, 0);
   });
 
-  test("a name: listable consultants matched like searchConsultants, their coupons only", async () => {
+  test("a name: consultants matched like searchConsultants, their coupons only, still bookable ones", async () => {
     world.nameCids = [41, 42];
     await getAgentCoupons(5, { consultantName: "د. سارة" });
     assert.equal(world.raw.length, 1);
     const { sql, values } = world.raw[0];
-    assert.match(sql, /c\.status = true/);
-    assert.match(sql, /"statusA"/);
-    assert.match(sql, /c\.approved/);
-    assert.match(sql, /"centerId" IS NULL/);
     assert.match(sql, /translate\(lower\(c\."name"\)/);
     // the folded name, without the title
     assert.ok(values.includes("%ساره%"), String(values));
-    assert.deepEqual(reads("findMany", false)[0].args.where.consultantId, { in: [41, 42] });
-    assert.deepEqual(reads("count", false)[0].args.where.consultantId, { in: [41, 42] });
+    for (const read of [reads("findMany", false)[0], reads("count", false)[0]]) {
+      assert.deepEqual(read.args.where.consultantId, { in: [41, 42] });
+      // the bookable rule is the coupon query's, by name or not
+      assert.deepEqual(read.args.where.consultant, {
+        is: { status: true, statusA: "PUBLISHED", approved: "APPROVED", centerId: null },
+      });
+    }
   });
 
   test("a name no one has: no consultant coupons (in: []), platform-wide ones stay", async () => {
