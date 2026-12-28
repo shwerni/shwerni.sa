@@ -46,6 +46,10 @@
     {
       "path": "/api/cron/consultants/closures",
       "schedule": "0 2 * * *"
+    },
+    {
+      "path": "/api/cron/ai-agent/retention",
+      "schedule": "0 0 * * *"
     }
   ],
   "functions": {

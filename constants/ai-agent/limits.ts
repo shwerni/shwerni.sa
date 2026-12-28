@@ -208,6 +208,24 @@ export const AI_AGENT_CONVERSATION_HEADER = "x-ai-agent-conversation";
 // the saved-chats endpoints' burst limit per ip (consent, list, open, delete)
 export const AI_AGENT_CHATS_BURST: RateLimitConfig = { limit: 30, window: "1 m" };
 
+// ─── retention (the daily cron, /api/cron/ai-agent/retention) ─────────────────
+
+// a saved chat goes this many days after its last message (the terms say 90), its messages with it
+export const AI_AGENT_CHAT_RETENTION_DAYS = 90;
+
+// usage log rows and booking drafts go after this many days (drafts stay as long as the usage log,
+// so the admin's monitor counts them over its 30-day range)
+export const AI_AGENT_USAGE_RETENTION_DAYS = 90;
+export const AI_AGENT_DRAFT_RETENTION_DAYS = 90;
+
+// pending changes go after this many days, unless a change log row points at one (the admin's
+// monitor reads its state); change logs and chat access logs are never deleted
+export const AI_AGENT_PENDING_CHANGE_RETENTION_DAYS = 7;
+
+// rows per delete, and batches per table per run (the next run goes on)
+export const AI_AGENT_RETENTION_BATCH = 500;
+export const AI_AGENT_RETENTION_MAX_BATCHES = 40;
+
 // the guest's own cookie (a random id; the guest's daily message count is bound to its hash), set
 // by the chat endpoint
 export const GUEST_COOKIE = "shwerni_ai_agent_guest";

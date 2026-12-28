@@ -9350,3 +9350,50 @@ Ziad's approval: this session runs all of launch prep, including the page metada
 - The terms promise chats are deleted after 90 days, and they show now. The retention cron (Phase 6) isn't built yet, so it has to exist before or at the launch.
 - The booking-intent words go a little beyond the prompt's list (حجز، مواعيد، رشح، أسعار), so "حجزت" or "المواعيد" also count.
 - Flipping `AI_AGENT_PUBLIC` is Ziad's call, in its own commit.
+
+## 2026-12-28: AI agent retention cron (Phase 6)
+
+Ziad's request: a daily cron for the agent's data. Booking drafts and pending changes were to go after 7 days. The admin dashboard's Monitor AI counts drafts by state over a 30-day range, and its changes list reads each logged change's pending row to flag a partial save. Ziad's answer: keep drafts 90 days (the same as the usage log), and delete pending changes after 7 days unless a change log row points at one.
+
+**What changed:**
+- `/api/cron/ai-agent/retention` (`app/api/cron/ai-agent/retention/route.ts`), `isCronRequest`, scheduled `0 0 * * *` in `vercel.json` (03:00 Riyadh). It deletes:
+  - saved chats whose `updatedAt` (moved by every saved message) is more than 90 days old. Their messages go with them by the FK cascade.
+  - usage log rows more than 90 days old.
+  - booking drafts more than 90 days old, in any state. Orders are never touched.
+  - pending changes more than 7 days old that no `AiAgentChangeLog.changeId` points at.
+  - `ConsultantDayOverride` rows dated before Riyadh today.
+- It never deletes from the change log or the chat access log. Consents and messages aren't deleted directly.
+- **Batches** (`data/ai-agent/retention.ts`):
+  - The ids are read first (oldest first), then deleted by id. Batches are 500 rows (100 for chats, which cascade their messages).
+  - Each table stops after 40 batches per run, the response says `more`, and the next run goes on.
+  - The pending changes scan moves on by id, so the logged rows it keeps aren't read again.
+- **Logs:**
+  - Each table logs `[cron-ai-agent-retention] <table> deleted=<n>`.
+  - A failure logs the error's name and code only, because a Prisma error's message can carry the query's values. One table failing never stops the others.
+- The cutoffs are a pure function (`lib/ai-agent/retention.ts`, `retentionCutoffs(now)`), and the numbers are in `constants/ai-agent/limits.ts`.
+
+**Files:**
+- `app/api/cron/ai-agent/retention/route.ts` (new)
+- `data/ai-agent/retention.ts` (new)
+- `lib/ai-agent/retention.ts` (new)
+- `tests/ai-agent/retention.test.ts` (new)
+- `constants/ai-agent/limits.ts`
+- `vercel.json`
+
+**Verified:**
+- tsc; eslint on the changed files.
+- `npm test` 827/827. The 12 new tests cover:
+  - **Boundaries:** 90 and 7 days; a row exactly at the cutoff stays and one a millisecond older goes; the Riyadh day turns at 21:00 UTC, and at the cron's run yesterday's override goes and today's stays.
+  - **Deletes:**
+    - each table's filter;
+    - full batches go on, a short one ends the run, and the counts add up;
+    - the batch cap says `more`;
+    - nothing old means no delete;
+    - a chat's delete keeps its cutoff;
+    - logged pending changes stay and the scan moves on by id;
+    - the change log is only read, and the chat access log, consents and messages are never touched.
+  - **Route:** a request without the secret gets 401 and nothing is read; one failing table doesn't stop the rest; the logs hold no query values.
+- `npm run build` passes (209 pages); the manifest prints only the 4 allowed files. An earlier build of the same tree failed while prerendering `/programs` on a database connection timeout (`EAUTHTIMEOUT`), not a code error. The next build passed.
+
+**Open questions:**
+- None. The cron's first run deletes any backlog in batches of up to 40 × 500 rows per table.
