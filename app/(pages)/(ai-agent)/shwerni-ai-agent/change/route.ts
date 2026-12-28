@@ -5,6 +5,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { AiAgentEndpoint } from "@/lib/generated/prisma/enums";
 
 // lib
+import { errorLineOf } from "@/lib/ai-agent/usage";
 import { getAgentClient, type AgentClient } from "@/lib/ai-agent/client";
 import { confirmAgentChange } from "@/lib/ai-agent/changes";
 import { hasAgentAccess } from "@/lib/ai-agent/preview";
@@ -53,7 +54,7 @@ export async function POST(request: NextRequest) {
     void logEndpointUsage(AiAgentEndpoint.CHANGE, client, startedAt, result, CHANGE_LIMITS);
     return answer(result);
   } catch (error) {
-    console.error("[ai-agent] change", error);
+    console.error(`[ai-agent] change: ${errorLineOf(error)}`);
     if (client) void logEndpointUsage(AiAgentEndpoint.CHANGE, client, startedAt, { ok: false, reason: "server_error" }, CHANGE_LIMITS);
     return refuse("server_error", 500);
   }

@@ -5,6 +5,7 @@ import type { NextRequest } from "next/server";
 import { saveAgentConsent } from "@/data/ai-agent/conversations";
 
 // lib
+import { errorLineOf } from "@/lib/ai-agent/usage";
 import { chatsAccount, chatsAnswer, chatsFail } from "@/lib/ai-agent/chats-access";
 
 // constants
@@ -21,7 +22,7 @@ export async function POST(request: NextRequest) {
     await saveAgentConsent(access.account.userId, AI_AGENT_TERMS_VERSION);
     return chatsAnswer({ ok: true });
   } catch (error) {
-    console.error("[ai-agent] consent", error);
+    console.error(`[ai-agent] consent: ${errorLineOf(error)}`);
     return chatsFail("server_error", 500);
   }
 }

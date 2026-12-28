@@ -5,6 +5,7 @@ import type { NextRequest } from "next/server";
 import { listConversations } from "@/data/ai-agent/conversations";
 
 // lib
+import { errorLineOf } from "@/lib/ai-agent/usage";
 import { chatsAccount, chatsAnswer, chatsFail } from "@/lib/ai-agent/chats-access";
 
 // constants
@@ -29,7 +30,7 @@ export async function GET(request: NextRequest) {
       more: rows.length > size,
     });
   } catch (error) {
-    console.error("[ai-agent] chats", error);
+    console.error(`[ai-agent] chats: ${errorLineOf(error)}`);
     return chatsFail("server_error", 500);
   }
 }

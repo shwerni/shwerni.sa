@@ -75,6 +75,7 @@ import {
 } from "@/utils/pricing";
 
 // lib
+import { errorLineOf } from "@/lib/ai-agent/usage";
 import { inConsultantRange, weekdayOf } from "@/lib/ai-agent/consultant";
 import { orderDateLabel } from "@/lib/ai-agent/orders";
 import {
@@ -241,7 +242,7 @@ async function withinChangeLimit(source: AgentChangeSource, cid: number): Promis
   try {
     return (await source.appliedSince(cid, dayAgo())) < AI_AGENT_CONSULTANT_CHANGES_DAY;
   } catch (error) {
-    console.error(`[ai-agent] change limit: count failed (${error instanceof Error ? error.name : "unknown"})`);
+    console.error(`[ai-agent] change limit: count failed: ${errorLineOf(error)}`);
     return false;
   }
 }
@@ -848,7 +849,7 @@ export async function confirmAgentChange(
     try {
       await source.finish(row.id, { applied: false, failure: reason, log: changed });
     } catch (error) {
-      console.error("[ai-agent] change: finish", error);
+      console.error(`[ai-agent] change ${row.id}: finish: ${errorLineOf(error)}`);
     }
     return refused(reason);
   };
@@ -877,7 +878,7 @@ export async function confirmAgentChange(
     const now = isRefusal(again) ? (again.note === "not_found" ? { gone: true } : null) : again.before;
     return end("failed", now !== null && stableJson(now) !== stableJson(before) ? log(before, now) : undefined);
   } catch (error) {
-    console.error("[ai-agent] change", error);
+    console.error(`[ai-agent] change ${row.id}: ${errorLineOf(error)}`);
     return end("server_error");
   }
 }

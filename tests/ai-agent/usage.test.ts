@@ -230,6 +230,23 @@ describe("cost", () => {
       for (const secret of SECRETS) assert.ok(!line.includes(secret), `${secret} leaked: ${line}`);
   });
 
+  test("a database error's line: its code, never the query's values", () => {
+    // prisma's message holds the call with its arguments (the message parts, a name, a phone)
+    const prisma: any = new Error(
+      'Invalid `prisma.aiAgentMessage.create()` invocation:\n{ data: { parts: [{ type: "text", text: "اسمي نورة 0551234567" }] } }\nUnique constraint failed',
+    );
+    prisma.name = "PrismaClientKnownRequestError";
+    prisma.code = "P2002";
+    prisma.meta = { target: ["phone"], modelName: "AiAgentMessage" };
+    const line = usage.errorLineOf(prisma);
+    assert.equal(line, "code=server_error name=PrismaClientKnownRequestError detail=P2002");
+    for (const secret of ["نورة", "0551234567", "invocation", "parts"]) assert.ok(!line.includes(secret));
+
+    // a system code is kept; a code that isn't a plain identifier isn't printed
+    assert.equal(usage.errorLineOf(Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" })), "code=server_error name=Error detail=ECONNRESET");
+    assert.equal(usage.errorLineOf(Object.assign(new Error("x"), { code: "phone 0551234567" })), "code=server_error name=Error");
+  });
+
   test("the agent's run never hands an error object to the console", () => {
     const { readFileSync } = require("node:fs");
     const path = require("node:path");

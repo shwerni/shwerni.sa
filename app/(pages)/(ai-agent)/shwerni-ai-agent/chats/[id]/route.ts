@@ -5,6 +5,7 @@ import type { NextRequest } from "next/server";
 import { deleteConversation, getConversationMessages, getOwnConversation } from "@/data/ai-agent/conversations";
 
 // lib
+import { errorLineOf } from "@/lib/ai-agent/usage";
 import { chatsAccount, chatsAnswer, chatsFail } from "@/lib/ai-agent/chats-access";
 import { storedMessages } from "@/lib/ai-agent/conversation";
 import { conversationIdSchema } from "@/lib/ai-agent/messages";
@@ -31,7 +32,7 @@ export async function GET(request: NextRequest, { params }: Props) {
     const rows = await getConversationMessages(conversation.id, userId, AI_AGENT_REOPEN_MESSAGES);
     return chatsAnswer({ ok: true, id: conversation.id, messages: storedMessages(rows, tools) });
   } catch (error) {
-    console.error("[ai-agent] chat open", error);
+    console.error(`[ai-agent] chat open: ${errorLineOf(error)}`);
     return chatsFail("server_error", 500);
   }
 }
@@ -50,7 +51,7 @@ export async function DELETE(request: NextRequest, { params }: Props) {
     if (!(await deleteConversation(id.data, userId, mode))) return chatsFail("not_found", 404);
     return chatsAnswer({ ok: true });
   } catch (error) {
-    console.error("[ai-agent] chat delete", error);
+    console.error(`[ai-agent] chat delete: ${errorLineOf(error)}`);
     return chatsFail("server_error", 500);
   }
 }

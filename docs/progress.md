@@ -9476,3 +9476,58 @@ Ziad's request: the payment-link limit (per phone), the booking-draft limit and 
   - **Payment links:** with the limiter down, `limit`, no Pay call and the draft `FAILED`/`limit`.
   - **Changes:** a failed count gives the `limit` note with no card, and `limit` at the confirm with nothing applied.
 - `npm run build`: one build with the logs audit's commit, before the push.
+
+## 2026-12-28: AI agent logs audit
+
+Ziad's request: check every console call in `lib/ai-agent`, `data/ai-agent`, the agent's routes and components for anything that could print message text, tool inputs, names, phones, bios, tokens or keys, and log ids and codes only. Also: hash the phone in the payment-link limit's key, and check whether the AI SDK or the OpenAI provider logs prompts on errors.
+
+**Found, safe as they were (ids, counts, codes or fixed text):**
+- `agent.ts` run failed (fixed in `67224f0`).
+- `safety-check.ts` (the name and status only).
+- `confirm.ts`: "n orders match draft <id>" and "pay redirected outside the gateways (draft <id>)".
+- `openai.ts`: the env var's name, never its value.
+- `usage.ts`: the missing IP-hash secret.
+- The retention cron's counts and codes.
+- `data/ai-agent` and `components/clients/ai-agent` have no console calls.
+
+**Found, each handing the whole error object to the console** (replaced with `errorLineOf`):
+
+| Where | What the error could carry |
+|---|---|
+| chat route: turn | an AI SDK error: the prompt, `InvalidPromptError`'s messages |
+| `reply-stream.ts`: reply | the stream's error (an AI SDK error with the request body) and the saved reply |
+| chat route: chat save; `usage-log.ts`; consent, chats, chat open and chat delete routes | a Prisma validation error's message prints the call's arguments: message parts, the user's ids |
+| chat route: spend check | Prisma, the usage query |
+| confirm route; `confirm.ts`: confirm and order read back | Pay, the quote or Prisma: the booking form, name and phone |
+| change route; `changes.ts`: change and finish | Prisma: the change's payload, before and after (prices, coupon codes) |
+| go route | the order link's read, with the session token in its URL |
+
+**What changed:**
+- `errorLineOf(error, timedOut = false)` (`lib/ai-agent/usage.ts`) also prints a database or system code (`detail=P2002`, `detail=ECONNRESET`) when it's a plain identifier. Each of the 16 calls above logs `[ai-agent] <where>: code=… [status=…] name=… [detail=…]`, keeping the draft or change id where one is in scope.
+- **The payment-link limit's key** (`lib/ai-agent/confirm.ts`) is now `ai-agent:link:<sha256(phone), 32 hex>` (`linkLimitKey`), not the phone. `lib/rate-limit.ts` prints its key when the counter fails, so the phone never reaches the logs. Today's per-phone counts start over at the deploy (a new key).
+- **The AI SDK and the OpenAI provider (checked in `node_modules`, ai 7.1.10, @ai-sdk/openai 4.0.138):**
+  - `streamText`'s default `onError` is `console.error(error)` (the whole error, with the request body). The agent passes its own, so the default never runs.
+  - `generateText` (the safety check) has no default logging.
+  - The OpenAI provider has no console calls.
+  - The SDK's warnings logger prints unsupported-setting messages, never the prompt.
+  - No telemetry is registered.
+  - Nothing to turn off.
+
+**Not changed (outside the audit's folders, reported):**
+- `lib/rate-limit.ts` logs its key and the database error for every caller. The agent's other keys hold user ids, the guest key's hash or the IP: no phones, names or tokens. IPs still reach that log line when the counter fails.
+- Pay, the quote and the Prisma client log on their own inside `handlers/` and `lib/`.
+
+**Files:**
+- `lib/ai-agent/usage.ts`, `confirm.ts`, `changes.ts`, `reply-stream.ts`, `usage-log.ts`
+- the agent's chat, change, confirm, consent, chats, chats/[id] and go routes
+- `tests/ai-agent/logs.test.ts` (new), `tests/ai-agent/usage.test.ts`, `tests/ai-agent/booking.test.ts`
+
+**Verified:**
+- tsc; eslint on the changed files.
+- `npm test` 841/841. New coverage:
+  - a Prisma error's line has its code and none of the query's values;
+  - a system code is kept, and a code that isn't an identifier isn't printed;
+  - the payment-link key is the hash, and no limiter key holds the phone;
+  - a static scan of every agent file: no console call gets an error object, an error reaches a log only through `errorLineOf`, `describeFailure` or `errorCode`, and no limiter key names a phone.
+- The scan flags each of the old patterns.
+- `npm run build`: one build covering this commit and the fail-closed commit; the manifest check.

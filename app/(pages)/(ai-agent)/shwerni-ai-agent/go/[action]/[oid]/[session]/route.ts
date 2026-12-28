@@ -2,6 +2,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 // lib
+import { errorLineOf } from "@/lib/ai-agent/usage";
 import { getAgentClient } from "@/lib/ai-agent/client";
 import { hasAgentAccess } from "@/lib/ai-agent/preview";
 import { dbOrderSource, orderLink, withinOrderLookups } from "@/lib/ai-agent/orders";
@@ -83,7 +84,7 @@ export async function GET(request: NextRequest, { params }: Props) {
     const target = order ? orderLink(order, action, session, timeZone()) : null;
     return target ? redirectTo(target, request) : notFound();
   } catch (error) {
-    console.error("[ai-agent] go", error);
+    console.error(`[ai-agent] go: ${errorLineOf(error)}`);
     return new NextResponse("Server Error", { status: 500, headers: HEADERS });
   }
 }

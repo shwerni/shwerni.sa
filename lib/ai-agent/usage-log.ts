@@ -15,7 +15,7 @@ import { insertUsage } from "@/data/ai-agent/usage";
 import { AiAgentOutcome, AiAgentUsageMode, type AiAgentEndpoint } from "@/lib/generated/prisma/enums";
 
 // lib
-import { costOf, endMeter, ipHashOf, newTurnMeter, type TurnMeter } from "@/lib/ai-agent/usage";
+import { costOf, endMeter, errorLineOf, ipHashOf, newTurnMeter, type TurnMeter } from "@/lib/ai-agent/usage";
 
 // types
 import type { AgentClient } from "@/lib/ai-agent/client";
@@ -141,7 +141,7 @@ export function logUsage(meter: TurnMeter, context: UsageContext, decide: () => 
     await meter.ended;
     await Promise.race([meter.settled, new Promise((resolve) => setTimeout(resolve, SETTLE_WAIT_MS))]);
     await insertUsage(usageRowOf(meter, context, decide()));
-  })().catch((error) => console.error("[ai-agent] usage log", error));
+  })().catch((error) => console.error(`[ai-agent] usage log: ${errorLineOf(error)}`));
 
   // keep a serverless function up until the row is written (outside a request, e.g. a test: no-op)
   try {

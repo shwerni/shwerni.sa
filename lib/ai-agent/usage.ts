@@ -120,18 +120,21 @@ export function errorCodeOf(error: unknown, timedOut: boolean): string {
 }
 
 /**
- * an error as one log line: its code (errorCodeOf), the http status and a short name. never the
- * error itself: a provider error carries the request (the prompt, the messages, the tool inputs)
- * and its response body
+ * an error as one log line: its code (errorCodeOf), the http status, a short name and a database or
+ * system code (P2002, ECONNRESET). never the error itself: a provider error carries the request
+ * (the prompt, the messages, the tool inputs) and its response body, and a prisma error's message
+ * the query's values (message text, names, phones)
  * @param error what was thrown or streamed
- * @param timedOut the run's own timeout fired
+ * @param timedOut the run's own timeout fired (false outside the agent's run)
  */
-export function errorLineOf(error: unknown, timedOut: boolean): string {
+export function errorLineOf(error: unknown, timedOut = false): string {
   const status = (error as { statusCode?: unknown } | null)?.statusCode;
   const raw = error instanceof Error ? error.name : typeof error;
   // only a plain identifier ("AI_APICallError", "TypeError"); anything else isn't printed
   const name = /^[A-Za-z0-9_.-]{1,60}$/.test(raw) ? raw : "unknown";
-  return `code=${errorCodeOf(error, timedOut)}${typeof status === "number" ? ` status=${status}` : ""} name=${name}`;
+  const detail = (error as { code?: unknown } | null)?.code;
+  const code = typeof detail === "string" && /^[A-Z][A-Z0-9_]{1,30}$/.test(detail) ? ` detail=${detail}` : "";
+  return `code=${errorCodeOf(error, timedOut)}${typeof status === "number" ? ` status=${status}` : ""} name=${name}${code}`;
 }
 
 let warnedNoSecret = false;

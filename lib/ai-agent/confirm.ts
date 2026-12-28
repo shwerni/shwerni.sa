@@ -8,6 +8,7 @@ import "server-only";
 // the gateway becomes the payment link card. the model is never part of this
 
 // packages
+import { createHash } from "node:crypto";
 import { isRedirectError } from "next/dist/client/components/redirect-error";
 import { getURLFromRedirectError } from "next/dist/client/components/redirect";
 
@@ -45,6 +46,7 @@ import { TAX_PERCENT } from "@/utils/tax";
 
 // lib
 import { rateLimit } from "@/lib/rate-limit";
+import { errorLineOf } from "@/lib/ai-agent/usage";
 import { nearestSlots } from "@/lib/ai-agent/booking";
 import {
   AGENT_PAYMENT_METHODS,
@@ -61,6 +63,14 @@ type Slot = { date: string; time: string; label: string };
 
 // the gateways' hosts: a payment link anywhere else is never handed to the client
 const GATEWAY_HOSTS = ["moyasar.com", "tabby.ai"] as const;
+
+/**
+ * the payment-link limit's key: a sha256 of the phone, never the phone itself (the limiter's error
+ * log prints its key)
+ * @param phone the booking's phone (bookingContact: normalized)
+ */
+export const linkLimitKey = (phone: string): string =>
+  `ai-agent:link:${createHash("sha256").update(phone).digest("hex").slice(0, 32)}`;
 
 /**
  * is this a gateway's https page (moyasar's hosted invoice, tabby's checkout)?
@@ -163,7 +173,7 @@ export async function draftOrderId(draft: AgentDraft, userId: string, since: Dat
     if (orders.length === 1) return orders[0];
     console.error(`[ai-agent] confirm: ${orders.length} orders match draft ${draft.id}, no order id`);
   } catch (error) {
-    console.error(`[ai-agent] confirm: order read back (draft ${draft.id})`, error);
+    console.error(`[ai-agent] confirm: order read back (draft ${draft.id}): ${errorLineOf(error)}`);
   }
   return null;
 }
@@ -213,7 +223,7 @@ export async function confirmAgentBooking(body: unknown, client: AgentClient): P
   try {
     // 3. payment links per phone per day. closed: a limiter that can't count refuses (limit)
     const allowed = await rateLimit(
-      `ai-agent:link:${contact.phone}`,
+      linkLimitKey(contact.phone),
       { limit: AI_AGENT_LINKS_PER_PHONE_DAY, window: "1 d" },
       { failClosed: true },
     );
@@ -298,7 +308,7 @@ export async function confirmAgentBooking(body: unknown, client: AgentClient): P
     await linkAgentDraft(draft.id, paid.url, await draftOrderId(draft, userId, payStartedAt));
     return { ok: true, url: paid.url, method, total: quote.total, holdMinutes: UNPAID_HOLD_MINUTES };
   } catch (error) {
-    console.error("[ai-agent] confirm", error);
+    console.error(`[ai-agent] confirm (draft ${draft.id}): ${errorLineOf(error)}`);
     return fail("server_error");
   }
 }

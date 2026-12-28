@@ -16,7 +16,7 @@ import { readUIMessageStream, type UIMessageChunk } from "ai";
 
 // lib
 import { fixedChunks, UNAVAILABLE_PARTS } from "@/lib/ai-agent/limit-response";
-import { endMeter, type TurnMeter } from "@/lib/ai-agent/usage";
+import { endMeter, errorLineOf, type TurnMeter } from "@/lib/ai-agent/usage";
 
 // types
 import type { AgentUIMessage } from "@/types/ai-agent";
@@ -159,7 +159,7 @@ export function withFinishedMessage(
           const message = await messageOfChunks(chunks);
           if (message) await onDone(message);
         } catch (error) {
-          console.error("[ai-agent] reply", error);
+          console.error(`[ai-agent] reply: ${errorLineOf(error)}`);
         }
       },
     }),

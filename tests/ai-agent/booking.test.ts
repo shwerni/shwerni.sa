@@ -161,7 +161,8 @@ stubModule("@/data/ai-agent/identity", {
 });
 
 const { bookingDays, prepareAgentBooking, agentAvailableTimes } = require("@/lib/ai-agent/booking");
-const { confirmAgentBooking, isGatewayUrl } = require("@/lib/ai-agent/confirm");
+const { confirmAgentBooking, isGatewayUrl, linkLimitKey } = require("@/lib/ai-agent/confirm");
+const { createHash } = require("node:crypto");
 const { getAgentClient } = require("@/lib/ai-agent/client");
 const { createAgentTools } = require("@/lib/ai-agent/tools");
 const { prepareBookingOutput, getAvailableTimesOutput } = require("@/lib/ai-agent/schemas");
@@ -444,7 +445,11 @@ describe("confirm", () => {
     assert.equal(form.acceptTerms, true);
     assert.equal(form.hasCoupon, false);
     assert.equal(form.method, "visaMoyasar");
-    assert.equal(world.rateKeys.includes("ai-agent:link:966551234567"), true);
+    // the payment-link limit's key is a hash of the phone: no limiter key holds the phone itself
+    const hashed = `ai-agent:link:${createHash("sha256").update("966551234567").digest("hex").slice(0, 32)}`;
+    assert.equal(linkLimitKey("966551234567"), hashed);
+    assert.equal(world.rateKeys.includes(hashed), true);
+    assert.ok(!world.rateKeys.some((key) => key.includes("966551234567") || key.includes("551234567")));
   });
 
   test("the session's name and phone, whatever the body says", async () => {

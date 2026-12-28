@@ -18,7 +18,7 @@ import { sanitizeAgentMessages, savedChatBody } from "@/lib/ai-agent/messages";
 import { hasAgentAccess } from "@/lib/ai-agent/preview";
 import { meterReply, withFinishedMessage } from "@/lib/ai-agent/reply-stream";
 import { createAgentTools, toolsForMode } from "@/lib/ai-agent/tools";
-import { endMeter, ipHashOf, newTurnMeter } from "@/lib/ai-agent/usage";
+import { endMeter, errorLineOf, ipHashOf, newTurnMeter } from "@/lib/ai-agent/usage";
 import { logUsage, turnOutcome, type UsageOutcome } from "@/lib/ai-agent/usage-log";
 import { getClientIp, rateLimit } from "@/lib/rate-limit";
 
@@ -133,7 +133,7 @@ async function turn(
 
   // the spend caps (the usage log; a failed read lets the turn run)
   const spend = await spendCheck(client, ipHash).catch((error) => {
-    console.error("[ai-agent] spend check", error);
+    console.error(`[ai-agent] spend check: ${errorLineOf(error)}`);
     return "ok" as const;
   });
   if (spend === "budget_cap") return fixedReply(unavailableStream(), { outcome: AiAgentOutcome.BUDGET_CAP });
@@ -145,7 +145,7 @@ async function turn(
     // the safety pre-check, then the agent (or the fixed safety reply)
     return await agentTurn(messages, tools, request.signal, client.mode, { onReply: chat?.onReply, meter });
   } catch (error) {
-    console.error("[ai-agent]", error);
+    console.error(`[ai-agent] turn: ${errorLineOf(error)}`);
     meter.errorCode = "server_error";
     return fixedReply(unavailableStream(), { outcome: AiAgentOutcome.ERROR, errorCode: "server_error" });
   }
@@ -179,7 +179,7 @@ async function savedTurn(
   try {
     conversation = await saveClientTurn(userId, chat, sanitized.messages);
   } catch (error) {
-    console.error("[ai-agent] chat save", error);
+    console.error(`[ai-agent] chat save: ${errorLineOf(error)}`);
   }
   const keep = conversation;
 

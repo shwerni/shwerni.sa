@@ -5,6 +5,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { AiAgentEndpoint } from "@/lib/generated/prisma/enums";
 
 // lib
+import { errorLineOf } from "@/lib/ai-agent/usage";
 import { checkHuman } from "@/lib/bot-protection";
 import { getAgentClient, type AgentClient } from "@/lib/ai-agent/client";
 import { confirmAgentBooking } from "@/lib/ai-agent/confirm";
@@ -58,7 +59,7 @@ export async function POST(request: NextRequest) {
     void logEndpointUsage(AiAgentEndpoint.CONFIRM, client, startedAt, result, CONFIRM_LIMITS);
     return answer(result);
   } catch (error) {
-    console.error("[ai-agent] confirm", error);
+    console.error(`[ai-agent] confirm: ${errorLineOf(error)}`);
     if (client) void logEndpointUsage(AiAgentEndpoint.CONFIRM, client, startedAt, { ok: false, reason: "server_error" }, CONFIRM_LIMITS);
     return refuse("server_error", 500);
   }
