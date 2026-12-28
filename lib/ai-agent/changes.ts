@@ -231,6 +231,21 @@ const timesList = (times: string[]) => (times.length ? times.map(timeToArabic).j
 
 const dayAgo = () => new Date(Date.now() - 24 * 60 * 60_000);
 
+/**
+ * whether this consultant can apply another change today (the change log's last 24 hours). closed:
+ * a count that fails is no (the limit's reply), never a change applied unchecked
+ * @param source the database (the tests pass another)
+ * @param cid the session consultant
+ */
+async function withinChangeLimit(source: AgentChangeSource, cid: number): Promise<boolean> {
+  try {
+    return (await source.appliedSince(cid, dayAgo())) < AI_AGENT_CONSULTANT_CHANGES_DAY;
+  } catch (error) {
+    console.error(`[ai-agent] change limit: count failed (${error instanceof Error ? error.name : "unknown"})`);
+    return false;
+  }
+}
+
 // ─── timings ──────────────────────────────────────────────────────────────────
 
 // the 48 half-hour times (booking reads these rows as slots; the app's timings save allows these)
@@ -743,7 +758,7 @@ export async function proposeAgentChange<K extends AgentChangeKind>(
   const ctx: Ctx = { ...context, now: timeZone() };
 
   if (!(await ctx.source.approved(ctx.userId, ctx.cid))) return noChange("not_approved");
-  if ((await ctx.source.appliedSince(ctx.cid, dayAgo())) >= AI_AGENT_CONSULTANT_CHANGES_DAY) return noChange("limit");
+  if (!(await withinChangeLimit(ctx.source, ctx.cid))) return noChange("limit");
 
   const evaluated = await kindOf(request.kind).run(request.payload, ctx);
   if (isRefusal(evaluated)) return noChange(evaluated.note, evaluated.message ?? null);
@@ -849,7 +864,7 @@ export async function confirmAgentChange(
     if (isRefusal(plan)) return end(plan.note === "invalid" ? "failed" : "changed");
 
     // 4. the daily limit
-    if ((await source.appliedSince(me.cid, dayAgo())) >= AI_AGENT_CONSULTANT_CHANGES_DAY) return end("limit");
+    if (!(await withinChangeLimit(source, me.cid))) return end("limit");
 
     // 5. the dashboard's save(s), then the log
     if (await plan.apply()) {

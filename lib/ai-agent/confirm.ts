@@ -211,11 +211,12 @@ export async function confirmAgentBooking(body: unknown, client: AgentClient): P
   };
 
   try {
-    // 3. payment links per phone per day
-    const allowed = await rateLimit(`ai-agent:link:${contact.phone}`, {
-      limit: AI_AGENT_LINKS_PER_PHONE_DAY,
-      window: "1 d",
-    });
+    // 3. payment links per phone per day. closed: a limiter that can't count refuses (limit)
+    const allowed = await rateLimit(
+      `ai-agent:link:${contact.phone}`,
+      { limit: AI_AGENT_LINKS_PER_PHONE_DAY, window: "1 d" },
+      { failClosed: true },
+    );
     if (!allowed) return fail("limit");
 
     // 4. the consultant and the slot, again (the client's own unpaid orders don't hold it)

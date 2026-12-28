@@ -43,6 +43,9 @@ const world = {
   payments: ["visaMoyasar", "tabby"] as string[],
   allowed: true,
   rateKeys: [] as string[],
+  // the limiter's database is down: rateLimit answers as the real one does (open unless failClosed)
+  limiterDown: false,
+  rateOptions: [] as { key: string; failClosed: boolean }[],
   drafts: new Map<string, Draft>(),
   created: [] as any[],
   pay: (form: any): any => {
@@ -144,8 +147,10 @@ stubModule("@/handlers/admin/order/payment", {
   },
 });
 stubModule("@/lib/rate-limit", {
-  rateLimit: async (key: string) => {
+  rateLimit: async (key: string, _config: unknown, options: { failClosed?: boolean } = {}) => {
     world.rateKeys.push(key);
+    world.rateOptions.push({ key, failClosed: options.failClosed === true });
+    if (world.limiterDown) return options.failClosed !== true;
     return world.allowed;
   },
   getClientIp: async () => "1.2.3.4",
@@ -184,6 +189,8 @@ beforeEach(() => {
   world.payments = ["visaMoyasar", "tabby"];
   world.allowed = true;
   world.rateKeys = [];
+  world.limiterDown = false;
+  world.rateOptions = [];
   world.drafts = new Map();
   world.created = [];
   world.pay = () => redirect("https://checkout.moyasar.com/invoices/abc");
@@ -329,6 +336,18 @@ describe("prepareBooking", () => {
     world.allowed = false;
     assert.equal((await prepareAgentBooking(booking(), signedIn)).reason, "limit");
     assert.equal(world.created.length, 0);
+  });
+
+  test("the draft limits fail closed: a limiter that can't count refuses with the limit, no draft", async () => {
+    world.limiterDown = true;
+    const out = await prepareAgentBooking(booking(), await client());
+    assert.equal(out.reason, "limit");
+    assert.equal(out.draft, null);
+    assert.equal(world.created.length, 0);
+    // both the client's and the ip's caps ask to fail closed
+    const drafts = world.rateOptions.filter((o) => o.key.startsWith("ai-agent:draft"));
+    assert.equal(drafts.length, 2);
+    assert.ok(drafts.every((o) => o.failClosed));
   });
 
   test("the tool: at most 2 per request, and the model never sees the price or the draft id", async () => {
@@ -551,6 +570,17 @@ describe("confirm", () => {
     world.allowed = false;
     assert.equal((await confirmAgentBooking(confirmBody(id), await client())).reason, "limit");
     assert.equal(world.payForms.length, 0);
+  });
+
+  test("the payment-link limit fails closed: a limiter that can't count refuses with the limit, no link", async () => {
+    const id = await prepared();
+    world.limiterDown = true;
+    const out = await confirmAgentBooking(confirmBody(id), await client());
+    assert.equal(out.reason, "limit");
+    assert.equal(world.payForms.length, 0);
+    assert.equal(world.drafts.get(id)!.state, "FAILED");
+    assert.equal(world.drafts.get(id)!.failure, "limit");
+    assert.ok(world.rateOptions.filter((o) => o.key.startsWith("ai-agent:link:")).every((o) => o.failClosed));
   });
 
   test("Pay's failures: tabby's own message, a conflict as slot_taken", async () => {

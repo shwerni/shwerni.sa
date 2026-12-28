@@ -9448,3 +9448,31 @@ Ziad's call: flip the switch, in its own commit, after the retention cron (`d386
 
 **Open questions:**
 - After the push: check on production that the page opens without the preview cookie, that a guest's message gets a reply, and that the retention cron is listed under the project's Cron Jobs on Vercel.
+
+## 2026-12-28: AI agent money-related limits fail closed
+
+Ziad's request: the payment-link limit (per phone), the booking-draft limit and the consultant changes limit refuse when the limiter can't check (a database error), with the normal limit reply. The message limits and the burst limits may stay fail-open.
+
+**What changed:**
+- `rateLimit` (`lib/rate-limit.ts`) takes an optional third argument, `{ failClosed }`. With it, an error or a timeout returns `false` instead of `true`. Without it nothing changes, so every other caller (login, register, OTP, the agent's message and burst limits) still fails open.
+- `prepareBooking`'s two daily draft caps, per client and per IP (`lib/ai-agent/booking.ts`), pass `failClosed`: the reply is `limit` and no draft is saved.
+- The confirm's payment links per phone per day (`lib/ai-agent/confirm.ts`) pass `failClosed`. The reply is `limit` and the draft ends `FAILED` with `limit`; Pay never runs.
+- The consultant's daily changes (`lib/ai-agent/changes.ts`) count the change log, not `rateLimit`. Before, a failed count threw: the propose tool errored and the confirm answered `server_error`. Now `withinChangeLimit()` turns a failed count into `limit` for both, logging only the error's name.
+
+**Files:**
+- `lib/rate-limit.ts`
+- `lib/ai-agent/booking.ts`
+- `lib/ai-agent/confirm.ts`
+- `lib/ai-agent/changes.ts`
+- `tests/ai-agent/rate-limit.test.ts` (new)
+- `tests/ai-agent/booking.test.ts`
+- `tests/ai-agent/changes.test.ts`
+
+**Verified:**
+- tsc; eslint on the changed files.
+- `npm test` 836/836. The 7 new tests cover:
+  - **The limiter:** a count decides either way; a database error and a timeout let the request through by default and refuse with `failClosed`.
+  - **Drafts:** with the limiter down, `limit` and no draft; both caps ask to fail closed.
+  - **Payment links:** with the limiter down, `limit`, no Pay call and the draft `FAILED`/`limit`.
+  - **Changes:** a failed count gives the `limit` note with no card, and `limit` at the confirm with nothing applied.
+- `npm run build`: one build with the logs audit's commit, before the push.

@@ -238,10 +238,14 @@ export async function prepareAgentBooking(input: PrepareInput, client: AgentClie
   if (!quote.state) return refuse(quoteReason(quote.step), quote.message);
   if (!offeredMethods(quote.finance.payments).includes(input.paymentMethod)) return refuse("method");
 
-  // the daily caps: this client, and this ip
+  // the daily caps: this client, and this ip. closed: a limiter that can't count refuses (limit)
   const [byClient, byIp] = await Promise.all([
-    rateLimit(`ai-agent:draft:user:${client.userId}`, { limit: AI_AGENT_DRAFTS_PER_CLIENT_DAY, window: "1 d" }),
-    rateLimit(`ai-agent:draft-ip:${client.ip}`, { limit: AI_AGENT_DRAFTS_PER_IP_DAY, window: "1 d" }),
+    rateLimit(
+      `ai-agent:draft:user:${client.userId}`,
+      { limit: AI_AGENT_DRAFTS_PER_CLIENT_DAY, window: "1 d" },
+      { failClosed: true },
+    ),
+    rateLimit(`ai-agent:draft-ip:${client.ip}`, { limit: AI_AGENT_DRAFTS_PER_IP_DAY, window: "1 d" }, { failClosed: true }),
   ]);
   if (!byClient || !byIp) return refuse("limit");
 

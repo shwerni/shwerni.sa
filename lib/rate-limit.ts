@@ -61,14 +61,19 @@ async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   }
 }
 
-// true if the request is allowed; fails open on errors or timeouts
-export async function rateLimit(key: string, { limit, window }: RateLimitConfig): Promise<boolean> {
+// true if the request is allowed; fails open on errors or timeouts. failClosed: false instead (a
+// money-related limit refuses when it can't count)
+export async function rateLimit(
+  key: string,
+  { limit, window }: RateLimitConfig,
+  { failClosed = false }: { failClosed?: boolean } = {},
+): Promise<boolean> {
   try {
     const count = await withTimeout(hit(key, toSeconds(window)), TIMEOUT_MS);
     return count <= limit;
   } catch (err) {
     console.error("[rate-limit]", key, err);
-    return true;
+    return !failClosed;
   }
 }
 

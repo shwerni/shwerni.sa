@@ -54,7 +54,8 @@ let world: any;
 function reset() {
   world = {
     approved: true,
-    applied: 0,
+    // the change log's count of the last 24 hours; an Error: the count fails
+    applied: 0 as number | Error,
     rows: new Map<string, any>(),
     nextId: 1,
     claimOk: true,
@@ -90,7 +91,10 @@ function reset() {
 
 const source = {
   approved: async (userId: string, cid: number) => world.approved && userId === ME && cid === MY_CID,
-  appliedSince: async () => world.applied,
+  appliedSince: async () => {
+    if (world.applied instanceof Error) throw world.applied;
+    return world.applied;
+  },
   save: async (data: any) => {
     const id = `chg${world.nextId++}`;
     world.saved.push(data);
@@ -545,6 +549,14 @@ describe("propose: approved consultants, the daily limit, per-message cards", ()
     assert.equal(world.saved.length, 0);
   });
 
+  test("the daily limit fails closed: a count that fails is the limit's note, no card, nothing saved", async () => {
+    world.applied = new Error("connection refused");
+    const out = await propose(timingsRequest({ weekday: "SUNDAY", add: ["19:00"] }));
+    assert.equal(out.note, "limit");
+    assert.equal(out.change, null);
+    assert.equal(world.saved.length, 0);
+  });
+
   test("the tools: two cards per message; another mode or no cid gets nothing", async () => {
     const consultantSource = { slots: async () => [], day: async () => [], order: async () => null };
     const tools = createConsultantTools(CONSULTANT, consultantSource, source);
@@ -643,6 +655,15 @@ describe("confirmAgentChange", () => {
     world.applied = 20;
     assert.equal((await confirm(id)).reason, "limit");
     assert.equal(world.writes.length, 0);
+  });
+
+  test("the confirm's daily limit fails closed: a count that fails is the limit's reply, nothing applied", async () => {
+    const id = await prepared();
+    world.applied = new Error("connection refused");
+    const out = await confirm(id);
+    assert.equal(out.reason, "limit");
+    assert.equal(world.writes.length, 0);
+    assert.equal(world.finished.at(-1).failure, "limit");
   });
 
   test("a save that fails: ended as failed, not logged when nothing changed", async () => {
