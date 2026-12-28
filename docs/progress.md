@@ -9577,3 +9577,30 @@ A UI task Ziad asked for explicitly. It's a small decorative bot over the top-le
 - Headless Edge screenshots of the static SVG at 160, 80 and 56px, plus the hover eyes, the wave's peak and the glance frame.
 - `npm run build` (209 pages); the manifest check prints only the 4 allowed files.
 - No unit tests: it's a decorative UI change with no permissions, money or data.
+
+## 2026-12-28: the mobile menu sheet scrolls on phones
+
+A bug fix Ziad asked for explicitly. The site's menu sheet (`components/clients/header/sheet.tsx`) didn't scroll on phones once the «مساعد شاورني» item made the list taller than the screen.
+
+**Why:**
+- The body's height was a guess: `calc(100% - 110px)`, or `170px` when signed in. It wasn't the header's real height.
+- The links' `ScrollArea` was `flex-1` without `min-h-0`, so it grew to fit all its links instead of scrolling. The sheet clipped the rest.
+
+**Fix (the sheet only; the agent's ChatSidebar isn't touched):**
+- The sheet is `h-dvh max-h-dvh`, the full visible height on iOS Safari too. It's still the flex column it already was, and the header is `shrink-0`.
+- The body is `flex flex-1 min-h-0 flex-col`: whatever the header leaves, whatever its height.
+- The links area is `flex-1 min-h-0 overflow-y-auto overscroll-contain` (a native scroller in place of the Radix `ScrollArea`), so scrolling past either end never moves the page.
+- The footer (logout or login) is `shrink-0` and stays at the bottom.
+- The body scroll lock is unchanged: Radix Dialog's own. It keeps touch scrolling inside the sheet's scrollable area, and the test below drives it with real touch events.
+
+**Verified:**
+- tsc; eslint on the file.
+- `npm run build`, one build together with the offers fix below; the manifest check.
+- Phones, against `next start`: Edge headless with touch and an iPhone user agent, at 375×667 and 320×568.
+  - Each size was tested as a guest and with the list made taller. A second copy of the main links stood in for a signed-in client's profile menu, which a test session can't show. The sheet has no collapsible submenus.
+  - The sheet fills the screen.
+  - The header and footer stay in place.
+  - Touch drags scroll the links to the very end and back: 292, 505, 391 and 604 px of scroll.
+  - The page behind stays where it was (scrollY 300) through every drag, a drag on the header, and drags past either end.
+  - `synthesizeScrollGesture` does nothing in headless Edge, so the drags are raw touch events.
+- Not tested on a real iPhone. WebKit couldn't be driven here: no Playwright package.

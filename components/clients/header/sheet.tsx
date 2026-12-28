@@ -12,7 +12,6 @@ import {
 } from "@/components/ui/sheet";
 import UserNav from "@/components/clients/header/user";
 import { UserRole } from "@/lib/generated/prisma/enums";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { LinkButton } from "@/components/shared/link-button";
 import { ThemeToggle } from "@/components/shared/theme-btn";
 import { SideBarBtn, SubMenu } from "@/components/clients/header/submenu";
@@ -64,11 +63,11 @@ const HeaderSheet = ({ user, path }: Props) => {
         <SheetContent
           hidex
           side="left"
-          className="h-full p-0 border-0 shadow-2xl"
+          className="h-dvh max-h-dvh p-0 border-0 shadow-2xl"
           style={{ width: "300px" }}
         >
           {/* gradient header */}
-          <SheetHeader className="relative px-6 py-5 overflow-hidden bg-linear-135 from-theme to-theme-600">
+          <SheetHeader className="relative shrink-0 px-6 py-5 overflow-hidden bg-linear-135 from-theme to-theme-600">
             {/* decorative circles */}
             <div className="absolute -top-6 -right-6 w-24 h-24 rounded-full bg-white/10" />
             <div className="absolute -bottom-8 -left-4 w-32 h-32 rounded-full bg-white/10" />
@@ -108,14 +107,12 @@ const HeaderSheet = ({ user, path }: Props) => {
             )}
           </SheetHeader>
 
-          {/* body */}
-          <div
-            className="flex flex-col justify-between h-[calc(100%-1px)]"
-            style={{
-              height: user ? "calc(100% - 170px)" : "calc(100% - 110px)",
-            }}
-          >
-            <ScrollArea className="flex-1" dir="rtl">
+          {/* body: takes the height left under the header; only the links scroll */}
+          <div className="flex flex-1 min-h-0 flex-col justify-between">
+            <div
+              className="flex-1 min-h-0 overflow-y-auto overscroll-contain"
+              dir="rtl"
+            >
               <div className="flex flex-col gap-4 p-4">
                 {!isConsultant && (
                   <>
@@ -172,10 +169,10 @@ const HeaderSheet = ({ user, path }: Props) => {
                   </>
                 )}
               </div>
-            </ScrollArea>
+            </div>
 
             {/* footer */}
-            <div className="p-4 border-t border-gray-100">
+            <div className="shrink-0 p-4 border-t border-gray-100">
               {user ? (
                 <LinkButton
                   href="/logout"
