@@ -7,6 +7,7 @@ import { ErrorState } from "@/components/clients/ai-agent/error-state";
 import { TypingIndicator } from "@/components/clients/ai-agent/typing-indicator";
 import { AssistantMessage, AssistantShell } from "@/components/clients/ai-agent/assistant-message";
 import { ChangeResultsProvider, changeResultsOf } from "@/components/clients/ai-agent/change-results";
+import { ReviewResultsProvider, reviewResultsOf } from "@/components/clients/ai-agent/review-results";
 
 // constants
 import { AGENT_ERRORS } from "@/constants/ai-agent/copy";
@@ -40,28 +41,30 @@ export function MessageList({ messages, status, error, onSend, onRetry }: Props)
 
   return (
     <ChangeResultsProvider value={changeResultsOf(messages)}>
-      {messages.map((m, i) =>
-        m.role === "user" ? (
-          <UserBubble key={m.id} text={textOf(m)} />
-        ) : (
-          <AssistantMessage
-            key={m.id}
-            message={m}
-            running={busy && i === messages.length - 1}
-            onSend={onSend}
-            disabled={busy}
-          />
-        ),
-      )}
+      <ReviewResultsProvider value={reviewResultsOf(messages)}>
+        {messages.map((m, i) =>
+          m.role === "user" ? (
+            <UserBubble key={m.id} text={textOf(m)} />
+          ) : (
+            <AssistantMessage
+              key={m.id}
+              message={m}
+              running={busy && i === messages.length - 1}
+              onSend={onSend}
+              disabled={busy}
+            />
+          ),
+        )}
 
-      {/* sent, no reply message yet */}
-      {busy && last?.role === "user" && (
-        <AssistantShell>
-          <TypingIndicator />
-        </AssistantShell>
-      )}
+        {/* sent, no reply message yet */}
+        {busy && last?.role === "user" && (
+          <AssistantShell>
+            <TypingIndicator />
+          </AssistantShell>
+        )}
 
-      {status === "error" && error && <ErrorState message={errorCopy(error)} onRetry={onRetry} />}
+        {status === "error" && error && <ErrorState message={errorCopy(error)} onRetry={onRetry} />}
+      </ReviewResultsProvider>
     </ChangeResultsProvider>
   );
 }

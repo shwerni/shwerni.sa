@@ -198,6 +198,18 @@ export const ORDER_CANDIDATES = 20;
 // when the consultant had a paid order with that name in the last 10 days)
 export const REVIEW_WINDOW_DAYS = 10;
 
+// reviews sent from the agent per signed-in client per day (a money-style limit: refused when the
+// counter can't answer)
+export const AI_AGENT_REVIEWS_DAY: RateLimitConfig = { limit: 3, window: "1 d" };
+
+// one send per session of an order in this window: a double tap, or the button and a typed «تأكيد»
+// together, sends one review. after it the order's reviews answer duplicate; a failed send can be
+// tried again once the window ends
+export const AI_AGENT_REVIEW_LOCK: RateLimitConfig = { limit: 1, window: "2 m" };
+
+// the review endpoint's burst limit per ip
+export const AI_AGENT_REVIEW_BURST: RateLimitConfig = { limit: 10, window: "1 m" };
+
 // ─── consultant mode ──────────────────────────────────────────────────────────
 
 // the consultant's reads per day: getDayTimings, getDayOrders, getOrderLinks and each link checker

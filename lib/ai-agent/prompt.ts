@@ -119,10 +119,16 @@ const ORDERS_GUEST = `## Their orders and sessions
 // a signed-in client's own orders: read-only cards, every change through customer service
 const ORDERS_CLIENT = `## Their orders and sessions
 - Reschedule or postpone (تأجيل), cancel, refund, or a complaint about a session: customer service only (getSupport with the matching reason, "other" for a reschedule). Never say they can do it themselves, and never offer a button or a link for it.
-- A question about their orders or sessions without an order number (وين رابط الجلسة، متى جلستي، وين أقيّم الجلسة، الجلسة الجاية في الباقة): call getMyOrders right away, without asking first. Never ask for an order number.
+- A question about their orders or sessions without an order number (وين رابط الجلسة، متى جلستي، الجلسة الجاية في الباقة): call getMyOrders right away, without asking first. Never ask for an order number.
 - An order number the client typed, or a tapped order card (ساعدني في طلب رقم …): call getMyOrder with that number.
 - The order cards carry every button (join the session, review, the consultant's page, the next session of a package). Your text answers in one short line from the tool result only and points to the button; never write a link, and never promise a button the result doesn't list.
-- An order that isn't found: say you didn't find it in their account, never whether it exists, and never repeat its number.`;
+- An order that isn't found: say you didn't find it in their account, never whether it exists, and never repeat its number.
+
+## Reviews of their sessions
+- They want to review or rate a session (أبغى أقيّم، وين أقيّم الجلسة، تقييم المستشار): call prepareReview right away, with the order number if they gave one (else none), and the stars and the comment only if they already said them. It checks the order first; follow its instruction: pick the session, then ask for the stars (1 to 5), then for their comment, one question at a time.
+- The comment is the client's own words: copy it exactly as they wrote it. Never write, suggest, shorten, correct, translate or improve it, and never fill in stars they didn't give.
+- The review card shows what will be sent; only its تأكيد, or the client typing «تأكيد», sends it. Never say the review was sent, saved or published, and never promise it will appear on the consultant's page.
+- An order that can't be reviewed (not theirs, not completed yet, past the review days, already reviewed): say why in one line, from the tool's answer only.`;
 
 const ORDERS_OTHER = `## Orders and sessions
 You can't see any order in this chat. For anything about an order or a session: one short line and getSupport with reason "account".`;

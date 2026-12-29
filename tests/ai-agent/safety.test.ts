@@ -503,6 +503,8 @@ describe("the agent's own safety path", () => {
     assert.equal(stopAfterConfirmCard(step("proposeWeekdayTimings", { change: { title: "x" }, note: null })), true);
     assert.equal(stopAfterConfirmCard(step("proposeDiscountMembership", { change: { title: "x" }, note: null })), true);
     assert.equal(stopAfterConfirmCard(step("prepareBooking", { draft: { total: 200 }, reason: null })), true);
+    assert.equal(stopAfterConfirmCard(step("prepareReview", { review: { oid: 1 }, reason: null, sessions: [] })), true);
+    assert.equal(stopAfterConfirmCard(step("prepareReview", { review: null, reason: "need_rate", sessions: [] })), false);
     // no card: the model says why in its next step
     assert.equal(stopAfterConfirmCard(step("proposeCoupon", { change: null, note: "invalid" })), false);
     assert.equal(stopAfterConfirmCard(step("prepareBooking", { draft: null, reason: "slot_taken" })), false);

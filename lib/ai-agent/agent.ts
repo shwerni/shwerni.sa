@@ -71,16 +71,18 @@ export const stopAfterCrisisCard = ({ steps }: { steps: { toolCalls: { toolName:
   false;
 
 /**
- * stop after a step that showed a card with its own confirm: a change card (a pending change) or
- * the booking summary (a draft). the card holds its instruction next to its buttons, so no further
- * step writes text: the model kept writing a line asking to confirm it, or one saying it was done,
+ * stop after a step that showed a card with its own confirm: a change card (a pending change), the
+ * booking summary (a draft) or the review card. the card holds its instruction next to its
+ * buttons, so no further step writes text: the model kept writing a line asking to confirm it, or
+ * one saying it was done,
  * and that line stays stale once the card is confirmed. one tool runs per step, so the reply ends
  * on that card (a second change is the consultant's next message)
  */
 export const stopAfterConfirmCard = ({ steps }: { steps: { toolResults: { toolName: string; output: unknown }[] }[] }) =>
   steps.at(-1)?.toolResults.some((r) => {
-    const output = r.output as { change?: unknown; draft?: unknown } | undefined;
+    const output = r.output as { change?: unknown; draft?: unknown; review?: unknown } | undefined;
     if ((CHANGE_TOOLS as readonly string[]).includes(r.toolName)) return !!output?.change;
+    if (r.toolName === "prepareReview") return !!output?.review;
     return r.toolName === "prepareBooking" && !!output?.draft;
   }) ?? false;
 

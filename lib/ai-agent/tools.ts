@@ -5,10 +5,11 @@ import "server-only";
 // codes, image urls or draft ids, and the cards render the full output. the only write is
 // prepareBooking's draft (lib/ai-agent/booking.ts) and the consultant's pending changes
 // (lib/ai-agent/changes.ts); no tool creates an order or a payment link, or applies a change.
-// the order tools (getMyOrders, getMyOrder) only read the signed-in client's own orders
-// (lib/ai-agent/orders.ts); their cards' buttons go through the link checker, never a link in the
-// output. the consultant tools (consultant-tools.ts) only read and propose for the session
-// consultant's own account. each request gets only its mode's tools (toolsForMode)
+// the order tools (getMyOrders, getMyOrder, prepareReview) only read the signed-in client's own
+// orders (lib/ai-agent/orders.ts); their cards' buttons go through the link checker, never a link in
+// the output, and a review is sent only by its card's تأكيد (lib/ai-agent/reviews.ts). the
+// consultant tools (consultant-tools.ts) only read and propose for the session consultant's own
+// account. each request gets only its mode's tools (toolsForMode)
 
 // packages
 import { jsonSchema, tool, zodSchema } from "ai";
@@ -33,6 +34,7 @@ import {
   LIMIT_REASONS,
   ORDER_ACTION_LABELS,
   PAYMENT_METHOD_LABELS,
+  REVIEW_ERRORS,
   SUPPORT_LABEL,
   SUPPORT_WHATSAPP,
   limitLine,
@@ -90,6 +92,7 @@ import {
   type Slot,
 } from "@/lib/ai-agent/ranking";
 import { recentShows, shownConsultants } from "@/lib/ai-agent/recommend";
+import { clientTexts, dbReviewSource, prepareAgentReview, type AgentReviewSource } from "@/lib/ai-agent/reviews";
 import { focusNeed, parseNeed, specialtyMatch, type SpecialtyMatch } from "@/lib/ai-agent/topics";
 import {
   AGENT_MODE_TOOLS,
@@ -114,6 +117,8 @@ import {
   getSupportOutput,
   prepareBookingInput,
   prepareBookingOutput,
+  prepareReviewInput,
+  prepareReviewOutput,
   searchArticlesInput,
   searchArticlesOutput,
   searchConsultantsInput,
@@ -314,10 +319,9 @@ function ordersInstruction(orders: OrderBrief[]): string {
   if (orders.length === 0)
     return "No paid order is in the client's account. Say so in one line and offer to help them find a consultant. If they say they have one (for example booked with another number), call getSupport with reason \"other\".";
   const next = orders.find((o) => o.status === "upcoming" || o.status === "now");
-  const done = orders.find((o) => o.status === "completed");
   const picks = [
     next ? `a session link, joining, or the next session's day or time → call getMyOrder with oid ${next.oid} now` : null,
-    done ? `a review or rating of a session → call getMyOrder with oid ${done.oid} now` : null,
+    "a review or rating of a session → call prepareReview (with no oid unless they named the order)",
     "a missed session or anything to change → getSupport",
   ].filter(Boolean);
   return `The cards show these orders; tapping one asks about it. Don't ask which order they mean when the question fits one of these: ${picks.join("; ")}. Otherwise ask in one short line which order they mean, without listing them (the cards show them).`;
@@ -348,6 +352,8 @@ function orderInstruction(
     lines.push("The session link isn't available here. Say so in one line and call getSupport with reason \"other\" in this same reply.");
   else if (order.status === "completed" && !actions.includes("review"))
     lines.push(`A review opens only within ${REVIEW_WINDOW_DAYS} days after a completed session. If they want to review, say so in one line.`);
+  if (actions.includes("review"))
+    lines.push(`To review this session here, call prepareReview with oid ${order.oid}: it asks for the stars and the comment.`);
   if (actions.includes("nextSession"))
     lines.push("The package's next session is booked only from the احجز الجلسة القادمة button, with the same consultant: never offer to choose a consultant, a day or a time for it here, and never call prepareBooking for it.");
   lines.push("Rescheduling, cancelling or a refund is never through a button: customer service only (getSupport). End with your one line: no question about anything else (no أي خدمة ثانية؟).");
@@ -384,6 +390,67 @@ export const searchConsultantsModelInput = jsonSchema<z.infer<typeof searchConsu
 // the request's saved chat, filled in by the chat route after the client's message is saved
 export type AgentChatContext = { conversationId: string | null };
 
+// ─── reviews ──────────────────────────────────────────────────────────────────
+
+type ReviewOutput = z.infer<typeof prepareReviewOutput>;
+
+const reviewSessionForModel = (s: ReviewOutput["sessions"][number]) => ({
+  oid: s.oid,
+  session: s.session,
+  consultant: s.consultant,
+  day: s.dateLabel,
+});
+
+// a refusal's reply: its fixed line only (the review card's own copy), no other tool, no question
+const reviewRefusal = (line: string, why: string) =>
+  `${why} Write exactly this line and nothing else: "${line}". Call no other tool and ask nothing; never say or suggest that a review was received.`;
+
+// what the model does when there is no review card yet: each reason's one step
+const REVIEW_INSTRUCTIONS: Record<NonNullable<ReviewOutput["reason"]>, string> = {
+  not_found: reviewRefusal(
+    REVIEW_ERRORS.not_found,
+    "This number is not one of the client's orders (never say whether such an order exists, never repeat the number).",
+  ),
+  not_paid: reviewRefusal(REVIEW_ERRORS.not_paid, "This order isn't paid, so it can't be reviewed."),
+  not_completed: reviewRefusal(REVIEW_ERRORS.not_completed, "That session isn't completed yet."),
+  too_late: reviewRefusal(REVIEW_ERRORS.too_late, `A review opens only within ${REVIEW_WINDOW_DAYS} days after a completed session.`),
+  not_allowed: reviewRefusal(REVIEW_ERRORS.not_allowed, "This order can't be reviewed from the chat."),
+  duplicate: reviewRefusal(REVIEW_ERRORS.duplicate, "This session is already reviewed: one review per session."),
+  none: "No session of theirs can be reviewed now (a review opens after a completed session, for a few days). Say so in one line; never guess an order.",
+  pick_session:
+    "Several sessions can be reviewed. List them in one short line each (consultant and day; a package's session number) and ask which one. Then call prepareReview with that oid and session.",
+  need_rate:
+    "Ask in one short line how many stars they give this session, from 1 to 5 (name the consultant). Never suggest a number.",
+  need_comment:
+    "Ask in one short line for their comment about the session, in their own words. Never suggest or write a comment for them.",
+  comment:
+    "The comment must be the client's own words exactly as they typed them in this chat. Ask them to write their comment (at least a few letters); never write, shorten, correct or translate it yourself.",
+  limit: "",
+};
+
+/**
+ * the model's view of prepareReview: the card's fields, or the reason's one step
+ * @param output the tool's output
+ */
+function reviewForModel(output: ReviewOutput) {
+  if (output.review)
+    return {
+      ready: true,
+      consultant: output.review.consultant,
+      day: output.review.dateLabel,
+      rate: output.review.rate,
+      instruction:
+        "The review card is shown with the stars, the comment and the name shown with it. Write no text after it and ask nothing: the client presses تأكيد or types «تأكيد». Never say the review was sent or published.",
+    };
+  if (output.reason === "limit") return { ready: false, reason: "limit", instruction: ORDER_LIMIT_INSTRUCTION };
+  return {
+    ready: false,
+    reason: output.reason,
+    sessions: output.sessions.map(reviewSessionForModel),
+    instruction: output.reason ? REVIEW_INSTRUCTIONS[output.reason] : "",
+  };
+}
+
 // what the model reads of a slot list: the date and time to pass on, and the label to copy
 const slotsForModel = (slots: { date: string; time: string; label: string }[]) =>
   slots.map((s) => ({ date: s.date, time: s.time, label: s.label }));
@@ -393,6 +460,8 @@ const slotsForModel = (slots: { date: string; time: string; label: string }[]) =
  * calls: past their caps they answer with a note instead of running
  * @param client the request's client (the booking and order tools' owner); null: booking is unavailable
  * @param options.orders where the order tools read (the database; the eval passes in-memory orders)
+ * @param options.reviews where prepareReview reads an order's reviews (the database; the eval
+ * passes in-memory ones)
  * @param options.consultant where the consultant tools read (the database; the eval passes
  * in-memory data)
  * @param options.random the search's random share of SCORE_BAND, 0..1 (tests pass a fixed one)
@@ -404,12 +473,14 @@ export function createAgentTools(
   client: AgentClient | null = null,
   {
     orders = dbOrderSource,
+    reviews = dbReviewSource,
     consultant = dbConsultantSource,
     changes = dbChangeSource,
     random = Math.random,
     chat = { conversationId: null },
   }: {
     orders?: AgentOrderSource;
+    reviews?: AgentReviewSource;
     consultant?: AgentConsultantSource;
     changes?: AgentChangeSource;
     random?: () => number;
@@ -920,6 +991,19 @@ export function createAgentTools(
               instruction: orderInstruction(output.order, output.actions),
             },
       }),
+    }),
+
+    prepareReview: tool({
+      description:
+        "Review a completed session of the signed-in client's own order: it checks the order first (theirs, paid, the session completed, within the review days, not reviewed yet), then needs the stars (1-5) and the client's comment in their own words, and shows the review card. Call it with what you have so far; it says what is missing. Only the card's تأكيد (or the client typing «تأكيد») sends the review: it never sends one itself.",
+      inputSchema: prepareReviewInput,
+      outputSchema: prepareReviewOutput,
+      execute: async (input, { messages }) => {
+        // only a signed-in client reviews (the tool is the client mode's; this is the backstop)
+        if (client?.mode !== "client" || !client.userId) return { review: null, reason: "not_found" as const, sessions: [] };
+        return prepareAgentReview(input, client, clientTexts(messages), { orders, reviews });
+      },
+      toModelOutput: ({ output }) => ({ type: "json", value: reviewForModel(output) }),
     }),
 
     showSafety: tool({

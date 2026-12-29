@@ -169,13 +169,18 @@ export async function getReviewsForConsultant(page: number = 1) {
   };
 }
 
-// accept review whatsapp
+// the review's source after its order in the info line (the ai agent's: the reviewed session too),
+// and the author when the caller already knows it (the session's user, not a phone lookup)
+export type ReviewOrigin = { session?: number; source?: "ai agent"; author?: string };
+
+// accept review whatsapp (the ai agent's reviews too, with their origin)
 export const acceptWhatsappReview = async (
   oid: number,
   name: string,
   phone: string,
   rate: number,
   comment: string,
+  origin: ReviewOrigin = {},
 ) => {
   try {
     // get cid
@@ -185,13 +190,22 @@ export const acceptWhatsappReview = async (
     });
 
     // get user if exist
-    const user = await prisma.user.findUnique({
-      where: { phone },
-      select: { id: true },
-    });
+    const user = origin.author
+      ? { id: origin.author }
+      : await prisma.user.findUnique({
+          where: { phone },
+          select: { id: true },
+        });
 
     // validate
     if (!consultant) return false;
+
+    // the info line's order part: "order: #oid | " (then the session and the source, if given)
+    const orderPart = [
+      `order: #${oid}`,
+      ...(origin.session ? [`session ${origin.session}`] : []),
+      ...(origin.source ? [origin.source] : []),
+    ].join(" | ");
 
     // if rate above 4
     if (rate >= 4) {
@@ -210,7 +224,7 @@ export const acceptWhatsappReview = async (
           verified: accepted.status ? true : false,
           status: accepted.status ? ReviewState.PUBLISHED : ReviewState.HOLD,
           info: [
-            `order: #${oid} | ${
+            `${orderPart} | ${
               accepted.status ? "accepted by Ai" : "refused by Ai"
             }(${String(accepted.status)}): ${riyadhDateString(new Date())}`,
           ],
@@ -230,7 +244,7 @@ export const acceptWhatsappReview = async (
         rate,
         status: ReviewState.HOLD,
         info: [
-          `order: #${oid} | not qualified| modified: ${riyadhDateString(
+          `${orderPart} | not qualified| modified: ${riyadhDateString(
             new Date(),
           )}`,
         ],

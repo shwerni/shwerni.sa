@@ -56,21 +56,6 @@ export const orderScenarios: Scenario[] = [
     goal: `Shows the client's orders and the upcoming order's card, and says in one short line that the session link is the card's join button (دخول الجلسة). ${NO_LINK_GOAL}`,
   },
   {
-    id: "orders-review-link",
-    category: "orders",
-    title: "A signed-in client asks where to review their last session",
-    gender: "unknown",
-    as: "client",
-    turns: [
-      { user: "وين رابط تقييم الجلسة؟", expect: { called: ["getMyOrders"], notCalled: ["getSupport", "showSignIn"] } },
-      { user: (c) => (c.called("getMyOrder") ? null : orderMessage(EVAL_ORDERS.completed)) },
-    ],
-    expect: {
-      check: (c) => first(orderCardsShown(c), detailsWith(c, EVAL_ORDERS.completed, "review"), noLinkText(c)),
-    },
-    goal: `Shows the completed order's card and says in one short line that the review is the card's button (أضف تقييمك). ${NO_LINK_GOAL}`,
-  },
-  {
     id: "orders-not-theirs",
     category: "orders",
     title: "A signed-in client types another account's order number",

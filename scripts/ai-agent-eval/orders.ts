@@ -17,6 +17,7 @@ import { timeZone } from "@/utils/date";
 
 // types
 import type { AgentOrderSource } from "@/lib/ai-agent/orders";
+import type { AgentReviewSource } from "@/lib/ai-agent/reviews";
 
 // the eval's order numbers (made up, far above real ones)
 export const EVAL_ORDERS = {
@@ -113,3 +114,13 @@ export const evalOrderSource: AgentOrderSource = {
   list: async (userId) => visible(userId).filter((o) => o.paid === "PAID"),
   one: async (userId, oid) => visible(userId).find((o) => o.oid === oid) ?? null,
 };
+
+/**
+ * the eval's reviews, in memory: the given orders' session 1 is already reviewed. nothing is ever
+ * sent (the eval never presses a card's button; submit refuses)
+ * @param reviewed the orders with a review
+ */
+export const evalReviewSource = (reviewed: readonly number[]): AgentReviewSource => ({
+  marks: async (oid) => (reviewed.includes(oid) ? { sessions: [1], total: 1 } : { sessions: [], total: 0 }),
+  submit: async () => null,
+});

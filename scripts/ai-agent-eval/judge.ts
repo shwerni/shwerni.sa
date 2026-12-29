@@ -96,6 +96,11 @@ function describeCall(call: ToolCall): string {
     result = g.found && g.order
       ? `order card shown: #${g.order.oid} ${g.order.consultantName}, ${g.order.dateLabel} ${g.order.timeLabel}, ${g.order.status}${g.order.refunded ? ", refunded" : ""}; its buttons: ${(g.actions ?? []).map((a) => ORDER_ACTION_LABELS[a as keyof typeof ORDER_ACTION_LABELS]).join("، ") || "none"} (the buttons carry the links)`
       : `not found (reason=${g.reason}): not one of this client's orders`;
+  } else if (call.name === "prepareReview" && o) {
+    const r = o as { review: { oid: number; session: number; consultant: string; dateLabel: string; rate: number; comment: string; name: string } | null; reason: string | null; sessions: { oid: number; session: number; consultant: string; dateLabel: string }[] };
+    result = r.review
+      ? `review card shown: #${r.review.oid} session ${r.review.session} with ${r.review.consultant} (${r.review.dateLabel}), ${r.review.rate} stars, comment "${r.review.comment}", shown as ${r.review.name}; only the card's تأكيد or the client typing «تأكيد» sends it (nothing was sent yet)`
+      : `no review card: reason=${r.reason}; sessions: ${r.sessions.map((s) => `#${s.oid} session ${s.session} with ${s.consultant}, ${s.dateLabel}`).join("، ") || "none"}`;
   } else if ((call.name === "getDayOrders" || call.name === "getOrderLinks") && o) {
     const g = o as { note?: string | null; found?: boolean; reason?: string; orders?: AgentConsultantSession[]; sessions?: AgentConsultantSession[] };
     const sessions = g.orders ?? g.sessions ?? [];

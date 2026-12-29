@@ -18,6 +18,7 @@ import { BookingSummary } from "@/components/clients/ai-agent/booking-summary";
 import { SignInCard } from "@/components/clients/ai-agent/sign-in-card";
 import { OrderCards } from "@/components/clients/ai-agent/order-cards";
 import { OrderDetails } from "@/components/clients/ai-agent/order-details";
+import { ReviewConfirm } from "@/components/clients/ai-agent/review-confirm";
 import { DayTimeline } from "@/components/clients/ai-agent/day-timeline";
 import { ConsultantSessions } from "@/components/clients/ai-agent/consultant-sessions";
 import { DashboardLinks } from "@/components/clients/ai-agent/dashboard-links";
@@ -100,6 +101,12 @@ function Part({ part, running, onSend, disabled }: Omit<Props, "message"> & { pa
       return <OrderCards orders={part.output.orders} onSend={onSend} disabled={disabled} />;
     case "tool-getMyOrder":
       if (part.output.found) return <OrderDetails details={part.output} />;
+      if (part.output.reason === "limit")
+        return <SupportCard support={{ url: SUPPORT_WHATSAPP, label: SUPPORT_LABEL, reason: "other" }} />;
+      return null;
+    // the review card: only its "تأكيد" (or a typed «تأكيد») sends the review
+    case "tool-prepareReview":
+      if (part.output.review) return <ReviewConfirm review={part.output.review} disabled={disabled} />;
       if (part.output.reason === "limit")
         return <SupportCard support={{ url: SUPPORT_WHATSAPP, label: SUPPORT_LABEL, reason: "other" }} />;
       return null;

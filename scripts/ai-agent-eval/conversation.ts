@@ -18,7 +18,7 @@ import { MAX_HISTORY_MESSAGES } from "@/constants/ai-agent/limits";
 import { EVAL_TURN_TIMEOUT_MS } from "@/constants/ai-agent/eval";
 
 // local
-import { evalOrderSource } from "./orders";
+import { evalOrderSource, evalReviewSource } from "./orders";
 import { evalChangeSource, evalConsultantSource } from "./consultant";
 
 // types
@@ -125,7 +125,12 @@ export async function runConversation(
     // the chat route: the mode's tools per request, the page's trim, the sanitizer, the agent core
     // (the order and consultant tools read the eval's in-memory data, never the database)
     const tools = toolsForMode(
-      createAgentTools(client, { orders: evalOrderSource, consultant: evalConsultantSource, changes: evalChangeSource }),
+      createAgentTools(client, {
+        orders: evalOrderSource,
+        reviews: evalReviewSource(scenario.reviewed ?? []),
+        consultant: evalConsultantSource,
+        changes: evalChangeSource,
+      }),
       client.mode,
     );
     const sanitized = await sanitizeAgentMessages(

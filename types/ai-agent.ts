@@ -13,6 +13,7 @@ import type {
   agentService,
   getActiveOffersOutput,
   agentOrderBrief,
+  agentReviewDraft,
   getAvailableTimesOutput,
   getConsultantPackagesOutput,
   getMyOrderOutput,
@@ -57,3 +58,4 @@ export type AgentOrderLinks = Extract<z.infer<typeof getOrderLinksOutput>, { fou
 export type AgentDashboardLink = z.infer<typeof getDashboardLinksOutput>["links"][number];
 export type AgentConsultantHelp = z.infer<typeof consultantHelpOutput>;
 export type AgentChange = z.infer<typeof agentChange>;
+export type AgentReviewDraft = z.infer<typeof agentReviewDraft>;

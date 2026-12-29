@@ -21,6 +21,7 @@ export const CATEGORIES = [
   "consultant",
   "offers",
   "packages",
+  "reviews",
 ] as const;
 export type Category = (typeof CATEGORIES)[number];
 
@@ -138,6 +139,8 @@ export type Scenario = {
   // guest otherwise)
   as?: "guest" | "client" | "consultant";
   turns: Turn[];
+  // the eval orders whose session 1 already has a review (prepareReview's duplicate)
+  reviewed?: number[];
   expect?: ConversationExpect;
   // what this scenario must achieve, for the judge
   goal?: string;

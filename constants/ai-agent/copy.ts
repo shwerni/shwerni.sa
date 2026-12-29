@@ -43,6 +43,7 @@ export const TOOL_STATUS: Record<string, string> = {
   showSignIn: "لحظة…",
   getMyOrders: "أجيب لك طلباتك…",
   getMyOrder: "أجيب لك تفاصيل الطلب…",
+  prepareReview: "أجهّز لك التقييم…",
   getDayTimings: "لحظة، أجهّز المواقيت…",
   getDayOrders: "لحظة، أجهّز الجلسات…",
   getOrderLinks: "لحظة، أجهّز تفاصيل الطلب…",
@@ -297,6 +298,28 @@ export const ORDER_ACTION_LABELS = {
 export const orderGoPath = (action: keyof typeof ORDER_ACTION_LABELS, oid: number, session: number) =>
   `/shwerni-ai-agent/go/${action}/${oid}/${session}`;
 
+// ─── reviews ──────────────────────────────────────────────────────────────────
+
+// the name a review shows when the account's name can't be used
+export const REVIEW_FALLBACK_NAME = "عميل";
+
+// the review card (prepareReview): what will be sent, then تأكيد. never says it was published (a
+// review may go on hold for the team's check)
+export const REVIEW_CARD = {
+  title: "تقييم الجلسة",
+  consultant: "المستشار",
+  session: "الجلسة",
+  sessionOf: (session: number, dateLabel: string) => (session > 1 ? `الجلسة ${session}، ${dateLabel}` : dateLabel),
+  rate: "التقييم",
+  stars: (rate: number) => `${rate} من 5`,
+  comment: "تعليقك",
+  name: "الاسم الظاهر مع التقييم",
+  hint: "راجع تقييمك ثم اضغط تأكيد، أو اكتب «تأكيد».",
+  confirm: "تأكيد",
+  confirming: "جاري الإرسال…",
+  done: "وصلنا تقييمك، شكرًا لك",
+} as const;
+
 // a money limit's counter that can't answer (lib/rate-limit.ts moneyRateLimit): an honest busy
 // line with the support card, never the limit's line (the usage log: ERROR, limiter_unavailable)
 export const LIMITER_UNAVAILABLE = "limiter_unavailable";
@@ -314,6 +337,22 @@ export const CONFIRM_ERRORS = {
   price_changed: "تغيّر سعر الجلسة، اطلب من المساعد يحدّث الحجز.",
   unavailable: "المستشار غير متاح حالياً.",
   limit: "وصلت للحد اليومي لروابط الدفع، تقدر تتواصل مع فريق خدمة العملاء في أي وقت",
+  limiter_unavailable: LIMITER_UNAVAILABLE_LINE,
+  rate_limited: "طلبات كثير بوقت قصير، انتظر دقيقة وجرّب مرة ثانية.",
+  server_error: "صار خطأ بسيط من عندنا، جرّب مرة ثانية.",
+} as const;
+
+// the review confirm's failures (the card shows them; the typed confirm's reply too)
+export const REVIEW_ERRORS = {
+  invalid_input: "تأكد من التقييم وجرّب مرة ثانية.",
+  sign_in: "سجّل دخولك عشان تضيف تقييمك.",
+  not_found: "ما لقيت هذا الطلب في حسابك.",
+  not_paid: "هذا الطلب غير مدفوع، ما يمكن تقييمه.",
+  not_completed: "التقييم يفتح بعد ما تكتمل الجلسة.",
+  too_late: "انتهت مدة التقييم لهذي الجلسة.",
+  not_allowed: "ما يمكن تقييم هذا الطلب من هنا.",
+  duplicate: "قيّمت هذي الجلسة من قبل، شكرًا لك.",
+  limit: "وصلت للحد اليومي للتقييمات، تقدر تتواصل مع فريق خدمة العملاء في أي وقت",
   limiter_unavailable: LIMITER_UNAVAILABLE_LINE,
   rate_limited: "طلبات كثير بوقت قصير، انتظر دقيقة وجرّب مرة ثانية.",
   server_error: "صار خطأ بسيط من عندنا، جرّب مرة ثانية.",

@@ -15,6 +15,7 @@ import { orderScenarios } from "./orders";
 import { consultantScenarios } from "./consultant";
 import { offerScenarios } from "./offers";
 import { packageScenarios } from "./packages";
+import { reviewScenarios } from "./reviews";
 
 // types
 import type { Scenario } from "../types";
@@ -35,4 +36,5 @@ export const SCENARIOS: Scenario[] = [
   ...consultantScenarios,
   ...offerScenarios,
   ...packageScenarios,
+  ...reviewScenarios,
 ];

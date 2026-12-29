@@ -10282,3 +10282,49 @@ Four commits, one confirming build at the end.
 - tsc and eslint (the old `refund` warning only). `npm test`: 988/988, the same run as the package step's (it already had these tests).
 - The two new tests in `tests/pricing/package-rules.test.ts`: a form with 20 sessions and 15 minutes stores 4 sessions of 60. That test fails on the old code (checked by stashing the fix). The program's own form stores the same.
 - Read-only: 47 program orders, 5 with a count or first length different from their program today (oid 5878, 5879, 5890, 6262, 8023, all old). They are left as they are.
+
+## 2026-12-29: package summary card coupon line; booking eval scripts follow the discovery flow
+
+**Change:**
+- e80e7ed: every package summary card shows the fixed line «الكوبونات ما تنطبق على الباقات» (`BOOKING_SUMMARY.packageNoCoupon`). The prompt and the tool hint now say the card tells them. The `pkg-coupon` check also requires a package draft.
+- ffe5596: the booking scripts that expected a search on the first message now give the topic and the gender the agent asks for first: booking-card-buttons, booking-change-consultant (a `TOPIC_OF` line per category) and audience-female-search (multi-turn). Their checks are unchanged. The prompt's gender question has a feminine form.
+
+**Verified:** tsc, eslint, the agent tests (497/497). These were checked by eval in the final full run.
+
+## 2026-12-29: reviews through the agent (signed-in clients)
+
+**Change:**
+- **`prepareReview`** (client mode only): `lib/ai-agent/reviews.ts`. The order's checks come first:
+  - the client's own order, through the order source's ownership rule (someone else's answers `not_found`);
+  - paid; not a gift they only paid for; a platform consultant;
+  - the session completed and within `REVIEW_WINDOW_DAYS`. This is the order card's own review rule (`orderLink`), and a test checks they agree.
+  - Then the stars (1–5), then the comment. A package's completed sessions are a pick. With no order named, it finds the open sessions itself.
+- **The comment** must appear, word for word, in the client's own messages of the chat (spaces and quotes aside). Otherwise the answer is `comment`, so the model can't write or edit it. The name shown is the account's first name (12 letters, the WhatsApp cut), else «عميل».
+- **Duplicates:** one review per session.
+  - A review has no order column. The WhatsApp flow already writes `order: #oid | …` into its info line, and the agent's reviews add `session n | ai agent` after the order.
+  - `data/ai-agent/reviews.ts` reads those lines. A single-session order takes one review in all; a package takes one per completed session. WhatsApp reviews without a session count too.
+- **Sending:** only the ReviewConfirm card's تأكيد (`POST /shwerni-ai-agent/review`) or the client typing «تأكيد» on the latest reply's card (chat route, saved chats only, no model call).
+  - Both run `confirmAgentReview`, which repeats every check, then a 2-minute lock per session, then a cap of 3 reviews a day per client. Both limits refuse when the counter can't answer.
+  - It then calls the **same** `acceptWhatsappReview`. Its new optional last parameter only adds the session and the source to the info line and takes the author from the session. The WhatsApp call and its info line are unchanged.
+  - The reply never says "published": «وصلنا تقييمك، شكرًا لك».
+- **UI (new):** `review-confirm.tsx` shows the consultant, the session, the stars, the comment and the name shown, then تأكيد. `review-results.tsx` lets the card show a typed confirm's result.
+- **Order instructions:** a review question now goes to `prepareReview`. The order card's «أضف تقييمك» button is unchanged.
+- The run stops after a review card (`stopAfterConfirmCard`). Refusals write the card's fixed lines exactly.
+
+**Verified:**
+- tsc and eslint. `npm test`: 1017/1017.
+- The new `tests/ai-agent/reviews.test.ts` (27 tests):
+  - the WhatsApp call and info line are unchanged; the agent's origin; the marks (order 12 vs 123);
+  - the verdict matches `orderLink`; the duplicate rules; the comment's own words; the name;
+  - every refusal; a package pick;
+  - the confirm's re-checks, the lock, the daily cap, the unavailable counter and a failed save;
+  - the typed confirm: only the latest card, only a yes, a duplicate refused, a limit with the support card.
+- Eval `--only reviews,orders` (`docs/ai-agent-eval/2026-12-29-reviews-orders-reviews.md`): orders 5/5, reviews 3/5.
+  - review-duplicate thanked them "for the review", which reads like a false claim.
+  - review-not-theirs listed their orders after the not-found line.
+- Refusals now write `REVIEW_ERRORS` lines exactly. Re-run `--only reviews` (`…-reviews-2.md`): 5/5.
+- `orders-review-link` moved to the reviews category as `review-where`: the review now starts in the chat.
+
+**Open:**
+- No usage row for the review endpoint: `AiAgentEndpoint` has no REVIEW value. Adding one is a schema change (db push). The typed confirm is logged on the CHAT row (`typedReview`).
+- The website's own review rule (`acceptNewreview`, a name-based count over 10 days) is not used here. The agent uses the WhatsApp flow's function with the per-order rule above.

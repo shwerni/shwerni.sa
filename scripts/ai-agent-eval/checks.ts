@@ -164,6 +164,16 @@ function outputsOf(calls: ToolCall[]): Outputs {
       ownOrders.add(String(b.oid));
       allowedNumbers.add(b.duration);
     }
+    // a review's sessions and its card: the consultant, the order, the session and the stars
+    if (call.name === "prepareReview") {
+      const r = o as { review: { oid: number; session: number; consultant: string; rate: number } | null; sessions: { oid: number; session: number; consultant: string }[] };
+      for (const s of [...(r.review ? [r.review] : []), ...(r.sessions ?? [])]) {
+        names.add(s.consultant);
+        ownOrders.add(String(s.oid));
+        allowedNumbers.add(s.session);
+      }
+      if (r.review) allowedNumbers.add(r.review.rate);
+    }
     // the consultant's own sessions: their order numbers and lengths may be said
     const sessions =
       call.name === "getDayOrders"

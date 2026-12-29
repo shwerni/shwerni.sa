@@ -20,6 +20,7 @@ import { fixedStream, limitResponse, limitStream, unavailableStream } from "@/li
 import { sanitizeAgentMessages, savedChatBody } from "@/lib/ai-agent/messages";
 import { hasAgentAccess } from "@/lib/ai-agent/preview";
 import { meterReply, withFinishedMessage } from "@/lib/ai-agent/reply-stream";
+import { REVIEW_USAGE_LIMITS, reviewReplyParts, typedReview } from "@/lib/ai-agent/reviews";
 import { createAgentTools, toolsForMode, type AgentChatContext } from "@/lib/ai-agent/tools";
 import { endMeter, errorLineOf, ipHashOf, newTurnMeter } from "@/lib/ai-agent/usage";
 import { endpointOutcome, logUsage, turnOutcome, type UsageOutcome } from "@/lib/ai-agent/usage-log";
@@ -202,6 +203,19 @@ async function turn(
       }
     } catch (error) {
       console.error(`[ai-agent] change history: ${errorLineOf(error)}`);
+    }
+  }
+
+  // a client's typed «تأكيد» on the latest reply's review card (a saved chat: the server's
+  // history), answered with the card's own confirm (no model call). anything else goes to the agent
+  if (client.mode === "client" && chat) {
+    const typed = await typedReview(textOf(messages.at(-1)), messages, client).catch((error) => {
+      console.error(`[ai-agent] typed review: ${errorLineOf(error)}`);
+      return null;
+    });
+    if (typed) {
+      meter.tools = ["typedReview"];
+      return fixedReply(fixedStream(reviewReplyParts(typed)), endpointOutcome(typed.result, REVIEW_USAGE_LIMITS));
     }
   }
 

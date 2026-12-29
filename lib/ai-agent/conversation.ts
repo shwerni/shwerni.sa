@@ -82,7 +82,7 @@ const TOPIC_TOOLS: Record<ChatTopicKey, readonly string[]> = {
   timings: ["getDayTimings", "proposeWeekdayTimings", "proposeDateTimings"],
   pricing: ["proposePrices", "proposeCoupon", "proposeDiscountMembership"],
   recommend: ["searchConsultants", "getConsultant"],
-  order: ["getMyOrders", "getMyOrder"],
+  order: ["getMyOrders", "getMyOrder", "prepareReview"],
   booking: ["getAvailableTimes", "getConsultantPackages", "prepareBooking"],
 };
 

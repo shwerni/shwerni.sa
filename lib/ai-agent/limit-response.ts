@@ -22,16 +22,17 @@ import {
 } from "@/constants/ai-agent/copy";
 
 // types
-import type { ChangeResultNote } from "@/lib/ai-agent/schemas";
+import type { ChangeResultNote, ReviewResultNote } from "@/lib/ai-agent/schemas";
 import type { AgentUIMessage } from "@/types/ai-agent";
 
-// one piece of a fixed reply: a line, a card, a typed change's result (a data part the page's
-// change card reads; the history sanitizer drops it), or the consent's mark (a data part: the page
-// opens the consent dialog again)
+// one piece of a fixed reply: a line, a card, a typed change's or review's result (a data part the
+// page's change or review card reads; the history sanitizer drops it), or the consent's mark (a
+// data part: the page opens the consent dialog again)
 export type FixedPart =
   | { text: string }
   | { card: "support" | "signIn" }
   | { changeResult: ChangeResultNote }
+  | { reviewResult: ReviewResultNote }
   | { consentRequired: true };
 
 /**
@@ -48,6 +49,10 @@ export function fixedChunks(parts: FixedPart[]): UIMessageChunk[] {
     }
     if ("changeResult" in part) {
       chunks.push({ type: "data-changeResult", data: part.changeResult } as UIMessageChunk);
+      continue;
+    }
+    if ("reviewResult" in part) {
+      chunks.push({ type: "data-reviewResult", data: part.reviewResult } as UIMessageChunk);
       continue;
     }
     if ("consentRequired" in part) {

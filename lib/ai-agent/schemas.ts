@@ -38,6 +38,7 @@ export const AGENT_TOOL_NAMES = [
   "showSignIn",
   "getMyOrders",
   "getMyOrder",
+  "prepareReview",
   "getDayTimings",
   "getDayOrders",
   "getOrderLinks",
@@ -82,7 +83,7 @@ const BROWSE_TOOLS = [
 // only the session consultant's own day and orders
 export const AGENT_MODE_TOOLS = {
   guest: [...BROWSE_TOOLS, "showSignIn"],
-  client: [...BROWSE_TOOLS, "prepareBooking", "getMyOrders", "getMyOrder"],
+  client: [...BROWSE_TOOLS, "prepareBooking", "getMyOrders", "getMyOrder", "prepareReview"],
   consultant: [
     "getServices",
     "getSupport",
@@ -238,6 +239,37 @@ export const getMyOrderInput = z.object({
     .positive()
     .max(2_000_000_000)
     .describe("the order number the client typed or tapped (ساعدني في طلب رقم …), or one from a getMyOrders result"),
+});
+
+// ─── review inputs ────────────────────────────────────────────────────────────
+
+// a review's comment as the client wrote it (prepareReview checks it is in their own messages)
+export const REVIEW_COMMENT_MIN = 3;
+export const REVIEW_COMMENT_MAX = 500;
+
+// every field is optional: the tool checks the order first, then says what is still missing. the
+// order is only a pick among the client's own (lib/ai-agent/reviews.ts)
+export const prepareReviewInput = z.object({
+  oid: z
+    .number()
+    .int()
+    .positive()
+    .max(2_000_000_000)
+    .optional()
+    .describe("the order to review, from a getMyOrders, getMyOrder or prepareReview result, or typed by the client; leave it out to find their reviewable sessions"),
+  session: z
+    .number()
+    .int()
+    .positive()
+    .max(100)
+    .optional()
+    .describe("a package's session to review, from prepareReview's sessions; leave it out for a single session"),
+  rate: z.number().int().min(1).max(5).optional().describe("the stars the client gave, 1 to 5, only as they said it"),
+  comment: z
+    .string()
+    .max(REVIEW_COMMENT_MAX)
+    .optional()
+    .describe("the client's comment copied exactly as they wrote it in this chat: never written, shortened, corrected or translated by you"),
 });
 
 // ─── booking inputs ───────────────────────────────────────────────────────────
@@ -591,6 +623,91 @@ export const getMyOrderOutput = z.discriminatedUnion("found", [
   z.object({ found: z.literal(false), reason: z.enum(["not_found", "limit"]) }),
 ]);
 
+// ─── review outputs ───────────────────────────────────────────────────────────
+
+// the sessions a pick lists at most
+export const MAX_REVIEW_SESSIONS = 5;
+
+// why no review card: the order checks first (not_found: not theirs or no such order; not_paid;
+// not_completed: the session isn't completed yet; too_late: past REVIEW_WINDOW_DAYS; not_allowed: a
+// center consultant or a gift they only paid for; duplicate: this session is already reviewed;
+// none: nothing to review now), then what is missing (pick_session, need_rate, need_comment),
+// comment: the comment isn't in their own messages; limit: the daily order lookups are used up
+export const REVIEW_REASONS = [
+  "not_found",
+  "not_paid",
+  "not_completed",
+  "too_late",
+  "not_allowed",
+  "duplicate",
+  "none",
+  "pick_session",
+  "need_rate",
+  "need_comment",
+  "comment",
+  "limit",
+] as const;
+export type ReviewReason = (typeof REVIEW_REASONS)[number];
+
+// one completed session the client can review
+export const reviewSession = z.object({
+  oid: z.number().int().positive(),
+  session: z.number().int().positive().max(100),
+  consultant: z.string().max(120),
+  dateLabel: z.string().max(60),
+});
+
+// the review card: what will be sent, as the client wrote it; the name shown with the review
+export const agentReviewDraft = reviewSession.extend({
+  rate: z.number().int().min(1).max(5),
+  comment: z.string().min(REVIEW_COMMENT_MIN).max(REVIEW_COMMENT_MAX),
+  name: z.string().min(1).max(12),
+});
+
+export const prepareReviewOutput = z.object({
+  review: agentReviewDraft.nullable(),
+  reason: z.enum(REVIEW_REASONS).nullable(),
+  // the sessions to pick from (pick_session), or the one being reviewed (need_rate, need_comment)
+  sessions: z.array(reviewSession).max(MAX_REVIEW_SESSIONS),
+});
+
+// the review card's تأكيد (or the client's typed «تأكيد»): the order, its session, the stars and
+// the comment; everything about the order is checked again on the server
+export const confirmReviewInput = z.object({
+  oid: z.number().int().positive().max(2_000_000_000),
+  session: z.number().int().positive().max(100),
+  rate: z.number().int().min(1).max(5),
+  comment: z.string().trim().min(REVIEW_COMMENT_MIN).max(REVIEW_COMMENT_MAX),
+});
+
+export const REVIEW_CONFIRM_REASONS = [
+  "invalid_input",
+  "sign_in",
+  "not_found",
+  "not_paid",
+  "not_completed",
+  "too_late",
+  "not_allowed",
+  "duplicate",
+  "limit",
+  "limiter_unavailable",
+  "rate_limited",
+  "server_error",
+] as const;
+export type ReviewConfirmReason = (typeof REVIEW_CONFIRM_REASONS)[number];
+
+export type ConfirmReviewResult = { ok: true } | { ok: false; reason: ReviewConfirmReason; message: string };
+
+// a typed confirm's result in its fixed reply (a data part): the review card of that session
+// shows it too. key: "oid:session"
+export type ReviewResultNote = { key: string; result: ConfirmReviewResult };
+
+/**
+ * a review card's key: one session of one order
+ * @param review the order and the session
+ */
+export const reviewKey = (review: { oid: number; session: number }) => `${review.oid}:${review.session}`;
+
 // ─── consultant inputs ────────────────────────────────────────────────────────
 
 // every consultant tool reads the session consultant's own data only: no input names a consultant
@@ -920,6 +1037,7 @@ export const AGENT_TOOL_SCHEMAS = {
   showSignIn: { input: showSignInInput, output: showSignInOutput },
   getMyOrders: { input: getMyOrdersInput, output: getMyOrdersOutput },
   getMyOrder: { input: getMyOrderInput, output: getMyOrderOutput },
+  prepareReview: { input: prepareReviewInput, output: prepareReviewOutput },
   getDayTimings: { input: getDayTimingsInput, output: getDayTimingsOutput },
   getDayOrders: { input: getDayOrdersInput, output: getDayOrdersOutput },
   getOrderLinks: { input: getOrderLinksInput, output: getOrderLinksOutput },
