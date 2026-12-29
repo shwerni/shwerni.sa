@@ -5,12 +5,18 @@ import assert from "node:assert/strict";
 import { arabicKeywords, foldArabic } from "@/lib/ai-agent/arabic";
 import {
   availabilityScore,
+  exposurePenalty,
   priceScore,
   ratingScore,
   slotLabel,
-  specialtyScore,
   totalScore,
+  whyLine,
 } from "@/lib/ai-agent/ranking";
+import { focusNeed, parseNeed, specialtyMatch } from "@/lib/ai-agent/topics";
+import { AGENT_TOPICS } from "@/constants/ai-agent/topics";
+import { EXPOSURE_PENALTY, SCORE_BAND } from "@/constants/ai-agent/limits";
+
+const keys = (topics: { key: string }[]) => topics.map((t) => t.key);
 
 describe("foldArabic", () => {
   test("folds alef forms, ta marbuta, alef maqsura, diacritics and tatweel", () => {
@@ -35,15 +41,124 @@ describe("arabicKeywords", () => {
   });
 });
 
-describe("specialtyScore", () => {
-  test("the share of the need's keywords found in specialties and title", () => {
-    assert.equal(specialtyScore("خلافات زوجية", ["الخلافات الزوجية"], "مستشار أسري"), 1);
-    assert.equal(specialtyScore("خلافات زوجية", ["القلق"], "مستشار نفسي"), 0);
-    assert.equal(specialtyScore("قلق وخلافات", ["القلق"], "مستشار"), 0.5);
+describe("parseNeed", () => {
+  test("a topic the client excludes is negative, the rest positive", () => {
+    const need = parseNeed("محتاج مساعدة في سلوك الأطفال مش الانفصال");
+    assert.deepEqual(keys(need.positive), ["children_behaviour"]);
+    assert.deepEqual(keys(need.negative), ["separation"]);
+    assert.deepEqual(keys(parseNeed("سلوك الأطفال", "الانفصال").negative), ["separation"]);
   });
 
-  test("no need: neutral", () => {
-    assert.equal(specialtyScore(undefined, ["القلق"], "مستشار"), 0.5);
+  test("a negated adjective is not an excluded topic", () => {
+    assert.deepEqual(keys(parseNeed("زوجي مو مهتم فيني").positive), ["spouse_silence"]);
+    assert.deepEqual(parseNeed("زوجي مو مهتم فيني").negative, []);
+  });
+
+  test("the longest term wins, and a word ending must be a real one", () => {
+    assert.deepEqual(keys(parseNeed("طلاق عاطفي").positive), ["emotional_divorce"]);
+    assert.deepEqual(keys(parseNeed("اختيار تخصص").positive), ["career"]);
+    assert.deepEqual(keys(parseNeed("أبي أكلم أحد").positive), []);
+  });
+
+  test("who the need is about counts only when nothing says what", () => {
+    assert.deepEqual(keys(parseNeed("أخوي مدمن").positive), ["addiction"]);
+    assert.deepEqual(keys(parseNeed("مشاكل مع زوجي").positive), ["marital_conflict"]);
+    assert.deepEqual(keys(parseNeed("زوجي").positive), ["spouse"]);
+  });
+
+  test("pills and drinking alone are not addiction; with drugs or alcohol they are", () => {
+    assert.deepEqual(keys(parseNeed("آخذ حبوب للصداع").positive), []);
+    assert.deepEqual(keys(parseNeed("زوجي يشرب كثير قهوة").positive), ["spouse"]);
+    assert.deepEqual(keys(parseNeed("أخوي ياخذ حبوب مخدرة").positive), ["addiction"]);
+    assert.deepEqual(keys(parseNeed("زوجي يشرب خمر").positive), ["addiction"]);
+    assert.deepEqual(keys(parseNeed("مسكر").positive), ["addiction"]);
+  });
+
+  test("a complex (عقدة) is never a contract; a contract still is", () => {
+    assert.ok(!keys(parseNeed("عندي عقدة نفسية").positive).includes("contracts"));
+    assert.ok(!keys(parseNeed("العقدة من الماضي").positive).includes("contracts"));
+    assert.deepEqual(keys(parseNeed("صياغة عقد إيجار").positive), ["contracts"]);
+    assert.deepEqual(keys(parseNeed("عقدي مع الشركة").positive), ["contracts"]);
+  });
+
+  test("a system (نظام) counts only with a legal word in the need", () => {
+    assert.deepEqual(keys(parseNeed("أبي أنظم نظام نومي").positive), ["sleep"]);
+    assert.deepEqual(keys(parseNeed("نظام").positive), []);
+    assert.ok(keys(parseNeed("مخالفة نظام البلدية").positive).includes("regulations"));
+    assert.ok(keys(parseNeed("قضية ضد جهة حكومية حسب الأنظمة").positive).includes("regulations"));
+  });
+
+  test("a company and a ruling are weak words; wisdom is never a ruling", () => {
+    assert.deepEqual(keys(parseNeed("مديري في الشركة يضغطني").positive), ["work_stress"]);
+    assert.deepEqual(keys(parseNeed("مشكلة مع الشركة").positive), ["company"]);
+    assert.deepEqual(keys(parseNeed("صدر حكم ضدي").positive), ["ruling"]);
+    assert.deepEqual(keys(parseNeed("أبي أتعلم الحكمة").positive), []);
+    assert.deepEqual(keys(parseNeed("تنفيذ حكم نفقة").positive).sort(), ["family_law", "litigation"]);
+  });
+
+  test("the searched category's topics first", () => {
+    const need = parseNeed("قضية حضانة عيالي ومشاكل سلوك");
+    assert.deepEqual(keys(focusNeed(need, "LAW").positive), ["family_law", "litigation"]);
+  });
+
+  test("generic words only: no topic and no words (neutral)", () => {
+    const need = parseNeed("أبغى أحجز جلسة مع مستشار أسري");
+    assert.deepEqual(need.positive, []);
+    assert.deepEqual(need.words, []);
+  });
+
+  test("every topic's specialties are unique and every topic has terms", () => {
+    for (const topic of AGENT_TOPICS) {
+      assert.ok(topic.terms.length > 0, topic.key);
+      assert.equal(new Set(topic.specialties).size, topic.specialties.length, topic.key);
+    }
+    assert.equal(new Set(AGENT_TOPICS.map((t) => t.key)).size, AGENT_TOPICS.length);
+  });
+});
+
+describe("specialtyMatch", () => {
+  const kids = parseNeed("سلوك الأطفال مش الانفصال");
+
+  test("the topic's first specialty counts most; the matched one leads the chips", () => {
+    const match = specialtyMatch(kids, ["احتواء زوجي", "العناد", "تعديل السلوك"], "مستشار");
+    assert.equal(match.score, 1);
+    assert.equal(match.matched, "تعديل السلوك");
+    assert.deepEqual(match.ordered.slice(0, 2), ["تعديل السلوك", "العناد"]);
+  });
+
+  test("the excluded topic's specialty lowers the score and goes last", () => {
+    const both = specialtyMatch(kids, ["الانفصال والطلاق", "تعديل السلوك", "احتواء زوجي"], "مستشار");
+    const only = specialtyMatch(kids, ["تعديل السلوك"], "مستشار");
+    assert.ok(only.score > both.score);
+    assert.equal(both.ordered.at(-1), "الانفصال والطلاق");
+  });
+
+  test("the title alone counts less; nothing: 0; no need: neutral", () => {
+    assert.equal(specialtyMatch(parseNeed("تربية"), [], "مستشارة تربية وأسرة").score, 0.5);
+    assert.equal(specialtyMatch(parseNeed("قلق"), ["الانفصال والطلاق"], "مستشار").score, 0);
+    assert.equal(specialtyMatch(parseNeed(undefined), ["القلق والتوتر"], "مستشار").score, 0.5);
+  });
+
+  test("a clearly better match (0.2 more) beats the most band and exposure can add", () => {
+    const strong = totalScore({ specialty: 1, availability: 0.5, rating: 0.8, price: 0.5 }) - EXPOSURE_PENALTY;
+    const weak = totalScore({ specialty: 0.8, availability: 0.5, rating: 0.8, price: 0.5 }) + SCORE_BAND;
+    assert.ok(strong > weak);
+  });
+});
+
+describe("exposurePenalty and whyLine", () => {
+  test("no penalty for a few shows, the whole penalty for many", () => {
+    assert.equal(exposurePenalty(3), 0);
+    assert.equal(exposurePenalty(500), EXPOSURE_PENALTY);
+  });
+
+  test("the matched specialty and the next free time, in the consultant's gender", () => {
+    assert.equal(
+      whyLine("تعديل السلوك", { date: "2026-12-17", time: "20:00" }, false, "2026-12-17"),
+      "متخصص في تعديل السلوك · متاح اليوم 8 م",
+    );
+    assert.equal(whyLine(null, { date: "2026-12-18", time: "09:30" }, true, "2026-12-17"), "متاحة بكرة 9:30 ص");
+    assert.equal(whyLine(null, null, true, "2026-12-17"), null);
   });
 });
 

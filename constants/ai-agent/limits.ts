@@ -104,29 +104,61 @@ export const PREVIEW_COOKIE_DAYS = 30;
 // a shorter AI_AGENT_PREVIEW_KEY counts as unset (the page stays hidden)
 export const PREVIEW_KEY_MIN_LENGTH = 16;
 
-// cards per reply
-export const MAX_CONSULTANT_CARDS = 5;
+// cards per reply. a search returns up to MAX_CONSULTANT_CARDS: the first VISIBLE_CONSULTANT_CARDS
+// show, the rest behind the «اقتراحات أكثر» chip
+export const MAX_CONSULTANT_CARDS = 6;
+export const VISIBLE_CONSULTANT_CARDS = 3;
 export const MAX_ARTICLE_CARDS = 4;
 export const MAX_OFFER_COUPONS = 5;
 
 // searchArticles: keywords taken from the client's query
 export const MAX_ARTICLE_KEYWORDS = 3;
 
-// searchConsultants: consultants read before ranking, and how many of the best get priced (more
-// when the client gave a budget, so a cheaper consultant further down still makes it). pricing
-// runs PRICING_BATCH consultants at a time
-export const CANDIDATE_POOL = 80;
+// searchConsultants: consultants read before ranking (every listable one of the category), how many
+// of the best by specialty and rating get their next free time read, and how many of the best then
+// get priced (more when the client gave a budget, so a cheaper consultant further down still makes
+// it). pricing runs PRICING_BATCH consultants at a time
+export const CANDIDATE_POOL = 400;
+export const SLOT_POOL = 80;
 export const PRICED_POOL = 10;
 export const BUDGET_PRICED_POOL = 24;
 export const PRICING_BATCH = 8;
 
-// searchConsultants ranking weights (sum 1)
+// searchConsultants ranking weights (sum 1). the specialty clearly outweighs the rest: a full match
+// against none is 0.55, more than the best availability and rating together (0.35)
 export const RANKING_WEIGHTS = {
-  specialty: 0.4,
-  availability: 0.25,
-  rating: 0.2,
-  price: 0.15,
+  specialty: 0.55,
+  availability: 0.2,
+  rating: 0.15,
+  price: 0.1,
 } as const;
+
+// the topic match (lib/ai-agent/topics.ts): a topic's first specialty counts 1, each next one
+// TOPIC_RANK_STEP less, never under TOPIC_RANK_FLOOR; only the title naming the topic counts
+// TITLE_TOPIC_SCORE; a consultant with the first specialty of a topic the client excluded ("مش
+// الانفصال") loses NEGATIVE_TOPIC_PENALTY of his specialty score
+export const TOPIC_RANK_STEP = 0.1;
+export const TOPIC_RANK_FLOOR = 0.7;
+export const TITLE_TOPIC_SCORE = 0.5;
+export const NEGATIVE_TOPIC_PENALTY = 0.3;
+
+// variety: each search adds a random 0..SCORE_BAND to every score, so consultants this close swap
+// places from one search to the next and farther ones never do
+export const SCORE_BAND = 0.04;
+
+// exposure balance: a consultant whose cards were shown more than EXPOSURE_FREE_SHOWS times in the
+// saved chats of the last EXPOSURE_DAYS days loses up to EXPOSURE_PENALTY (the whole of it from
+// EXPOSURE_FULL_SHOWS). SCORE_BAND + EXPOSURE_PENALTY (0.09) stays under a clearly better specialty
+// (0.2 more: 0.11 weighted), so neither ever puts a weaker match first. the counts are read once
+// per EXPOSURE_CACHE_MINUTES per server instance
+export const EXPOSURE_DAYS = 3;
+export const EXPOSURE_FREE_SHOWS = 5;
+export const EXPOSURE_FULL_SHOWS = 30;
+export const EXPOSURE_PENALTY = 0.05;
+export const EXPOSURE_CACHE_MINUTES = 10;
+
+// "now" (the model's soon): only consultants free within this many hours; none: the soonest anyway
+export const SOON_HOURS = 3;
 
 // rating weighted by reviews count: a consultant's rate counts as this many reviews of the
 // average rate before his own reviews (few reviews pull toward the average)

@@ -10122,3 +10122,46 @@ Four commits, one confirming build at the end.
 **Open:**
 - The dialog's first sentence still says «… في حسابك عشان ترجع لها». A guest has no account and no list to go back to. Should a guest get its own sentence?
 - Old chats saved under the old terms stay listed. Nothing new is saved, and no message is answered, until the account accepts `2026-12-29`.
+
+## 2026-12-29: AI Agent, smarter consultant recommendations
+
+**Why:** a live chat («أبغى أحجز جلسة مع مستشار أسري», then «محتاج مساعدة في سلوك الأطفال مش الانفصال») returned the same consultants, and every card showed the same 3 chips.
+
+**What the investigation found:**
+- The chips were each consultant's own specialties, but always his first 3 in database order. 21 of 80 family consultants share the same first 3.
+- The old specialty score tied at 0.925 for nearly everyone, so the order fell back to `sort_key`. «مش» also matched «مشاكل».
+- Only 80 of 230 listable family consultants were read. 118 of them have تعديل السلوك or تربية الأطفال.
+
+**Changes:**
+- **Topic map** (`constants/ai-agent/topics.ts`, matcher in `lib/ai-agent/topics.ts`): issues mapped to a category and the specialties that fit, with dialect forms.
+  - Context topics (spouse, children, relatives, company, ruling) count only when nothing else matches.
+  - Negation: «مش الانفصال» and the model's `notNeed` lower the consultants whose first specialties are the excluded topic.
+  - Approved fixes: no standalone «حبوب»/«يشرب»; «عقدة» never matches contracts; «نظام» needs a legal word nearby; «شركة» and «حكم» are context-only, and «حكمة» never matches.
+- **Ranking:** specialty 0.55, availability 0.2, rating 0.15, price 0.1. The score is the consultant's rank in each topic's list, else 0.5 when his title names it. Every listable consultant is read, then cut by specialty and rating before slots.
+- **Variety:** a random share inside a 0.04 band, and an exposure penalty up to 0.05 for consultants shown more than 5 times in the last 3 days (counted from saved chats, cids only, cached 10 minutes).
+- **No repeats:** consultants already shown in the conversation are left out, except in a name search. When none are left: note `no_more`.
+- **Cards:** the best 3 show, and the «اقتراحات أكثر» chip reveals the next 3 of the same search. Each card has a why line built from the data (the matched specialty and the next free time). The chips are the matched specialties first.
+- **Prompt:** at most 3 short questions, one per message, skipping what's known: the topic, the consultant's gender, now or a time. «الحين» or «ما يفرق» goes straight to instant booking plus consultants free within 3 hours (`soon`).
+- **Guards found by the eval:**
+  - A search with no topic (a session type alone) returns note `ask_topic` and no cards.
+  - A «no preference» gender (UNKNOWN/ANY) is dropped instead of failing the search.
+  - After the client shares a problem, the model never asks the topic again.
+
+**Files:**
+- New: `constants/ai-agent/topics.ts`, `lib/ai-agent/topics.ts`, `lib/ai-agent/recommend.ts`, `tests/ai-agent/recent-shows.test.ts`.
+- Changed: `lib/ai-agent/tools.ts`, `prompt.ts`, `ranking.ts`, `schemas.ts`; `data/ai-agent/consultants.ts` (`getAgentRecentShows`); `constants/ai-agent/limits.ts`, `copy.ts`; `components/clients/ai-agent/consultant-cards.tsx`, `consultant-agent-card.tsx`.
+- Tests and eval: `tests/ai-agent/ranking.test.ts`, `tools.test.ts`; `scripts/ai-agent-eval/scenarios/recommendation.ts` (14 scenarios).
+
+**Verified:**
+- tsc and eslint on the changed files. `npm test`: 958/958.
+- Read-only checks on real data: every specialty in the map exists, `getAgentRecentShows` runs, a children's search returns children's specialists without separation chips, and fresh runs give different top 3s.
+- `npm run eval:agent -- --only recommendation`:
+  - 3 runs: 31/42 (`2026-12-29-recommendation-reco-smarter.md`);
+  - then 1 run each after the fixes: 11, 11, 11, 13 and 13 of 14 (`-verify` to `-verify4`, `-final`).
+- `npm run build:local` passes (9.7 min; it also covers aa82372). The manifest check prints only the 4 expected `"use cache"` files.
+
+**Open:**
+- `rec-multi-turn` still fails: after «أسرية» (a type, not a topic) the model asks the gender and the topic in one reply, although the tool says to ask only the topic.
+- The admin `sort_key` no longer breaks ties; the random band does.
+- The why line's time can repeat the card's «أقرب موعد».
+- The exposure count reads saved chats only. Chats that aren't saved (consultant and admin accounts) don't count.

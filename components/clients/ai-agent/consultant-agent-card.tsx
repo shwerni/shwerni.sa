@@ -15,7 +15,7 @@ import { AUDIENCE_BADGE, bookMessage } from "@/constants/ai-agent/copy";
 import type { AgentConsultant } from "@/types/ai-agent";
 
 // icons
-import { CalendarClock, UserRound } from "lucide-react";
+import { BadgeCheck, CalendarClock, UserRound } from "lucide-react";
 
 // props
 interface Props {
@@ -59,7 +59,15 @@ export function ConsultantAgentCard({ consultant, onSend, disabled }: Props) {
         </div>
       </div>
 
-      {/* specialties */}
+      {/* why this consultant: the matched specialty and the next free time (a search's cards) */}
+      {consultant.reason && (
+        <p className="flex items-start gap-1.5 text-xs font-medium text-slate-700">
+          <BadgeCheck className="mt-px size-3.5 shrink-0 text-emerald-600" strokeWidth={1.75} />
+          <span className="line-clamp-2">{consultant.reason}</span>
+        </p>
+      )}
+
+      {/* specialties: the matched ones first */}
       {consultant.specialties.length > 0 && (
         <div className="flex flex-wrap gap-1">
           {consultant.specialties.slice(0, 3).map((s) => (

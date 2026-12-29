@@ -108,6 +108,9 @@ export const UNAVAILABLE_LINE = "المساعد غير متاح حاليًا، �
 // the message a card's book button sends
 export const bookMessage = (name: string) => `أبغى أحجز مع ${name}`;
 
+// the chip under a search's first consultant cards: opens the next ones of the same search
+export const MORE_CONSULTANTS = "اقتراحات أكثر";
+
 // the composer
 export const COMPOSER_PLACEHOLDER = "اكتب وش تحتاج…";
 

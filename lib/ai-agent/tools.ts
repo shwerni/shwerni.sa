@@ -49,10 +49,14 @@ import {
   PRICED_POOL,
   PRICING_BATCH,
   REVIEW_WINDOW_DAYS,
+  SCORE_BAND,
+  SLOT_POOL,
+  SOON_HOURS,
+  VISIBLE_CONSULTANT_CARDS,
 } from "@/constants/ai-agent/limits";
 
 // prisma types
-import { GenderPreference } from "@/lib/generated/prisma/enums";
+import { Gender, GenderPreference } from "@/lib/generated/prisma/enums";
 
 // utils
 import { riyadhDateString, timeZone } from "@/utils/date";
@@ -76,13 +80,17 @@ import {
 import {
   TIME_WINDOWS,
   availabilityScore,
+  exposurePenalty,
+  hoursUntil,
   priceScore,
   ratingScore,
   slotLabel,
-  specialtyScore,
   totalScore,
+  whyLine,
   type Slot,
 } from "@/lib/ai-agent/ranking";
+import { recentShows, shownConsultants } from "@/lib/ai-agent/recommend";
+import { focusNeed, parseNeed, specialtyMatch, type SpecialtyMatch } from "@/lib/ai-agent/topics";
 import {
   AGENT_MODE_TOOLS,
   type AgentMode,
@@ -177,7 +185,14 @@ async function startingPrices(cids: number[], tax: number) {
 const toSlot = (slot: Slot | null, today: string) =>
   slot ? { date: slot.date, time: slot.time, label: slotLabel(slot, today) } : null;
 
-// a candidate row to the card's public fields
+/**
+ * a candidate row to the card's public fields
+ * @param row the candidate
+ * @param priced his starting price
+ * @param slot his next free slot
+ * @param today riyadh today
+ * @param match a search's topic match: the matched specialties lead the chips, and the why line
+ */
 function toAgentConsultant(
   row: Pick<
     AgentCandidateRow,
@@ -186,7 +201,9 @@ function toAgentConsultant(
   priced: { price: Price; discountLabel: string | null },
   slot: Slot | null,
   today: string,
+  match?: SpecialtyMatch,
 ): AgentConsultant {
+  const reason = match ? whyLine(match.matched, slot, row.gender === Gender.FEMALE, today) : undefined;
   return {
     cid: row.cid,
     name: clip(row.name, 120),
@@ -196,7 +213,7 @@ function toAgentConsultant(
     gender: row.gender,
     audience: row.audience,
     category: row.category,
-    specialties: row.specialties.slice(0, 4).map((s) => clip(s, 80)),
+    specialties: (match?.ordered ?? row.specialties).slice(0, 4).map((s) => clip(s, 80)),
     rate: row.rate && row.rate > 0 ? Math.min(5, row.rate) : null,
     reviews: Number(row.reviews) || 0,
     years: Number(row.years) || 1,
@@ -204,6 +221,7 @@ function toAgentConsultant(
     discountLabel: priced.discountLabel,
     nextSlot: toSlot(slot, today),
     profileUrl: `/consultants/${row.cid}`,
+    ...(reason !== undefined ? { reason: reason === null ? null : clip(reason, 200) } : {}),
   };
 }
 
@@ -224,6 +242,10 @@ const consultantForModel = (c: AgentConsultant) => ({
 
 // the words of an asked name searched one by one when no one has the whole name
 const MAX_NAME_WORDS = 3;
+
+// the cards behind the «اقتراحات أكثر» chip: the client opens them without a message
+const MORE_INSTRUCTION =
+  "The client sees the cards in consultants; the ones in more are behind the «اقتراحات أكثر» chip under them, opened by the client without a message. Never mention or name the ones in more unless the client asks about one of them. When the client asks for more or other suggestions (اقتراحات أكثر، غيرهم، فيه غيرهم؟), call searchConsultants again with the same input: it never repeats a consultant already shown.";
 
 // a consultant who serves one gender only: said before booking, and a clear mismatch is never booked
 const AUDIENCE_INSTRUCTION =
@@ -251,8 +273,15 @@ function searchInstruction(note: AgentSearchNote | null, shown: number): string 
     return "No consultant has exactly the name the client asked for; these cards share part of it. Say so in one line and ask one question: is one of them the one they meant? Never search that name again.";
   if (note === "name_not_found")
     return "No consultant has the name the client asked for. Say so in one line and ask once which kind of session they need. Never search that name again.";
-  if (shown > 1)
-    return "The cards show these consultants with their names. Don't list or repeat the names in your text: one short line and the one question أي واحد يناسبك؟ with no other question after it.";
+  if (note === "ask_topic")
+    return "No topic yet, so no consultants are shown. Your whole reply is one short line ending with the Flow's question 1: وش الموضوع باختصار؟ Never ask the consultant's gender or the time in this reply, and give no advice. If the client already refused to say it, or said anyone will do, search again with soon true.";
+  if (note === "no_more")
+    return "Every consultant who fits this search was already shown in this conversation (the earlier cards). Say so in one line and ask one question: whether one of the earlier ones suits them, or a different day, time or consultant gender.";
+  const cards =
+    "The cards show these consultants with their names. Don't list or repeat the names in your text: one short line and the one question أي واحد يناسبك؟ with no other question after it.";
+  if (note === "not_soon")
+    return `No one is free within the next few hours; these cards have the soonest times. Say so in that line; the instant booking card (getServices with "instant") is the way to a session right now. ${cards}`;
+  if (shown > 1) return cards;
   if (shown === 1)
     return "The card shows this consultant. If you name the consultant, copy the name exactly from the name field. nextSlot is only the earliest free time: if the client named a day or time, call getAvailableTimes with it now, and never call that time taken without it.";
   return null;
@@ -336,7 +365,15 @@ export const searchConsultantsModelInput = jsonSchema<z.infer<typeof searchConsu
   },
   {
     validate: (value) => {
-      const parsed = searchConsultantsInput.safeParse(value);
+      // "no preference" for the consultant's gender written as a value (UNKNOWN, like clientGender)
+      // is no gender filter, never a failed search
+      const v = value as { gender?: unknown } | null;
+      let input = value;
+      if (v && typeof v === "object" && ["UNKNOWN", "ANY", "BOTH", null].includes(v.gender as string | null)) {
+        input = { ...v };
+        delete (input as { gender?: unknown }).gender;
+      }
+      const parsed = searchConsultantsInput.safeParse(input);
       return parsed.success ? { success: true, value: parsed.data } : { success: false, error: parsed.error };
     },
   },
@@ -353,6 +390,7 @@ const slotsForModel = (slots: { date: string; time: string; label: string }[]) =
  * @param options.orders where the order tools read (the database; the eval passes in-memory orders)
  * @param options.consultant where the consultant tools read (the database; the eval passes
  * in-memory data)
+ * @param options.random the search's random share of SCORE_BAND, 0..1 (tests pass a fixed one)
  */
 export function createAgentTools(
   client: AgentClient | null = null,
@@ -360,7 +398,13 @@ export function createAgentTools(
     orders = dbOrderSource,
     consultant = dbConsultantSource,
     changes = dbChangeSource,
-  }: { orders?: AgentOrderSource; consultant?: AgentConsultantSource; changes?: AgentChangeSource } = {},
+    random = Math.random,
+  }: {
+    orders?: AgentOrderSource;
+    consultant?: AgentConsultantSource;
+    changes?: AgentChangeSource;
+    random?: () => number;
+  } = {},
 ) {
   let searches = 0;
   let prepares = 0;
@@ -368,20 +412,31 @@ export function createAgentTools(
   return {
     searchConsultants: tool({
       description:
-        "Find up to 5 listable Shwerni consultants for the client, ranked by specialty match, availability, rating and budget. Call it as soon as the session type (category) or the need is known. Set clientGender from the client's own words every time (زوجي → FEMALE, زوجتي → MALE, otherwise UNKNOWN). The cards show photo, price, discount and next time to the client.",
+        "Find listable Shwerni consultants for the client, ranked by how well their specialties fit the topic, then availability, rating and budget. The client sees the best 3 and can open 3 more. Set clientGender from the client's own words every time (زوجي → FEMALE, زوجتي → MALE, otherwise UNKNOWN). The cards show photo, price, discount, why each fits and the next time to the client.",
       inputSchema: searchConsultantsModelInput,
       outputSchema: searchConsultantsOutput,
-      execute: async (input) => {
+      execute: async (input, { messages }) => {
         searches += 1;
         if (searches > MAX_SEARCH_CONSULTANTS_CALLS)
           return { consultants: [], note: "search_limit" as const };
 
+        // the topic: what the need is about and what the client said it is not about
+        const parsed = parseNeed(input.need, input.notNeed);
+
+        // the Flow asks the topic before any card: no topic, no name and no "now / anyone" (soon)
+        // shows no one yet, and the model asks the question instead
+        if (!input.name && !input.soon && !input.notNeed && parsed.positive.length === 0 && parsed.words.length === 0)
+          return { consultants: [], note: "ask_topic" as const };
+
         // a name is a name: neither the category the model guessed nor the client's gender hides
-        // the consultant asked for (a mismatch is told to the model instead, toModelOutput)
+        // the consultant asked for (a mismatch is told to the model instead, toModelOutput). no
+        // category from the model: the first topic's
         const clientGender = input.clientGender === "UNKNOWN" ? undefined : input.clientGender;
         const filters = { gender: input.gender, limit: CANDIDATE_POOL };
+        const category = input.category ?? parsed.positive[0]?.category;
+        const need = focusNeed(parsed, category);
         let rows = await getAgentCandidates(
-          input.name ? { ...filters, name: input.name } : { ...filters, clientGender, category: input.category },
+          input.name ? { ...filters, name: input.name } : { ...filters, clientGender, category },
         );
         // no one has that name: the closest are those sharing one of its words (3 letters or more)
         let nameNote: "name_close" | null = null;
@@ -399,31 +454,62 @@ export function createAgentTools(
         }
         if (rows.length === 0) return { consultants: [], note: "no_match" as const };
 
+        // a new search never shows a consultant this conversation already showed (a name search
+        // does: the client asked for that one)
+        if (!input.name) {
+          const shown = shownConsultants(messages);
+          rows = rows.filter((r) => !shown.has(r.cid));
+          if (rows.length === 0) return { consultants: [], note: "no_more" as const };
+        }
+
+        // each consultant's fixed share of the score for this search: a random 0..SCORE_BAND (close
+        // scores swap places between searches) less his exposure penalty (shown very often lately)
+        const shows = await recentShows();
+        const { iso: now, date: today } = timeZone();
+        const rated = rows.filter((r) => r.rate && r.rate > 0);
+        const average = rated.length > 0 ? rated.reduce((s, r) => s + (r.rate ?? 0), 0) / rated.length : 4;
+        const scored = rows.map((row) => {
+          const match = specialtyMatch(need, row.specialties, row.title);
+          return {
+            row,
+            match,
+            specialty: match.score,
+            rating: ratingScore(row.rate, Number(row.reviews) || 0, average),
+            share: random() * SCORE_BAND - exposurePenalty(shows.get(row.cid) ?? 0),
+          };
+        });
+
+        // first cut: specialty and rating (availability and price neutral), the best SLOT_POOL
+        const best = scored
+          .map((s) => ({ ...s, cut: totalScore({ ...s, availability: 0.5, price: 0.5 }) + s.share }))
+          .sort((a, b) => b.cut - a.cut)
+          .slice(0, SLOT_POOL);
+
         // next free slot, inside the asked days and hours when there are any
         const windowed = (input.weekdays?.length ?? 0) > 0 || !!input.timeWindow;
         const bounds = input.timeWindow ? TIME_WINDOWS[input.timeWindow] : { from: null, to: null };
         const slots = await getAgentNextSlots(
-          rows.map((r) => r.cid),
+          best.map((b) => b.row.cid),
           { weekdays: input.weekdays, from: bounds.from, to: bounds.to },
         );
         const slotOf = new Map<number, Slot>();
         for (const s of slots) if (s.date && s.time) slotOf.set(s.cid, { date: s.date, time: s.time });
 
-        const pool = windowed ? rows.filter((r) => slotOf.has(r.cid)) : rows;
+        let pool = windowed ? best.filter((b) => slotOf.has(b.row.cid)) : best;
         if (pool.length === 0) return { consultants: [], note: "no_slot_in_window" as const };
 
+        // "now": only those free within SOON_HOURS; none: the soonest anyway, said to the model
+        let soonNote: "not_soon" | null = null;
+        if (input.soon) {
+          const soon = pool.filter((b) => (hoursUntil(slotOf.get(b.row.cid) ?? null, now) ?? Infinity) <= SOON_HOURS);
+          if (soon.length > 0) pool = soon;
+          else soonNote = "not_soon";
+        }
+
         // first pass: specialty, availability and rating (no price yet)
-        const { iso: now, date: today } = timeZone();
-        const rated = pool.filter((r) => r.rate && r.rate > 0);
-        const average = rated.length > 0 ? rated.reduce((s, r) => s + (r.rate ?? 0), 0) / rated.length : 4;
         const first = pool
-          .map((row) => ({
-            row,
-            specialty: specialtyScore(input.need, row.specialties, row.title),
-            availability: availabilityScore(slotOf.get(row.cid) ?? null, now),
-            rating: ratingScore(row.rate, Number(row.reviews) || 0, average),
-          }))
-          .sort((a, b) => totalScore({ ...b, price: 0.5 }) - totalScore({ ...a, price: 0.5 }))
+          .map((b) => ({ ...b, availability: availabilityScore(slotOf.get(b.row.cid) ?? null, now) }))
+          .sort((a, b) => totalScore({ ...b, price: 0.5 }) + b.share - (totalScore({ ...a, price: 0.5 }) + a.share))
           .slice(0, input.maxPrice !== undefined ? BUDGET_PRICED_POOL : PRICED_POOL);
 
         // second pass: the starting price (campaign applied), the budget, the price fit
@@ -431,7 +517,8 @@ export function createAgentTools(
         const prices = await startingPrices(first.map((f) => f.row.cid), finance.tax);
         let ranked = first.map((f) => {
           const priced = prices.get(f.row.cid) ?? { price: null, discountLabel: null };
-          return { ...f, priced, score: totalScore({ ...f, price: priceScore(priced.price?.withTax ?? null, input.maxPrice) }) };
+          const price = priceScore(priced.price?.withTax ?? null, input.maxPrice);
+          return { ...f, priced, score: totalScore({ ...f, price }) + f.share };
         });
         if (input.maxPrice !== undefined) {
           ranked = ranked.filter((r) => r.priced.price !== null && r.priced.price.withTax <= input.maxPrice!);
@@ -441,18 +528,22 @@ export function createAgentTools(
         const consultants = ranked
           .sort((a, b) => b.score - a.score)
           .slice(0, MAX_CONSULTANT_CARDS)
-          .map((r) => toAgentConsultant(r.row, r.priced, slotOf.get(r.row.cid) ?? null, today));
+          .map((r) => toAgentConsultant(r.row, r.priced, slotOf.get(r.row.cid) ?? null, today, r.match));
 
-        return { consultants, note: nameNote };
+        return { consultants, note: nameNote ?? soonNote };
       },
       toModelOutput: ({ input, output }) => ({
         type: "json",
         value: {
           note: output.note,
           budgetApplied: input.maxPrice !== undefined,
-          consultants: output.consultants.map(consultantForModel),
-          ...(searchInstruction(output.note, output.consultants.length)
-            ? { instruction: searchInstruction(output.note, output.consultants.length) }
+          // the cards the client sees, then the ones behind «اقتراحات أكثر»
+          consultants: output.consultants.slice(0, VISIBLE_CONSULTANT_CARDS).map(consultantForModel),
+          ...(output.consultants.length > VISIBLE_CONSULTANT_CARDS
+            ? { more: output.consultants.slice(VISIBLE_CONSULTANT_CARDS).map(consultantForModel), moreCards: MORE_INSTRUCTION }
+            : {}),
+          ...(searchInstruction(output.note, Math.min(output.consultants.length, VISIBLE_CONSULTANT_CARDS))
+            ? { instruction: searchInstruction(output.note, Math.min(output.consultants.length, VISIBLE_CONSULTANT_CARDS)) }
             : {}),
           // a name search keeps a consultant who doesn't serve the client: the model says so
           ...(audienceMismatch(input.clientGender, output.consultants).length > 0

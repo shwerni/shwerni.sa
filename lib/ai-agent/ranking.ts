@@ -1,5 +1,6 @@
 // shwerni ai agent: searchConsultants ranking and slot labels. pure (no server imports), so the
-// scores are tested on their own (tests/ai-agent/ranking.test.ts)
+// scores are tested on their own (tests/ai-agent/ranking.test.ts). the specialty score is the
+// topic match (lib/ai-agent/topics.ts)
 
 // packages
 import { addDays, differenceInMinutes, format, parse } from "date-fns";
@@ -8,10 +9,13 @@ import { addDays, differenceInMinutes, format, parse } from "date-fns";
 import { getDayName, timeToArabic } from "@/utils/date";
 
 // constants
-import { RANKING_WEIGHTS, RATING_PRIOR_REVIEWS } from "@/constants/ai-agent/limits";
-
-// lib
-import { arabicKeywords, foldArabic } from "@/lib/ai-agent/arabic";
+import {
+  EXPOSURE_FREE_SHOWS,
+  EXPOSURE_FULL_SHOWS,
+  EXPOSURE_PENALTY,
+  RANKING_WEIGHTS,
+  RATING_PRIOR_REVIEWS,
+} from "@/constants/ai-agent/limits";
 
 // a "yyyy-MM-dd" + "HH:mm" slot
 export type Slot = { date: string; time: string };
@@ -28,18 +32,52 @@ export const TIME_WINDOWS = {
 export type TimeWindow = keyof typeof TIME_WINDOWS;
 
 /**
- * how well a consultant's specialties and title cover the client's need: the share of the need's
- * keywords found in them, 0..1. no need words: 0.5 (neutral)
- * @param need the client's need in his words
- * @param specialties the consultant's specialty names
- * @param title the consultant's title
+ * hours from now to a slot (0 when it already started); null without a slot
+ * @param slot riyadh wall-clock
+ * @param now riyadh now as a wall-clock date (timeZone().iso)
  */
-export function specialtyScore(need: string | undefined, specialties: string[], title: string): number {
-  const words = need ? arabicKeywords(need) : [];
-  if (words.length === 0) return 0.5;
-  const haystack = foldArabic([...specialties, title].join(" "));
-  const hits = words.filter((w) => haystack.includes(w)).length;
-  return hits / words.length;
+export function hoursUntil(slot: Slot | null, now: Date): number | null {
+  if (!slot) return null;
+  const at = parse(`${slot.date} ${slot.time}`, "yyyy-MM-dd HH:mm", now);
+  if (Number.isNaN(at.getTime())) return null;
+  return Math.max(0, differenceInMinutes(at, now) / 60);
+}
+
+/**
+ * exposure balance: nothing up to EXPOSURE_FREE_SHOWS recent shows, then rising evenly to
+ * EXPOSURE_PENALTY at EXPOSURE_FULL_SHOWS
+ * @param shows his cards shown in the saved chats of the last EXPOSURE_DAYS days
+ */
+export function exposurePenalty(shows: number): number {
+  if (shows <= EXPOSURE_FREE_SHOWS) return 0;
+  return EXPOSURE_PENALTY * Math.min(1, (shows - EXPOSURE_FREE_SHOWS) / (EXPOSURE_FULL_SHOWS - EXPOSURE_FREE_SHOWS));
+}
+
+/**
+ * the card's why line, from the data only: the specialty that matched and the next free time, e.g.
+ * "متخصص في تعديل السلوك · متاح اليوم 8 م". null when there is neither
+ * @param matched his specialty that matched the need (specialtyMatch), or null
+ * @param slot his next free slot, or null
+ * @param female the consultant is a woman (متخصصة، متاحة)
+ * @param today riyadh today, "yyyy-MM-dd"
+ */
+export function whyLine(matched: string | null, slot: Slot | null, female: boolean, today: string): string | null {
+  const parts = [
+    matched ? `${female ? "متخصصة" : "متخصص"} في ${matched}` : null,
+    slot ? `${female ? "متاحة" : "متاح"} ${shortSlot(slot, today)}` : null,
+  ].filter(Boolean);
+  return parts.length > 0 ? parts.join(" · ") : null;
+}
+
+// a slot in a few words: "اليوم 8 م", "بكرة 9:30 ص", "الأحد 4 م"
+function shortSlot(slot: Slot, today: string): string {
+  const [h, m] = slot.time.split(":").map(Number);
+  const hour = h % 12 === 0 ? 12 : h % 12;
+  const time = `${hour}${m ? `:${String(m).padStart(2, "0")}` : ""} ${h < 12 ? "ص" : "م"}`;
+  if (slot.date === today) return `اليوم ${time}`;
+  const tomorrow = format(addDays(parse(today, "yyyy-MM-dd", new Date()), 1), "yyyy-MM-dd");
+  if (slot.date === tomorrow) return `بكرة ${time}`;
+  return `${getDayName(slot.date)} ${time}`;
 }
 
 /**

@@ -69,6 +69,7 @@ stubModule("@/data/ai-agent/consultants", {
     return world.rowsFor ? world.rowsFor(filters) : world.rows;
   },
   getAgentNextSlots: async () => world.slots,
+  getAgentRecentShows: async () => [],
 });
 stubModule("@/data/event", {
   resolveConsultantPricing: async (cid: number) => {
@@ -101,9 +102,10 @@ const {
 } = require("@/lib/ai-agent/schemas");
 const { MAX_OFFER_COUPONS, MAX_TOOL_STEPS } = require("@/constants/ai-agent/limits");
 
-// a tool's execute, as the sdk calls it
-const run = (tools: any, name: string, input: unknown) =>
-  tools[name].execute(input, { toolCallId: "t1", messages: [] });
+// a tool's execute, as the sdk calls it. a search gets a topic unless the test gives its own (no
+// topic, name or soon is the ask_topic note, tested on its own)
+const run = (tools: any, name: string, input: any) =>
+  tools[name].execute(name === "searchConsultants" ? { need: "قلق", ...input } : input, { toolCallId: "t1", messages: [] });
 
 beforeEach(() => {
   world.rows = [row(1), row(2)];
@@ -168,11 +170,52 @@ describe("searchConsultants", () => {
     assert.equal(result.consultants[0].cid, 2);
   });
 
-  test("returns public fields only, in the schema's shape, at most five", async () => {
+  test("no topic, name or soon: ask_topic, no database read, and the model asks the topic", async () => {
+    const tools = createAgentTools();
+    const exec = (input: any) => tools.searchConsultants.execute(input, { toolCallId: "t1", messages: [] });
+    const output = await exec({ category: "FAMILY", need: "مستشارة أسرية", gender: "FEMALE" });
+    assert.deepEqual(output, { consultants: [], note: "ask_topic" });
+    assert.equal(world.candidateReads, 0);
+    const view = await tools.searchConsultants.toModelOutput({ toolCallId: "t1", input: {}, output });
+    assert.ok(view.value.instruction.includes("وش الموضوع باختصار؟"));
+
+    // "now / anyone" or a name searches without a topic
+    assert.notEqual((await exec({ category: "FAMILY", soon: true })).note, "ask_topic");
+    assert.notEqual((await createAgentTools().searchConsultants.execute({ name: "مستشار 1" }, { toolCallId: "t1", messages: [] })).note, "ask_topic");
+  });
+
+  test("a consultant this conversation already showed is never shown again; none left: no_more", async () => {
+    world.rows = [row(1), row(2), row(3)];
+    world.costs = { 1: 100, 2: 100, 3: 100 };
+    const earlier = {
+      role: "tool",
+      content: [
+        {
+          type: "tool-result",
+          toolCallId: "t0",
+          toolName: "searchConsultants",
+          output: { type: "json", value: { consultants: [{ cid: 1 }], more: [{ cid: 2 }] } },
+        },
+      ],
+    };
+    const tools = createAgentTools();
+    const result = await tools.searchConsultants.execute({ need: "قلق" }, { toolCallId: "t1", messages: [earlier] });
+    assert.deepEqual(result.consultants.map((c: any) => c.cid), [3]);
+
+    world.rows = [row(1), row(2)];
+    const none = await createAgentTools().searchConsultants.execute({ need: "قلق" }, { toolCallId: "t1", messages: [earlier] });
+    assert.deepEqual(none, { consultants: [], note: "no_more" });
+
+    // a name search still finds the one asked for
+    const named = await createAgentTools().searchConsultants.execute({ name: "مستشار 1" }, { toolCallId: "t1", messages: [earlier] });
+    assert.ok(named.consultants.some((c: any) => c.cid === 1));
+  });
+
+  test("returns public fields only, in the schema's shape, at most six", async () => {
     world.rows = Array.from({ length: 8 }, (_, i) => ({ ...row(i + 1), phone: "0500000000", commission: 60 }) as any);
     world.costs = Object.fromEntries(world.rows.map((r) => [r.cid, 150]));
     const result = await run(createAgentTools(), "searchConsultants", {});
-    assert.equal(result.consultants.length, 5);
+    assert.equal(result.consultants.length, 6);
     assert.equal(searchConsultantsOutput.safeParse(result).success, true);
     for (const c of result.consultants) {
       assert.equal("phone" in c, false);
@@ -227,6 +270,14 @@ describe("searchConsultants", () => {
     assert.equal(parsed.value.clientGender, "UNKNOWN");
     assert.equal((await schema.validate({ category: "FAMILY", clientGender: "OTHER" })).success, false);
     assert.ok((await schema.jsonSchema).required.includes("clientGender"));
+
+    // "no preference" written as a consultant gender is no filter, never a failed search
+    for (const gender of ["UNKNOWN", "ANY", "BOTH", null]) {
+      const loose = await schema.validate({ category: "FAMILY", clientGender: "UNKNOWN", gender });
+      assert.equal(loose.success, true, String(gender));
+      assert.equal(loose.value.gender, undefined);
+    }
+    assert.equal((await schema.validate({ category: "FAMILY", clientGender: "UNKNOWN", gender: "OTHER" })).success, false);
 
     // the validated input runs the search like an explicit UNKNOWN
     await run(createAgentTools(), "searchConsultants", parsed.value);

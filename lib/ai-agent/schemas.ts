@@ -128,7 +128,20 @@ export const searchConsultantsInput = z.object({
     .string()
     .max(100)
     .optional()
-    .describe("the client's need in 2-6 arabic words from his own message, e.g. خلافات زوجية، قلق، طلاق"),
+    .describe(
+      "the topic in 2-6 arabic words from the client's own words, e.g. سلوك الأطفال، خلافات زوجية، قلق، حضانة. when they changed or narrowed it, only the new topic",
+    ),
+  notNeed: z
+    .string()
+    .max(60)
+    .optional()
+    .describe(
+      "only when the client said what it is NOT about or corrected the topic (مش الانفصال، أقصد … مو …): the excluded topic in 1-3 words, e.g. الانفصال",
+    ),
+  soon: z
+    .boolean()
+    .optional()
+    .describe("true when the client wants a session now or as soon as possible (الحين، بسرعة، أقرب وقت، اليوم ضروري)"),
   name: z
     .string()
     .max(60)
@@ -137,7 +150,9 @@ export const searchConsultantsInput = z.object({
   gender: z
     .nativeEnum(Gender)
     .optional()
-    .describe("the consultant's gender, only when the client asked for one (مستشار رجّال → MALE, مستشارة / امرأة → FEMALE)"),
+    .describe(
+      "the consultant's gender, only when the client asked for one (مستشار رجّال → MALE, مستشارة / امرأة → FEMALE); leave it out when they have no preference",
+    ),
   // UNKNOWN unless the client's own words make it clear. a call that skips it still searches
   // (UNKNOWN); the model's json schema still lists it as required, so it decides every time
   // (tools.ts searchConsultantsModelInput)
@@ -291,15 +306,31 @@ export const agentConsultant = z.object({
   discountLabel: z.string().max(120).nullable(),
   nextSlot: slot.nullable(),
   profileUrl: z.string().regex(/^\/consultants\/\d+$/),
+  // the card's why line, built by code from the matched specialty and the next free time (a search's
+  // cards; cards saved before it have none)
+  reason: z.string().max(200).nullable().optional(),
 });
 
 export const searchConsultantsOutput = z.object({
+  // the best first: the page shows VISIBLE_CONSULTANT_CARDS, the rest behind «اقتراحات أكثر»
   consultants: z.array(agentConsultant).max(MAX_CONSULTANT_CARDS),
   // no_match: no listable consultant fits; no_slot_in_window: none free in the asked days/hours;
   // over_budget: none within the budget; search_limit: this request already searched enough;
-  // name_close: no consultant has the asked name, these share a word of it; name_not_found: none
+  // name_close: no consultant has the asked name, these share a word of it; name_not_found: none;
+  // no_more: every one who fits was already shown in this conversation; not_soon: none is free
+  // within SOON_HOURS, these are the soonest; ask_topic: no topic yet (the Flow's first question)
   note: z
-    .enum(["no_match", "no_slot_in_window", "over_budget", "search_limit", "name_close", "name_not_found"])
+    .enum([
+      "ask_topic",
+      "no_match",
+      "no_slot_in_window",
+      "over_budget",
+      "search_limit",
+      "name_close",
+      "name_not_found",
+      "no_more",
+      "not_soon",
+    ])
     .nullable(),
 });
 

@@ -180,6 +180,32 @@ export async function getAgentNextSlots(cids: number[], window: SlotWindow): Pro
 }
 
 /**
+ * how often each consultant's card was shown lately: the first `visible` cards of every saved
+ * searchConsultants reply of the last `days` days, counted by cid. reads only the cards' cids,
+ * never a message's text or who it belongs to
+ * @param days the window, in days back from now
+ * @param visible the cards a reply shows before «اقتراحات أكثر»
+ */
+export async function getAgentRecentShows(days: number, visible: number): Promise<{ cid: number; shows: number }[]> {
+  return prisma.$queryRaw<{ cid: number; shows: number }[]>`
+    SELECT (c.card->>'cid')::int AS cid, COUNT(*)::int AS shows
+    FROM "ai_agent_messages" m
+    CROSS JOIN LATERAL jsonb_array_elements(
+      CASE WHEN jsonb_typeof(m.parts) = 'array' THEN m.parts ELSE '[]'::jsonb END
+    ) AS p(part)
+    CROSS JOIN LATERAL jsonb_array_elements(
+      CASE WHEN jsonb_typeof(p.part->'output'->'consultants') = 'array' THEN p.part->'output'->'consultants' ELSE '[]'::jsonb END
+    ) WITH ORDINALITY AS c(card, n)
+    WHERE m."createdAt" >= now() - make_interval(days => ${days}::int)
+      AND m.role = 'ASSISTANT'::"AiAgentRole"
+      AND p.part->>'type' = 'tool-searchConsultants'
+      AND c.n <= ${visible}::int
+      AND (c.card->>'cid') ~ '^[0-9]+$'
+    GROUP BY 1
+  `;
+}
+
+/**
  * a consultant the agent may book: listable on the platform (the same clause as the lists: status
  * on, PUBLISHED, APPROVED, no center). null for anyone else
  * @param cid the consultant's id from a tool input or a draft
