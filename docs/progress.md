@@ -10165,3 +10165,18 @@ Four commits, one confirming build at the end.
 - The admin `sort_key` no longer breaks ties; the random band does.
 - The why line's time can repeat the card's «أقرب موعد».
 - The exposure count reads saved chats only. Chats that aren't saved (consultant and admin accounts) don't count.
+
+**Follow-up (e4b4aee):** the why line shows only the matched specialty; the time is already in «أقرب موعد».
+
+## 2026-12-29: website Pay, the session count comes from the server
+
+**Why:** `reserveConsultant` stored `sessionCount` and `session` from the browser form. `Pay` checked the package's price and owner, but not its count, so an edited form could buy a 3-session package with `sessions: 10`. A single session sent as `MULTIPLE` with `sessions: 10` would also get 9 more sessions from the next-session page (`nextSessionDuration` falls back to the first session's length). In the database, 1 of 366 package orders has a different count (oid 18242: 5 on a 10-session package, payment REFUSED).
+
+**Change** (`handlers/admin/order/payment.ts`, `Pay`, consultant orders only): the same rule as the app's create route.
+- A package: `sessions` from `packageSessionCount`, `MULTIPLE`, 45 minutes. A missing package stops with «الباقة غير متاحة حالياً» (step `package`).
+- No package: `ONCE`, 1 session, the form's duration (quoteBooking already checked it).
+- The price, the UI and the flow don't change: the website's forms already send these values.
+
+**Verified:** tsc and eslint. `npm test`: 960/960. The two new tests in `tests/pricing/package-rules.test.ts` fail on the old code.
+
+**Open:** programs have the same pattern. `reserveProgram` stores `sessions` and the duration from the form, not from `Program.sessions` / `Program.duration`. I haven't changed it.

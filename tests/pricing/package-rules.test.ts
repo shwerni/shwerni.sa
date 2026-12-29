@@ -23,6 +23,8 @@ const world = {
   meetings: [] as string[],
   sql: [] as string[],
   order: null as any,
+  // the last order.create's data (the sessions Pay stores)
+  created: null as any,
   maxDiscount: 40,
 };
 
@@ -67,6 +69,7 @@ const tx: any = {
   package: packageDb,
   order: {
     create: async ({ data }: any) => {
+      world.created = data;
       world.meetings.push(data.meeting.create.duration);
       return { oid: 900, ...data, payment: { id: "pay-900", ...data.payment.create }, meeting: [{ mid: "m900", session: 1 }], consultant: { userId: null, name: "c", phone: "" } };
     },
@@ -166,6 +169,7 @@ beforeEach(() => {
   world.meetings = [];
   world.sql = [];
   world.order = null;
+  world.created = null;
   world.maxDiscount = 40;
 });
 
@@ -254,6 +258,25 @@ describe("the disable-all-packages switch", () => {
     assert.equal((await res.json()).packagesDisabled, true);
     assert.equal(world.consultant.packagesDisabled, true);
     assert.equal((await ownerRoute.PATCH(appRequest("https://x/api", "PATCH", { disabled: "yes" }), ctx)).status, 400);
+  });
+});
+
+describe("website Pay: the sessions come from the server", () => {
+  test("a form with sessions 10 on a 3-session package stores 3 sessions of 45 minutes", async () => {
+    const out = await pay({ ...packageBooking(), sessions: 10, duration: "60" });
+    assert.equal(out.charged, withTax(300), "the 3-session package's price");
+    assert.equal(world.created.sessionCount, 3);
+    assert.equal(world.created.session, "MULTIPLE");
+    assert.equal(world.created.packageId, "pkg-3");
+    assert.deepEqual(world.meetings, ["45"]);
+  });
+
+  test("a single session marked MULTIPLE with 10 sessions stores one session", async () => {
+    const out = await pay({ ...packageBooking(), package: null, sessionType: "MULTIPLE", sessions: 10, duration: "30" });
+    assert.equal(out.charged, withTax(150), "the 30-minute price");
+    assert.equal(world.created.sessionCount, 1);
+    assert.equal(world.created.session, "ONCE");
+    assert.deepEqual(world.meetings, ["30"]);
   });
 });
 

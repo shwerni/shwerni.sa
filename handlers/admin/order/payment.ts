@@ -44,6 +44,7 @@ import { CheckIsBlocked } from "@/data/blocked";
 import { createNewMeeting } from "@/data/rooms";
 import { reserveProgram } from "@/data/order/program";
 import { reserveConsultant } from "@/data/order/reserveation";
+import { packageSessionCount } from "@/data/mobile/booking";
 import { quoteBooking } from "@/handlers/admin/order/booking-quote";
 import {
   mobileNotifyOrderConfirmed,
@@ -96,6 +97,7 @@ import {
   INSTANT_LIMIT_WINDOW_MS,
   instantIpRateKey,
 } from "@/constants/instant";
+import { PACKAGE_SESSION_MINUTES } from "@/constants/pricing";
 
 // how a payment became PAID. the webhooks pass nothing (every default is the old behaviour).
 // notifications: false sends nothing to the client, the consultant or the admin new-order
@@ -623,6 +625,29 @@ export async function Pay(
   const { finance, base, cost, total } = quote;
 
   // ---------------------------------------------------------------
+  // 3b. a consultant booking's sessions come from the server, never the form (the app's create
+  //     route does the same): a package's own count, 45 minutes each; otherwise one session. the
+  //     next-session page allows as many sessions as the order stores
+  // ---------------------------------------------------------------
+  let sessions: Pick<ReservationFormType, "sessionType" | "sessions" | "duration"> | null = null;
+  if (data.order === "consultant") {
+    const form = data as ReservationFormType;
+    if (form.package) {
+      const count = await packageSessionCount(form.package);
+      if (!count) {
+        return { state: false, step: "package", message: "الباقة غير متاحة حالياً" };
+      }
+      sessions = {
+        sessionType: SessionType.MULTIPLE,
+        sessions: count,
+        duration: String(PACKAGE_SESSION_MINUTES),
+      };
+    } else {
+      sessions = { sessionType: SessionType.ONCE, sessions: 1, duration: form.duration };
+    }
+  }
+
+  // ---------------------------------------------------------------
   // 4. create the order — tax + commission passed in, never re-read
   //    from the client's `data`
   // ---------------------------------------------------------------
@@ -634,7 +659,7 @@ export async function Pay(
 
   if (data.order === "consultant")
     result = await reserveConsultant(
-      data as ReservationFormType,
+      { ...(data as ReservationFormType), ...sessions },
       cost,
       TAX_PERCENT,
       finance.commission,
