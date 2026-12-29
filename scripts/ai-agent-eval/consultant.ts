@@ -38,6 +38,13 @@ export const EVAL_CONSULTANT_ORDERS = {
   other: 910199,
 } as const;
 
+// his numbers this month and last month, and this month's dues (made up)
+export const EVAL_CONSULTANT_MONTHS = {
+  current: { paidBookings: 7, completedSessions: 5, reviews: 2, averageRating: 4.5 },
+  previous: { paidBookings: 4, completedSessions: 4, reviews: 0, averageRating: null },
+} as const;
+export const EVAL_CONSULTANT_DUES = { orders: 7, share: 1260.5 } as const;
+
 // his weekly times: the same on every weekday
 const WEEKLY_TIMES = ["10:00", "10:30", "17:00", "18:00", "19:00", "20:00", "21:00"];
 
@@ -113,6 +120,13 @@ export const evalConsultantSource: AgentConsultantSource = {
       .map((o) => ({ ...o, meetings: o.meetings.filter((m) => m.date === date) }))
       .filter((o) => o.meetings.length > 0),
   order: async (cid, oid) => orders().find((o) => o.cid === cid && o.oid === oid) ?? null,
+  month: async (cid, month) =>
+    cid !== EVAL_CONSULTANT_CID
+      ? { paidBookings: 0, completedSessions: 0, reviews: 0, averageRating: null }
+      : month === timeZone().date.slice(0, 7)
+        ? EVAL_CONSULTANT_MONTHS.current
+        : EVAL_CONSULTANT_MONTHS.previous,
+  dues: async (cid) => (cid === EVAL_CONSULTANT_CID ? EVAL_CONSULTANT_DUES : { orders: 0, share: 0 }),
 };
 
 // ─── the change cards (in memory; the eval never confirms one) ────────────────

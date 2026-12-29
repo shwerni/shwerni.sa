@@ -47,6 +47,7 @@ export const TOOL_STATUS: Record<string, string> = {
   getDayTimings: "لحظة، أجهّز المواقيت…",
   getDayOrders: "لحظة، أجهّز الجلسات…",
   getOrderLinks: "لحظة، أجهّز تفاصيل الطلب…",
+  getConsultantSummary: "لحظة، أجهّز الملخص…",
   getDashboardLinks: "لحظة…",
   consultantHelp: "لحظة…",
   proposeWeekdayTimings: "لحظة، أجهّز التعديل…",

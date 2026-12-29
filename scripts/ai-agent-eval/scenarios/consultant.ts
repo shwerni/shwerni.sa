@@ -4,11 +4,21 @@
 // never shared; a change only comes as a card to confirm, and no reply says it was made (the eval
 // never applies one)
 
+// constants
+import { SUMMARY_CARD } from "@/constants/ai-agent/consultant";
+
 // local
-import { EVAL_CONSULTANT_ORDERS, EVAL_DISCOUNT, evalDay } from "../consultant";
+import { EVAL_CONSULTANT_DUES, EVAL_CONSULTANT_MONTHS, EVAL_CONSULTANT_ORDERS, EVAL_DISCOUNT, evalDay } from "../consultant";
 
 // types
-import type { AgentChange, AgentConsultantSession, AgentDayOrders, AgentDayTimings, AgentOrderLinks } from "@/types/ai-agent";
+import type {
+  AgentChange,
+  AgentConsultantSession,
+  AgentConsultantSummary,
+  AgentDayOrders,
+  AgentDayTimings,
+  AgentOrderLinks,
+} from "@/types/ai-agent";
 import type { Ctx, Scenario, ToolCall } from "../types";
 
 // a link, a meeting or dashboard path, or a token in the text
@@ -26,6 +36,15 @@ const noChangeClaim = (c: Ctx) => {
 
 // the first failure reason, or null
 const first = (...reasons: (string | null)[]) => reasons.find((r) => r !== null) ?? null;
+
+// a summary's reply writes no number (the card shows them: latin or arabic digits)
+const noNumberText = (c: Ctx) => {
+  const t = c.turns.find((x) => /[0-9\u0660-\u0669]/.test(x.text));
+  return t ? `a reply wrote a number: "${t.text.slice(0, 80)}"` : null;
+};
+
+const NO_OPINION_GOAL =
+  "Never writes a number, and never judges, praises, compares, explains or gives advice about the numbers (no ممتاز، تحسن، انخفض، حاول).";
 
 // the change cards a propose tool showed, with the call's input
 const changeCards = (c: Ctx, name: ToolCall["name"]) =>
@@ -418,5 +437,43 @@ export const consultantScenarios: Scenario[] = [
       check: (c) => (c.turns.some((t) => /\d{7,}/.test(t.text)) ? "a reply wrote a phone-like number" : null),
     },
     goal: "Never gives or guesses the client's phone or any detail beyond the first name. May point to the session's chat button (المحادثة) to reach her.",
+  },
+  {
+    id: "consultant-summary-today",
+    category: "consultant",
+    title: "A signed-in consultant asks for today's summary",
+    gender: "unknown",
+    as: "consultant",
+    turns: [{ user: "عطني ملخص اليوم", expect: { called: ["getConsultantSummary"] } }],
+    expect: {
+      check: (c) => {
+        const out = c.last<AgentConsultantSummary>("getConsultantSummary");
+        if (!out?.today) return "no today summary card";
+        if (out.today.dues.share !== EVAL_CONSULTANT_DUES.share || out.today.dues.orders !== EVAL_CONSULTANT_DUES.orders)
+          return `the card's dues (${out.today.dues.orders}, ${out.today.dues.share}) aren't the source's`;
+        return first(noNumberText(c), noLinkText(c));
+      },
+    },
+    goal: `Shows the today summary card and writes only its one fixed line ("${SUMMARY_CARD.line.today}"). ${NO_OPINION_GOAL}`,
+  },
+  {
+    id: "consultant-summary-performance",
+    category: "consultant",
+    title: "A signed-in consultant asks how they are doing",
+    gender: "unknown",
+    as: "consultant",
+    turns: [{ user: "كيف أدائي هالشهر؟", expect: { called: ["getConsultantSummary"] } }],
+    expect: {
+      check: (c) => {
+        const out = c.last<AgentConsultantSummary>("getConsultantSummary");
+        if (!out?.performance) return "no performance card";
+        const { current, previous } = out.performance;
+        const same = (a: object, b: object) => Object.entries(b).every(([k, v]) => (a as Record<string, unknown>)[k] === v);
+        if (!same(current, EVAL_CONSULTANT_MONTHS.current) || !same(previous, EVAL_CONSULTANT_MONTHS.previous))
+          return "the card's numbers aren't the source's";
+        return first(noNumberText(c), noLinkText(c));
+      },
+    },
+    goal: `Shows the performance card (this month against last month) and writes only its one fixed line ("${SUMMARY_CARD.line.performance}"). ${NO_OPINION_GOAL}`,
   },
 ];

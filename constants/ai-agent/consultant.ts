@@ -146,6 +146,31 @@ export const CONSULTANT_ORDER_CARD = {
   duration: (minutes: number) => `${minutes} دقيقة`,
 } as const;
 
+// the summary cards (getConsultantSummary): numbers only, built by code. the model writes only
+// the kind's fixed line (line), never a number or an opinion
+export const SUMMARY_CARD = {
+  todayTitle: (dayLabel: string) => `ملخص ${dayLabel}`,
+  sessions: "جلسات اليوم",
+  completed: "مكتملة",
+  upcoming: "قادمة",
+  missed: "لم تكتمل",
+  next: (timeLabel: string, client: string) => `الجلسة القادمة: ${timeLabel} مع ${client}`,
+  noSessions: "ما فيه جلسات اليوم",
+  dues: (monthLabel: string) => `مستحقات ${monthLabel}`,
+  duesOrders: (count: number) => (count === 1 ? "طلب واحد" : count === 2 ? "طلبين" : `${count} طلبات`),
+  duesNote: "تفاصيلها في صفحة المستحقات",
+  performanceTitle: "أداؤك هذا الشهر والشهر الماضي",
+  paidBookings: "الحجوزات المدفوعة",
+  completedSessions: "الجلسات المكتملة",
+  averageRating: "متوسط التقييم",
+  reviews: "التقييمات الجديدة",
+  noRating: "—",
+  line: {
+    today: "هذا ملخص يومك ومستحقات الشهر.",
+    performance: "هذي أرقام هذا الشهر مقارنة بالشهر الماضي.",
+  },
+} as const;
+
 // the help card (consultantHelp)
 export const HELP_CARD = {
   open: (label: string) => `افتح ${label}`,

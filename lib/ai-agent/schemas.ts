@@ -42,6 +42,7 @@ export const AGENT_TOOL_NAMES = [
   "getDayTimings",
   "getDayOrders",
   "getOrderLinks",
+  "getConsultantSummary",
   "getDashboardLinks",
   "consultantHelp",
   "proposeWeekdayTimings",
@@ -91,6 +92,7 @@ export const AGENT_MODE_TOOLS = {
     "getDayTimings",
     "getDayOrders",
     "getOrderLinks",
+    "getConsultantSummary",
     "getDashboardLinks",
     "consultantHelp",
     "proposeWeekdayTimings",
@@ -720,6 +722,15 @@ export const getDayTimingsInput = z.object({ date: consultantDate });
 
 export const getDayOrdersInput = z.object({ date: consultantDate });
 
+// the consultant's summaries: today (his sessions today and this month's dues), performance (this
+// month against last month)
+export const CONSULTANT_SUMMARY_KINDS = ["today", "performance"] as const;
+export const getConsultantSummaryInput = z.object({
+  kind: z
+    .enum(CONSULTANT_SUMMARY_KINDS)
+    .describe("today: ملخص اليوم (today's sessions and this month's dues); performance: كيف أدائي (this month against last month)"),
+});
+
 // the number is only a pick among the session consultant's own paid orders
 export const getOrderLinksInput = z.object({
   oid: z
@@ -796,6 +807,36 @@ export const getDayOrdersOutput = z.object({
   dayLabel: z.string().max(60),
   orders: z.array(agentConsultantSession).max(MAX_DAY_ORDERS),
   note: consultantReadNote,
+});
+
+// counts are whole numbers; money is the dues page's share (sar, 2 decimals)
+const count = z.number().int().min(0).max(1_000_000);
+
+// one month's numbers (data/ai-agent/consultant-summary.ts)
+export const consultantMonthStats = z.object({
+  label: z.string().max(40),
+  paidBookings: count,
+  completedSessions: count,
+  reviews: count,
+  averageRating: z.number().min(0).max(5).nullable(),
+});
+
+export const getConsultantSummaryOutput = z.object({
+  kind: z.enum(CONSULTANT_SUMMARY_KINDS),
+  today: z
+    .object({
+      dayLabel: z.string().max(60),
+      sessions: count,
+      completed: count,
+      upcoming: count,
+      missed: count,
+      // the next session today that hasn't ended (its time and the client's first name)
+      next: z.object({ timeLabel: z.string().max(40), clientFirstName: z.string().max(40) }).nullable(),
+      dues: z.object({ monthLabel: z.string().max(40), orders: count, share: z.number().min(0).max(100_000_000) }),
+    })
+    .nullable(),
+  performance: z.object({ current: consultantMonthStats, previous: consultantMonthStats }).nullable(),
+  note: z.enum(["limit"]).nullable(),
 });
 
 export const getOrderLinksOutput = z.discriminatedUnion("found", [
@@ -1041,6 +1082,7 @@ export const AGENT_TOOL_SCHEMAS = {
   getDayTimings: { input: getDayTimingsInput, output: getDayTimingsOutput },
   getDayOrders: { input: getDayOrdersInput, output: getDayOrdersOutput },
   getOrderLinks: { input: getOrderLinksInput, output: getOrderLinksOutput },
+  getConsultantSummary: { input: getConsultantSummaryInput, output: getConsultantSummaryOutput },
   getDashboardLinks: { input: getDashboardLinksInput, output: getDashboardLinksOutput },
   consultantHelp: { input: consultantHelpInput, output: consultantHelpOutput },
   proposeWeekdayTimings: { input: proposeWeekdayTimingsInput, output: proposeChangeOutput },

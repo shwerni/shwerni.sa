@@ -16,6 +16,7 @@ import {
   CONSULTANT_HELP,
   DASHBOARD_LINKS,
   SLOT_STATE_LABELS,
+  SUMMARY_CARD,
   type DashboardLinkKey,
 } from "@/constants/ai-agent/consultant";
 import { LIMIT_REASONS, ORDER_STATUS_LABELS, limitLine } from "@/constants/ai-agent/copy";
@@ -43,7 +44,11 @@ import {
   daySessions,
   daySlots,
   inConsultantRange,
+  monthOf,
   orderLinks,
+  performanceSummary,
+  previousMonth,
+  todaySummary,
   weekdayOf,
   withinConsultantLookups,
   type AgentConsultantSource,
@@ -52,6 +57,8 @@ import { orderDateLabel } from "@/lib/ai-agent/orders";
 import {
   consultantHelpInput,
   consultantHelpOutput,
+  getConsultantSummaryInput,
+  getConsultantSummaryOutput,
   getDashboardLinksInput,
   getDashboardLinksOutput,
   getDayOrdersInput,
@@ -301,6 +308,41 @@ export function createConsultantTools(
               instruction: `The order card is shown with each session's buttons. In one short line answer from these fields only and point to the button that fits (for example: "رابط الجلسة في زر دخول الجلسة بالبطاقة."). ${SESSIONS_RULES}`,
             },
       }),
+    }),
+
+    getConsultantSummary: tool({
+      description:
+        'Show the consultant\'s own summary card, numbers only: "today" (ملخص اليوم: today\'s sessions by state and this month\'s dues, the dues page\'s calculation) or "performance" (كيف أدائي: this month against last month: paid bookings, completed sessions, average rating, new reviews). Read-only.',
+      inputSchema: getConsultantSummaryInput,
+      outputSchema: getConsultantSummaryOutput,
+      execute: async ({ kind }) => {
+        const now = timeZone();
+        const me = own();
+        const empty = { kind, today: null, performance: null };
+        if (!me) return { ...empty, note: "limit" as const };
+        if (!(await withinConsultantLookups(me.userId))) return { ...empty, note: "limit" as const };
+        const month = monthOf(now);
+        if (kind === "today") {
+          const [day, dues] = await Promise.all([source.day(me.cid, now.date), source.dues(me.cid, month)]);
+          return { ...empty, today: todaySummary(daySessions(day, now.date, now), dues, now), note: null };
+        }
+        const [current, previous] = await Promise.all([
+          source.month(me.cid, month),
+          source.month(me.cid, previousMonth(month)),
+        ]);
+        return { ...empty, performance: performanceSummary(current, previous, now), note: null };
+      },
+      // the model reads no number: the card shows them, and the reply is the kind's fixed line
+      toModelOutput: ({ output }) =>
+        output.note === "limit"
+          ? { type: "json", value: { note: "limit", instruction: LIMIT_INSTRUCTION } }
+          : {
+              type: "json",
+              value: {
+                shown: output.kind,
+                instruction: `The summary card is shown with the numbers. Write exactly this line and nothing else: "${SUMMARY_CARD.line[output.kind]}". Never write a number, never judge, praise, compare or explain the numbers, never give advice, and ask nothing.`,
+              },
+            },
     }),
 
     getDashboardLinks: tool({

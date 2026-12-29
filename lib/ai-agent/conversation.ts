@@ -78,7 +78,7 @@ export async function hasCurrentConsent(client: Pick<AgentClient, "userId" | "gu
 const TOPIC_RANK: ChatTopicKey[] = ["chat", "today", "timings", "pricing", "recommend", "order", "booking"];
 const TOPIC_TOOLS: Record<ChatTopicKey, readonly string[]> = {
   chat: [],
-  today: ["getDayOrders", "getOrderLinks"],
+  today: ["getDayOrders", "getOrderLinks", "getConsultantSummary"],
   timings: ["getDayTimings", "proposeWeekdayTimings", "proposeDateTimings"],
   pricing: ["proposePrices", "proposeCoupon", "proposeDiscountMembership"],
   recommend: ["searchConsultants", "getConsultant"],

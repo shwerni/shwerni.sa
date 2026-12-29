@@ -22,6 +22,7 @@ import { ReviewConfirm } from "@/components/clients/ai-agent/review-confirm";
 import { DayTimeline } from "@/components/clients/ai-agent/day-timeline";
 import { ConsultantSessions } from "@/components/clients/ai-agent/consultant-sessions";
 import { DashboardLinks } from "@/components/clients/ai-agent/dashboard-links";
+import { ConsultantSummary } from "@/components/clients/ai-agent/consultant-summary";
 import { ConsultantHelp } from "@/components/clients/ai-agent/consultant-help";
 import { ConfirmChange } from "@/components/clients/ai-agent/confirm-change";
 
@@ -130,6 +131,10 @@ function Part({ part, running, onSend, disabled }: Omit<Props, "message"> & { pa
       if (part.output.reason === "limit")
         return <SupportCard support={{ url: SUPPORT_WHATSAPP, label: SUPPORT_LABEL, reason: "other" }} />;
       return null;
+    case "tool-getConsultantSummary":
+      if (part.output.note === "limit")
+        return <SupportCard support={{ url: SUPPORT_WHATSAPP, label: SUPPORT_LABEL, reason: "other" }} />;
+      return <ConsultantSummary summary={part.output} />;
     case "tool-getDashboardLinks":
       return <DashboardLinks links={part.output.links} />;
     case "tool-consultantHelp":

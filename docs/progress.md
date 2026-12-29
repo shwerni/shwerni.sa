@@ -10328,3 +10328,31 @@ Four commits, one confirming build at the end.
 **Open:**
 - No usage row for the review endpoint: `AiAgentEndpoint` has no REVIEW value. Adding one is a schema change (db push). The typed confirm is logged on the CHAT row (`typedReview`).
 - The website's own review rule (`acceptNewreview`, a name-based count over 10 days) is not used here. The agent uses the WhatsApp flow's function with the per-order rule above.
+
+## 2026-12-29: consultant summaries on request (ملخص اليوم، كيف أدائي)
+
+**Change:**
+- **New consultant tool `getConsultantSummary({ kind })`.** The numbers come from code only; the model reads none of them and writes only the kind's fixed line (`SUMMARY_CARD.line`).
+  - **today:** today's sessions by state (`daySessions` and `sessionStatus`, the day card's rules), the next one that hasn't ended, and this month's dues.
+  - **performance:** this month against last month: paid bookings, completed sessions, average rating, new reviews.
+- **The dues** come from `getOwnerDues` + `sumShare` (`data/mobile/owner-dues.ts`), the app's server copy of the website dues page's calculation (same where clause, `calculateDues` per order), for the orders whose `due_at` falls in this Riyadh month.
+- **The month numbers** (`data/ai-agent/consultant-summary.ts`), scoped to the session cid:
+  - paid bookings: orders with payment PAID and no center order, created in the Riyadh month (the dues page's filter);
+  - completed sessions: meetings that month marked done, or attended by every participant;
+  - new reviews and the average stars: published reviews written that month (null without one).
+- **Card (new):** `consultant-summary.tsx`, read-only.
+- The prompt line and the "today" topic are added, and `AgentConsultantSource` gets `month` and `dues`. The eval's in-memory source has fixed numbers.
+
+**Verified:**
+- tsc and eslint. The new `tests/ai-agent/consultant-summary.test.ts` (10 tests):
+  - the Riyadh month bounds and the December→January rollover;
+  - the where clauses (his cid, PAID, no center, PUBLISHED);
+  - the completed rule; the average rounding and null;
+  - the month's dues equal `getOwnerDues` + `sumShare` for the same month, Riyadh month edges included;
+  - consultant mode only; the session cid only;
+  - no number reaches the model; the daily reads.
+- Read-only on the database: cid 39, December: 4 paid, 4 completed, 1 review (5.0), dues 4 orders / 288; November: 2 / 2 / 1 (5.0).
+- The review marks on 3 real WhatsApp-reviewed orders: `{sessions: [], total: 1}` each.
+- Eval `--only consultant` (`docs/ai-agent-eval/2026-12-29-consultant-summaries.md`): 19/19, the 2 new scenarios included. Each checks that the card's numbers equal the source's and that the text has no digit.
+
+**Open:** the eval consultant has no session today, so the today card in the eval shows «ما فيه جلسات اليوم» with this month's dues. The unit tests cover the session counts.

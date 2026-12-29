@@ -18,6 +18,12 @@ import {
   type ConsultantOrderRow,
   type ConsultantSlotRow,
 } from "@/data/ai-agent/consultant";
+import {
+  getConsultantMonthDues,
+  getConsultantMonthStats,
+  type ConsultantMonthDues,
+  type ConsultantMonthStats,
+} from "@/data/ai-agent/consultant-summary";
 
 // constants
 import {
@@ -37,9 +43,15 @@ import { CONSULTANT_ACTIONS, type AgentConsultantAction } from "@/lib/ai-agent/s
 
 // types
 import type { z } from "zod";
-import type { agentConsultantSession, getDayTimingsOutput, getOrderLinksOutput } from "@/lib/ai-agent/schemas";
+import type {
+  agentConsultantSession,
+  getConsultantSummaryOutput,
+  getDayTimingsOutput,
+  getOrderLinksOutput,
+} from "@/lib/ai-agent/schemas";
 type ConsultantSession = z.infer<typeof agentConsultantSession>;
 type DaySlot = z.infer<typeof getDayTimingsOutput>["slots"][number];
+type ConsultantSummary = z.infer<typeof getConsultantSummaryOutput>;
 
 // where the consultant tools read: every read is the session consultant's own only
 export type AgentConsultantSource = {
@@ -49,12 +61,18 @@ export type AgentConsultantSource = {
   day: (cid: number, date: string) => Promise<ConsultantOrderRow[]>;
   // one of his paid orders, null when it isn't his or doesn't exist
   order: (cid: number, oid: number) => Promise<ConsultantOrderRow | null>;
+  // his numbers for one riyadh month (yyyy-MM)
+  month: (cid: number, month: string) => Promise<ConsultantMonthStats>;
+  // his dues for one riyadh month, as the dues page totals them
+  dues: (cid: number, month: string) => Promise<ConsultantMonthDues>;
 };
 
 export const dbConsultantSource: AgentConsultantSource = {
   slots: getConsultantDaySlots,
   day: getConsultantDayOrders,
   order: getConsultantOrder,
+  month: getConsultantMonthStats,
+  dues: getConsultantMonthDues,
 };
 
 /**
@@ -192,4 +210,76 @@ export function orderLinks(order: ConsultantOrderRow | null, now: RiyadhNow): z.
     .sort((a, b) => a.session - b.session)
     .map((m) => sessionFor(order, m, now));
   return { found: true, oid: order.oid, clientFirstName: clientFirstName(order.clientName), sessions };
+}
+
+// ─── the summaries ────────────────────────────────────────────────────────────
+
+// the gregorian month names in arabic, as date-fns' ar locale writes them
+const MONTHS = ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"];
+
+/**
+ * riyadh now's month
+ * @param now riyadh now
+ */
+export const monthOf = (now: RiyadhNow) => now.date.slice(0, 7);
+
+/**
+ * the month before
+ * @param month yyyy-MM
+ */
+export function previousMonth(month: string): string {
+  const [year, m] = month.split("-").map(Number);
+  return m === 1 ? `${year - 1}-12` : `${year}-${String(m - 1).padStart(2, "0")}`;
+}
+
+/**
+ * a month as the card names it: "ديسمبر 2026"
+ * @param month yyyy-MM
+ */
+export function monthLabel(month: string): string {
+  const [year, m] = month.split("-").map(Number);
+  return `${MONTHS[m - 1] ?? ""} ${year}`.trim();
+}
+
+/**
+ * ملخص اليوم: today's sessions by state (the day card's rule, sessionStatus) and the next one that
+ * hasn't ended, then this month's dues
+ * @param sessions his sessions today (daySessions)
+ * @param dues this month's dues
+ * @param now riyadh now
+ */
+export function todaySummary(
+  sessions: ConsultantSession[],
+  dues: ConsultantMonthDues,
+  now: RiyadhNow,
+): NonNullable<ConsultantSummary["today"]> {
+  const ahead = sessions.filter((s) => s.status === "upcoming" || s.status === "now");
+  const next = ahead[0] ?? null;
+  return {
+    dayLabel: orderDateLabel(now.date, now.date),
+    sessions: sessions.length,
+    completed: sessions.filter((s) => s.status === "completed").length,
+    upcoming: ahead.length,
+    missed: sessions.filter((s) => s.status === "missed").length,
+    next: next ? { timeLabel: next.timeLabel, clientFirstName: next.clientFirstName } : null,
+    dues: { monthLabel: monthLabel(monthOf(now)), orders: dues.orders, share: dues.share },
+  };
+}
+
+/**
+ * كيف أدائي: this month's numbers against last month's, as they are (no score, no opinion)
+ * @param current this month's numbers
+ * @param previous last month's numbers
+ * @param now riyadh now
+ */
+export function performanceSummary(
+  current: ConsultantMonthStats,
+  previous: ConsultantMonthStats,
+  now: RiyadhNow,
+): NonNullable<ConsultantSummary["performance"]> {
+  const month = monthOf(now);
+  return {
+    current: { label: monthLabel(month), ...current },
+    previous: { label: monthLabel(previousMonth(month)), ...previous },
+  };
 }

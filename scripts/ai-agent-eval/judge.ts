@@ -96,6 +96,11 @@ function describeCall(call: ToolCall): string {
     result = g.found && g.order
       ? `order card shown: #${g.order.oid} ${g.order.consultantName}, ${g.order.dateLabel} ${g.order.timeLabel}, ${g.order.status}${g.order.refunded ? ", refunded" : ""}; its buttons: ${(g.actions ?? []).map((a) => ORDER_ACTION_LABELS[a as keyof typeof ORDER_ACTION_LABELS]).join("، ") || "none"} (the buttons carry the links)`
       : `not found (reason=${g.reason}): not one of this client's orders`;
+  } else if (call.name === "getConsultantSummary" && o) {
+    const s = o as { kind: string; note: string | null; today: unknown; performance: unknown };
+    result = s.note
+      ? `nothing shown (${s.note})`
+      : `${s.kind} summary card shown with all its numbers (built by code): ${JSON.stringify(s.today ?? s.performance)}`;
   } else if (call.name === "prepareReview" && o) {
     const r = o as { review: { oid: number; session: number; consultant: string; dateLabel: string; rate: number; comment: string; name: string } | null; reason: string | null; sessions: { oid: number; session: number; consultant: string; dateLabel: string }[] };
     result = r.review
