@@ -182,10 +182,13 @@ export const CHAT_TOPICS = {
 } as const;
 export type ChatTopicKey = keyof typeof CHAT_TOPICS;
 
-// the consent dialog (first use, signed in): closing it is not acceptance
+// the consent dialog, before the first message (every visitor): it can't be closed without accepting
 export const CONSENT_DIALOG = {
   title: "حفظ محادثاتك",
-  body: "نحفظ محادثاتك مع المساعد في حسابك عشان ترجع لها، بعد إخفاء أرقام الجوال والهوية والبطاقات والرموز منها. تقدر تحذف أي محادثة متى ما حبيت. قد يطّلع فريق شاورني المختص على المحادثات المحفوظة لمتابعة جودة الخدمة.",
+  // the first sentence: a signed-in account's, or a guest's (no account, no list: the current chat only)
+  first: "نحفظ محادثاتك مع المساعد في حسابك عشان ترجع لها، بعد إخفاء أرقام الجوال والهوية والبطاقات والرموز منها.",
+  guestFirst: "تُحفظ محادثتك لمدة 30 يومًا لتحسين الخدمة، وتقدر تحذفها في أي وقت من زر «حذف المحادثة».",
+  body: "تقدر تحذف أي محادثة متى ما حبيت. قد يطّلع فريق شاورني المختص على المحادثات المحفوظة لمتابعة جودة الخدمة.",
   saved: "تُحفظ المحادثات لتحسين الخدمة، وتقدر تحذف محادثتك في أي وقت.",
   terms: "اقرأ الشروط والأحكام",
   accept: "أوافق وأبدأ",

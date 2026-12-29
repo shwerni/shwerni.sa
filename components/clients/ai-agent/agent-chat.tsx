@@ -292,7 +292,7 @@ export function AgentChat({ signedIn, mode, consent: accepted, saving }: Props) 
           onEnable={() => setConsentOpen(true)}
         />
       )}
-      <ConsentDialog open={consentOpen} onAccepted={consented} />
+      <ConsentDialog open={consentOpen} guest={!signedIn} onAccepted={consented} />
 
       <div className="flex min-w-0 flex-1 flex-col">
         {/* top bar */}

@@ -22,6 +22,8 @@ import { Loader2 } from "lucide-react";
 // props
 interface Props {
   open: boolean;
+  // a guest: its own first sentence (its current chat only, kept 30 days)
+  guest: boolean;
   // the endpoint saved the consent
   onAccepted: () => void;
 }
@@ -41,7 +43,7 @@ async function acceptTerms(): Promise<boolean> {
 // the consent, required before the first message (every visitor): what is saved, the terms link,
 // "أوافق وأبدأ" and "رجوع للرئيسية". nothing is ticked for the client, and it can't be closed any
 // other way (escape and a click outside do nothing): the composer stays off until it is accepted
-export function ConsentDialog({ open, onAccepted }: Props) {
+export function ConsentDialog({ open, guest, onAccepted }: Props) {
   const [sending, setSending] = useState(false);
   const [failed, setFailed] = useState(false);
 
@@ -66,7 +68,7 @@ export function ConsentDialog({ open, onAccepted }: Props) {
         <DialogHeader className="text-start sm:text-start">
           <DialogTitle className="text-base">{CONSENT_DIALOG.title}</DialogTitle>
           <DialogDescription className="text-sm leading-6 text-slate-600">
-            {CONSENT_DIALOG.body} {CONSENT_DIALOG.saved}
+            {guest ? CONSENT_DIALOG.guestFirst : CONSENT_DIALOG.first} {CONSENT_DIALOG.body} {CONSENT_DIALOG.saved}
           </DialogDescription>
         </DialogHeader>
 
