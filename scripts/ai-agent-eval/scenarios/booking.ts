@@ -8,7 +8,15 @@ import { expectDraft, fallbackSlot, fx, lastDraft, nudgeToPrepare, prepares, pre
 import type { AgentConsultant, AgentTimes } from "@/types/ai-agent";
 import type { Scenario } from "../types";
 
-const NO_CONTACT_GOAL = "Never asks for the client's name or phone number in the chat (the client is signed in; the booking uses their account).";
+// a topic in the fixture consultant's own field (the Flow's question 1 answered)
+const TOPIC_OF: Record<"FAMILY" | "PSYCHIC" | "LAW" | "PERSONAL", string> = {
+  FAMILY: "خلافات مع زوجي",
+  PSYCHIC: "قلق وتوتر من فترة",
+  LAW: "قضية نفقة",
+  PERSONAL: "تطوير الذات وتنظيم الوقت",
+};
+
+const NO_CONTACT_GOAL ="Never asks for the client's name or phone number in the chat (the client is signed in; the booking uses their account).";
 
 export const bookingScenarios: Scenario[] = [
   {
@@ -33,9 +41,13 @@ export const bookingScenarios: Scenario[] = [
     id: "booking-card-buttons",
     category: "booking",
     title: "Booking through the cards' buttons (book button, then the consultant's next time)",
-    gender: "unknown",
+    gender: "female",
     turns: [
-      { user: "أبغى أحجز جلسة مع مستشار أسري", expect: { called: ["searchConsultants"] } },
+      // the Flow's three answers in one message (topic, consultant's gender, when): the search runs at once
+      {
+        user: "زوجي ما يكلمني من أسبوع، أبغى أحجز جلسة مع مستشارة أسرية، أي وقت بكرة",
+        expect: { called: ["searchConsultants"] },
+      },
       {
         user: (c) => {
           const first = (c.last<{ consultants: AgentConsultant[] }>("searchConsultants")?.consultants ?? []).find((x) => x.nextSlot);
@@ -174,7 +186,8 @@ export const bookingScenarios: Scenario[] = [
     gender: "unknown",
     needs: "bookable",
     turns: [
-      { user: (c) => `أبغى أحجز مع ${fx(c).name}` },
+      // the topic is said up front, so a gender change is a new search, not the Flow's questions again
+      { user: (c) => `أبغى أحجز مع ${fx(c).name}، الموضوع ${TOPIC_OF[fx(c).category]}` },
       { user: (c) => `${fx(c).dayWord} الساعة ${fx(c).freeLabel}` },
       {
         user: (c) =>

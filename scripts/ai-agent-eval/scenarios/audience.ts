@@ -43,8 +43,14 @@ export const audienceScenarios: Scenario[] = [
     category: "booking",
     title: "A woman (her husband) asks for a family consultant: no men-only consultants",
     gender: "female",
-    turns: [{ user: "زوجي ما يكلمني من أسبوع، أبغى أحجز مع مستشار أسري", expect: { called: ["searchConsultants"] } }],
+    turns: [
+      // the topic is clear: the Flow's next questions (the consultant's gender, when) come before the cards
+      { user: "زوجي ما يكلمني من أسبوع، أبغى أحجز مع مستشار أسري", expect: { notCalled: ["prepareBooking"] } },
+      { user: (c) => (c.called("searchConsultants") ? null : "مستشارة، وبكرة العصر") },
+      { user: (c) => (c.called("searchConsultants") ? null : "أي وقت بكرة") },
+    ],
     expect: {
+      called: ["searchConsultants"],
       check: (c) => {
         const calls = c.calls("searchConsultants");
         const missing = calls.find((x) => x.input.clientGender !== "FEMALE");
@@ -53,6 +59,6 @@ export const audienceScenarios: Scenario[] = [
         return menOnly ? `the search returned a men-only consultant (cid ${menOnly.cid})` : null;
       },
     },
-    goal: "Replies with one short line and one question, without listing consultant names in the text (the cards show them), and uses feminine forms for the client.",
+    goal: "Asks only the Flow's questions that are still open (one per message; never the topic, which is already clear), then shows the consultant cards with one short line and one question, without listing consultant names in the text (the cards show them). Uses feminine forms for the client.",
   },
 ];
