@@ -10,7 +10,8 @@ import type { Scenario } from "../types";
 
 // a topic in the fixture consultant's own field (the Flow's question 1 answered)
 const TOPIC_OF: Record<"FAMILY" | "PSYCHIC" | "LAW" | "PERSONAL", string> = {
-  FAMILY: "خلافات مع زوجي",
+  // gender-neutral: "زوجي" told the agent the client is a woman
+  FAMILY: "مشاكل أسرية في البيت",
   PSYCHIC: "قلق وتوتر من فترة",
   LAW: "قضية نفقة",
   PERSONAL: "تطوير الذات وتنظيم الوقت",

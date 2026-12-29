@@ -2,7 +2,7 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 
-import { arabicKeywords, foldArabic } from "@/lib/ai-agent/arabic";
+import { arabicKeywords, foldArabic, givenChoices } from "@/lib/ai-agent/arabic";
 import {
   availabilityScore,
   exposurePenalty,
@@ -38,6 +38,28 @@ describe("arabicKeywords", () => {
   test("only filler words: no keywords", () => {
     assert.deepEqual(arabicKeywords("وش من مقالات؟"), []);
     assert.deepEqual(arabicKeywords("أبغى أقرأ عن"), []);
+  });
+});
+
+describe("givenChoices", () => {
+  const methods = ["visaMoyasar", "tabby"] as const;
+
+  test("reads the length and method from the client's words, not the time", () => {
+    assert.deepEqual(givenChoices(["أبغى أحجز بكرة الساعة 01:00 مساءً، 30 دقيقة، دفعة وحدة"], [30, 60], methods), {
+      minutes: 30,
+      method: "visaMoyasar",
+    });
+    assert.deepEqual(givenChoices(["٦٠ دقيقة بالتقسيط"], [30, 60], methods), { minutes: 60, method: "tabby" });
+    assert.deepEqual(givenChoices(["نص ساعة"], [30, 60], methods), { minutes: 30, method: null });
+  });
+
+  test("only what the consultant offers; the latest mention wins; nothing given is null", () => {
+    assert.deepEqual(givenChoices(["45 دقيقة تابي"], [30, 60], ["visaMoyasar"]), { minutes: null, method: null });
+    assert.deepEqual(givenChoices(["30 دقيقة تابي", "لا خلها 60 دقيقة دفعة وحدة"], [30, 60], methods), {
+      minutes: 60,
+      method: "visaMoyasar",
+    });
+    assert.deepEqual(givenChoices(["بكرة الساعة 5"], [30, 60], methods), { minutes: null, method: null });
   });
 });
 

@@ -66,7 +66,7 @@ import { htmlToText, minutesToRead, totalAfterTax } from "@/utils";
 import { articleImage } from "@/utils/article";
 
 // lib
-import { arabicKeywords, nameKey } from "@/lib/ai-agent/arabic";
+import { arabicKeywords, givenChoices, nameKey } from "@/lib/ai-agent/arabic";
 import { agentAvailableTimes, agentConsultantPackages, bookingDays, prepareAgentBooking } from "@/lib/ai-agent/booking";
 import { dbChangeSource, type AgentChangeSource } from "@/lib/ai-agent/changes";
 import { dbConsultantSource, type AgentConsultantSource } from "@/lib/ai-agent/consultant";
@@ -805,7 +805,12 @@ export function createAgentTools(
         "Get a consultant's free times on one day (within the next 7 days), his session lengths and the payment methods. Call it before prepareBooking, when the client picked a consultant and a day. With time, it says whether that time is free and gives the nearest free times when it isn't.",
       inputSchema: getAvailableTimesInput,
       outputSchema: getAvailableTimesOutput,
-      execute: async (input) => agentAvailableTimes(input),
+      execute: async (input, { messages }) => {
+        const out = await agentAvailableTimes(input);
+        // what a signed-in client already wrote, so the model doesn't ask it again
+        if (client?.mode !== "client" || out.note !== null) return out;
+        return { ...out, given: givenChoices(clientTexts(messages), out.durations, out.methods) };
+      },
       toModelOutput: ({ output }) => ({
         type: "json",
         value: {
@@ -832,6 +837,20 @@ export function createAgentTools(
                 next: "If a time is chosen: ask for whichever of the length and the payment method is still missing and has several options (one question); for a package the length is always 45 minutes, never ask it. When nothing is missing, call prepareBooking in this same reply. The summary card exists only when prepareBooking returned a draft: never say it is ready without that call.",
               }
             : {}),
+          // the length and method the client already wrote: known, never asked again
+          ...(output.given && (output.given.minutes !== null || output.given.method !== null)
+            ? {
+                given: {
+                  ...(output.given.minutes !== null ? { minutes: output.given.minutes } : {}),
+                  ...(output.given.method !== null ? { method: output.given.method } : {}),
+                },
+                givenRule: `given is only what the client already wrote in this chat: use it as their choice and never ask it again.${
+                  output.given.minutes === null
+                    ? " They have not given a length: for a single session with several durations, ask it; never pick one."
+                    : ""
+                }${output.given.method === null ? " They have not given a payment method: ask it when there are several; never pick one." : ""}`,
+              }
+            : {}),
         },
       }),
     }),
@@ -853,7 +872,7 @@ export function createAgentTools(
               ? "Not a bookable consultant. Say so in one line."
               : output.note === "no_packages"
                 ? "This consultant has no packages now. Say so in one line and offer a single session with them instead. Never call prepareBooking with a packageId for them."
-                : `The cards show each package's price, price per session and saving: never write a price or a percent. In one short line, ask which package they want (only the sizes listed; if they asked for another size, say which sizes there are). When they pick one: the first session's day and time (getAvailableTimes), then the payment method, then prepareBooking with that packageId and no duration. The other sessions are booked later from the next-session link. Coupons don't apply to packages.${
+                : `The cards show each package's price, price per session and saving: never write a price or a percent. In one short line, ask which package they want (only the sizes listed; if they asked for another size, say which sizes there are). When they pick one: the first session's day and time (getAvailableTimes), then the payment method, then prepareBooking with that packageId and no duration. The other sessions are booked later from the next-session link. Coupons don't apply to packages: when the client gives a coupon, call prepareBooking with the packageId and no coupon field at all, never the code.${
                     client?.mode === "guest"
                       ? ' The client is not signed in: picking a package (أبغى باقة …) is asking to book, so in that reply call showSignIn with reason "booking" and no other tool (no getAvailableTimes), then the one line that after signing in they come back to this chat.'
                       : ""
@@ -931,7 +950,7 @@ export function createAgentTools(
           shown: output.reason,
           instruction: `The sign-in card is shown with its buttons. ${
             output.reason === "booking"
-              ? "Write one short line: after signing in they come back to this chat and continue the booking."
+              ? "Write one short line: nothing is booked yet; after signing in they come back to this chat and continue the booking. Never write حجز متاح, محجوز or تم الحجز: at most, the time is free now."
               : "Write one short line: their sessions and links are in their account after signing in. Say nothing about any order and never repeat an order number."
           } Ask no question and never offer a link. Never ask for their name, phone or order number.`,
         },

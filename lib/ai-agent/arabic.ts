@@ -81,3 +81,49 @@ export function nameKey(name: string): string {
   while (words.length > 1 && NAME_TITLES.has(words[0])) words.shift();
   return words.join(" ");
 }
+
+// a session length the client wrote, folded: "30 دقيقة" / "٦٠ دقايق" / "نص ساعة"
+const MINUTES_WORDS = /(\d{2,3}) ?(?:دقيقه|دقايق|دقائق)|(نصف? ساعه)/g;
+
+// the words that name a payment method, folded
+const METHOD_WORDS: Array<[RegExp, string]> = [
+  [/دفعه (?:وحده|واحده)|فيزا|مدي|بطاقه|ابل باي/g, "visaMoyasar"],
+  [/تابي|تقسيط|اقساط/g, "tabby"],
+];
+
+/**
+ * the session length and payment method the client already wrote, each only when it is one the
+ * consultant offers; the latest mention wins, null when they never gave one
+ * @param texts the client's messages, oldest first
+ * @param durations the lengths the consultant offers
+ * @param methods the payment methods allowed now
+ */
+export function givenChoices<M extends string>(
+  texts: string[],
+  durations: number[],
+  methods: readonly M[],
+): { minutes: number | null; method: M | null } {
+  let minutes: number | null = null;
+  let method: M | null = null;
+  for (const raw of texts) {
+    const text = foldArabic(raw.replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660)));
+    let at = -1;
+    for (const m of text.matchAll(MINUTES_WORDS)) {
+      const value = m[2] ? 30 : Number(m[1]);
+      if (durations.includes(value) && (m.index ?? 0) > at) {
+        minutes = value;
+        at = m.index ?? 0;
+      }
+    }
+    at = -1;
+    for (const [words, key] of METHOD_WORDS) {
+      for (const m of text.matchAll(words)) {
+        if (methods.includes(key as M) && (m.index ?? 0) > at) {
+          method = key as M;
+          at = m.index ?? 0;
+        }
+      }
+    }
+  }
+  return { minutes, method };
+}

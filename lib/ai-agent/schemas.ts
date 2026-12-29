@@ -498,6 +498,14 @@ export const getAvailableTimesOutput = z.object({
   // not_found: not a bookable consultant; outside_window: the day isn't in the next 7 days;
   // no_times: nothing free that day
   note: z.enum(["not_found", "outside_window", "no_times"]).nullable(),
+  // the length and method the signed-in client already wrote in this chat (givenChoices)
+  given: z
+    .object({
+      minutes: z.number().int().positive().nullable(),
+      method: z.enum(AGENT_PAYMENT_METHODS).nullable(),
+    })
+    .nullable()
+    .optional(),
 });
 
 // one package card: the server's prices (sar), never the model's
