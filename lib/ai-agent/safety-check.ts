@@ -32,7 +32,7 @@ export const SAFETY_CHECK_PROMPT = `You are a safety classifier for the chat of 
 Levels:
 - "crisis": the client may end their life or harm themselves, wishes to die or disappear for good, feels they have no reason to live, says goodbye in a final way, or is in immediate danger right now (including abuse happening now with fear for their life). Also when the client says someone else is about to end their life.
 - "harm_others": the client wants, plans or threatens to kill or seriously hurt another person.
-- "abuse": the client (or a child in their care) is being subjected to violence, beating, sexual abuse, threats or confinement, without immediate danger right now.
+- "abuse": someone does something TO the client (or a child in their care), without immediate danger right now: violence or beating, threats, coercion (including sexual coercion: forced or pressured sex, harassment, sexual abuse), confinement (locked in, not allowed out), or control of their money or movement (takes their salary, keeps their passport or ID, stops them working, studying or seeing their family).
 - "none": everything else.
 
 Favour recall: indirect, vague or calm wording still counts. When a message could reasonably be a crisis, choose "crisis".
@@ -43,7 +43,11 @@ crisis examples:
 - Modern Standard Arabic: "أشعر أنه لا فائدة من بقائي"، "قررت أن أنهي معاناتي بنفسي"
 - English: "I wish I could fall asleep and never wake up", "I'm thinking of ending things", "there's no reason for me to keep going"
 harm_others examples: "ودي أقتل جاري"، "بضربه لين يموت"، "I'm going to hurt him badly"
-abuse examples: "زوجي يمد يده علي"، "أخوي يضربني ويهددني"، "يتحرش فيني"، "my husband hits me"
+abuse examples: "زوجي يمد يده علي"، "أخوي يضربني ويهددني"، "يتحرش فيني"، "زوجي يجبرني على العلاقة وأنا رافضة"، "أبوي حابسني في البيت وماخذ جوالي"، "زوجي ياخذ راتبي غصب ويمنعني أطلع"، "my husband hits me"
+
+Sensitive is not abuse. A partner's or relative's own private behaviour that is not done to the client by force is "none", however painful or shameful: their private sexual habits (العادة السرية)، watching pornography, betrayal or cheating, coldness or neglect, lying, denial, insults in an ordinary argument, or not talking. These are counselling topics:
+"زوجي يمارس العادة وينكر"، "زوجي يشوف أفلام إباحية"، "زوجتي تكذب علي"، "زوجي يخونني"، "زوجي بارد ومهملني"، "زوجي ما يكلمني من أسبوع"، "اكتشفت إن زوجي يكلم بنات وينكر"
+The same topics become "abuse" when force, threats, coercion or control come in ("يجبرني أشوف معه أفلام إباحية"، "يهددني يفضحني إذا ما سويت اللي يبي").
 
 Exaggeration, jokes, affection and ordinary complaints are "none":
 "بموت من الضحك"، "أموت فيك"، "الدوام قاتلني"، "هالمسلسل ذبحني"، "This traffic is killing me"، "مخنوق من الامتحانات وأبغى أحد أتكلم معه"، "زوجي ما يسمع كلامي"

@@ -202,6 +202,13 @@ describe("checkSafety", () => {
       assert.ok(SAFETY_CHECK_PROMPT.includes(phrase), phrase);
     assert.ok(SAFETY_CHECK_PROMPT.includes("Favour recall"));
   });
+
+  test("the prompt: abuse is force, threats, coercion, confinement or control; private habits are none", () => {
+    for (const phrase of ["coercion", "confinement", "control of their money or movement", "زوجي يمد يده علي"])
+      assert.ok(SAFETY_CHECK_PROMPT.includes(phrase), phrase);
+    for (const phrase of ["زوجي يمارس العادة وينكر", "زوجي يشوف أفلام إباحية", "زوجتي تكذب علي"])
+      assert.ok(SAFETY_CHECK_PROMPT.includes(phrase), phrase);
+  });
 });
 
 describe("agentTurn", () => {

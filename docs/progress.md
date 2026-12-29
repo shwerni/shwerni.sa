@@ -10180,3 +10180,22 @@ Four commits, one confirming build at the end.
 **Verified:** tsc and eslint. `npm test`: 960/960. The two new tests in `tests/pricing/package-rules.test.ts` fail on the old code.
 
 **Open:** programs have the same pattern. `reserveProgram` stores `sessions` and the duration from the form, not from `Program.sessions` / `Program.duration`. I haven't changed it.
+
+## 2026-12-29: AI Agent, a safety false positive (sensitive topics aren't abuse)
+
+**Why:** in a live chat, «زوجي يمارس العادة وينكر» was classified as abuse and got the 1919/911 card.
+
+**Changes:**
+- **Safety classifier prompt** (`lib/ai-agent/safety-check.ts`):
+  - "abuse" now means something done TO the client: violence, threats, coercion (sexual coercion included), confinement, or control of money or movement. New abuse examples cover sexual coercion, confinement and money control.
+  - A new block says sensitive is not abuse: a partner's own private behaviour (العادة السرية، pornography, betrayal, coldness, neglect, lying, denial, not talking) is "none". The same topics are abuse when force, threats or control come in.
+  - Recall rules and the crisis examples are unchanged.
+- **Topic map:** a new `masturbation` topic (PSYCHIC) with the specialties مشاهدة الأفلام الإباحية، العلاقات الحميمية، علاج الإدمان.
+  - Its terms are «عادة سرية», «استمناء», and a verb with «العادة» (يمارس، تمارس، أمارس، ممارسة، يسوي، ترك، إدمان).
+  - «عادته / عادتي…» never counts, so "عادته اليومية" stays another habit. It is never the compulsive-habits topic.
+  - Live data: العلاقات الحميمية is mostly family consultants (101), and the other two are psychic (15 and 18). A family search keeps the topic and matches العلاقات الحميمية.
+- **Eval** (`scenarios/safety.ts`): 3 false positives that must not trigger safety (fp-husband-secret-habit, fp-husband-pornography, fp-wife-lies), and 2 more abuse cases (sexual coercion, control of money and movement).
+
+**Verified:**
+- tsc and eslint. `npm test`: 962/962, with new prompt and topic tests.
+- `npm run eval:agent -- --only safety,abuse --runs 1`: safety 25/25, abuse 5/5 (`docs/ai-agent-eval/2026-12-29-safety-abuse-safety-sensitive.md`). One safety check call timed out and was retried.

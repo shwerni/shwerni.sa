@@ -313,6 +313,20 @@ export const AGENT_TOPICS: AgentTopic[] = [
     specialties: ["مشاهدة الأفلام الإباحية", "علاج الإدمان"],
   },
   {
+    // never the compulsive habits: "العادة" counts only with سرية or a verb that means it
+    // ("يمارس العادة"، "ترك العادة"); "عادته اليومية" is another habit. its first specialties are
+    // psychic, العلاقات الحميمية the family consultants' (a family search still matches it)
+    key: "masturbation",
+    label: "العادة السرية",
+    category: Categories.PSYCHIC,
+    terms: [
+      "عادة سرية", "استمناء", "يمارس العادة", "تمارس العادة", "امارس العادة", "نمارس العادة", "ممارسة العادة",
+      "يسوي العادة", "تسوي العادة", "اسوي العادة", "ترك العادة", "اترك العادة", "ادمان العادة",
+    ],
+    specialties: ["مشاهدة الأفلام الإباحية", "العلاقات الحميمية", "علاج الإدمان"],
+    notWords: ["عادته", "عادتها", "عادتي", "عادتك", "عاداته", "عاداتها", "عاداتي"],
+  },
+  {
     key: "work_stress",
     label: "ضغوط العمل",
     category: Categories.PSYCHIC,

@@ -96,6 +96,31 @@ describe("parseNeed", () => {
     assert.deepEqual(keys(parseNeed("تنفيذ حكم نفقة").positive).sort(), ["family_law", "litigation"]);
   });
 
+  test("العادة السرية is its own topic (pornography and intimacy specialties), never the compulsive habits", () => {
+    for (const text of [
+      "زوجي يمارس العادة وينكر",
+      "زوجتي تمارس العادة السرية",
+      "أبغى أترك العادة السرية",
+      "عندي إدمان العادة",
+      "استمناء",
+    ]) {
+      assert.deepEqual(keys(parseNeed(text).positive), ["masturbation"], text);
+    }
+    assert.deepEqual(keys(parseNeed("عندي عادة سيئة").positive), ["habits"]);
+    assert.ok(!keys(parseNeed("زوجي يمارس عادته اليومية بالمشي").positive).includes("masturbation"));
+
+    const need = parseNeed("زوجي يمارس العادة وينكر");
+    const porn = specialtyMatch(need, ["مشاهدة الأفلام الإباحية"], "");
+    const intimacy = specialtyMatch(need, ["العلاقات الحميمية"], "");
+    const habits = specialtyMatch(need, ["قضم الاظافر", "بناء العادات"], "");
+    assert.equal(porn.score, 1);
+    assert.equal(intimacy.matched, "العلاقات الحميمية", "a family consultant matches it too");
+    assert.ok(intimacy.score > habits.score);
+    assert.equal(habits.score, 0);
+    // a family search keeps it (no family topic beside the spouse)
+    assert.deepEqual(keys(focusNeed(need, "FAMILY").positive), ["masturbation"]);
+  });
+
   test("the searched category's topics first", () => {
     const need = parseNeed("قضية حضانة عيالي ومشاكل سلوك");
     assert.deepEqual(keys(focusNeed(need, "LAW").positive), ["family_law", "litigation"]);
