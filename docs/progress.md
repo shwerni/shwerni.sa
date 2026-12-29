@@ -10279,6 +10279,6 @@ Four commits, one confirming build at the end.
 - The price, the UI and the flow don't change: the program page already sends the program's own values.
 
 **Verified:**
-- tsc and eslint (the old `refund` warning only). `npm test`: 990/990.
+- tsc and eslint (the old `refund` warning only). `npm test`: 988/988, the same run as the package step's (it already had these tests).
 - The two new tests in `tests/pricing/package-rules.test.ts`: a form with 20 sessions and 15 minutes stores 4 sessions of 60. That test fails on the old code (checked by stashing the fix). The program's own form stores the same.
 - Read-only: 47 program orders, 5 with a count or first length different from their program today (oid 5878, 5879, 5890, 6262, 8023, all old). They are left as they are.
