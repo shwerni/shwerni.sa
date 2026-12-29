@@ -173,7 +173,9 @@ describe("getConsultantSummary", () => {
     }
   });
 
-  test("today: the session cid's sessions today by state and this month's dues", async () => {
+  test("today: the session cid's sessions today by state and this month's dues", async (t) => {
+    // noon in riyadh: at 00:00–00:45 the 00:00 session would still be running
+    t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-15T09:00:00Z") });
     const now = timeZone();
     const day = [
       { oid: 1, clientName: "سارة العتيبي", multiple: false, sessionCount: 1, meetings: [{ mid: "a", session: 1, date: now.date, time: "00:00", duration: 45, done: true, attended: true }] },
