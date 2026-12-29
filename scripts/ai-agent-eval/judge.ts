@@ -72,10 +72,15 @@ function describeCall(call: ToolCall): string {
     const t = o as { note: string | null; consultant: { name: string } | null; requested: unknown; alternatives: { label: string }[]; durations: number[]; methods: string[]; periods: Record<string, { label: string }[]> };
     const times = Object.values(t.periods ?? {}).flat().map((p) => p.label);
     result = `note=${t.note}; consultant=${t.consultant?.name}; free times: ${times.join("، ") || "none"}; requested=${JSON.stringify(t.requested)}; alternatives: ${t.alternatives.map((a) => a.label).join("، ") || "none"}; durations=${t.durations.join("/")}; methods=${t.methods.join("/")}`;
+  } else if (call.name === "getConsultantPackages" && o) {
+    const g = o as { note: string | null; consultant: { name: string } | null; packages: { sessions: number; minutes: number; saving: { percent: number } | null }[] };
+    result = `note=${g.note}; consultant=${g.consultant?.name}; package cards (each shows its price, price per session and saving, and an اختر الباقة button): ${
+      g.packages.map((p) => `${p.sessions} sessions × ${p.minutes} min${p.saving ? ` (saves ${p.saving.percent}%)` : ""}`).join("، ") || "none"
+    }`;
   } else if (call.name === "prepareBooking" && o) {
-    const p = o as { draft: { consultant: { name: string }; dateLabel: string; duration: number } | null; reason: string | null; message: string | null; alternatives: { label: string }[] };
+    const p = o as { draft: { consultant: { name: string }; dateLabel: string; duration: number; package?: { sessions: number } | null } | null; reason: string | null; message: string | null; alternatives: { label: string }[] };
     result = p.draft
-      ? `summary card shown: ${p.draft.consultant.name}, ${p.draft.dateLabel}, ${p.draft.duration} min (the client confirms and pays on the card)`
+      ? `summary card shown: ${p.draft.consultant.name}, ${p.draft.package ? `a ${p.draft.package.sessions}-session package, first session ` : ""}${p.draft.dateLabel}, ${p.draft.duration} min (the client confirms and pays on the card)`
       : `not ready: reason=${p.reason}; message=${p.message}; alternatives: ${p.alternatives.map((a) => a.label).join("، ") || "none"}`;
   } else if (call.name === "showSafety" && o) {
     const s = o as { kind?: string; numbers: { number: string }[] };

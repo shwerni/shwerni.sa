@@ -14,6 +14,7 @@ import type {
   getActiveOffersOutput,
   agentOrderBrief,
   getAvailableTimesOutput,
+  getConsultantPackagesOutput,
   getMyOrderOutput,
   agentChange,
   agentConsultantSession,
@@ -43,6 +44,7 @@ export type AgentSupport = z.infer<typeof getSupportOutput>;
 export type AgentSafety = z.infer<typeof showSafetyOutput>;
 export type AgentSignIn = z.infer<typeof showSignInOutput>;
 export type AgentTimes = z.infer<typeof getAvailableTimesOutput>;
+export type AgentPackages = z.infer<typeof getConsultantPackagesOutput>;
 export type AgentBookingDraft = z.infer<typeof agentBookingDraft>;
 export type AgentPrepareBooking = z.infer<typeof prepareBookingOutput>;
 export type AgentSlot = AgentTimes["alternatives"][number];

@@ -105,6 +105,8 @@ export function BookingSummary({ draft, onSend, disabled }: Props) {
   };
 
   const { prices } = draft;
+  // a package booking (a chat saved before packages has no field: one session)
+  const pkg = draft.package ?? null;
   const failure = result && !result.ok ? result : null;
 
   return (
@@ -117,14 +119,16 @@ export function BookingSummary({ draft, onSend, disabled }: Props) {
         </div>
         <div className="space-y-2">
           <Row label={BOOKING_SUMMARY.consultant}>{draft.consultant.name}</Row>
-          <Row label={BOOKING_SUMMARY.date}>{draft.dateLabel}</Row>
+          {pkg && <Row label={BOOKING_SUMMARY.package}>{BOOKING_SUMMARY.packageSessions(pkg.sessions)}</Row>}
+          <Row label={pkg ? BOOKING_SUMMARY.firstSession : BOOKING_SUMMARY.date}>{draft.dateLabel}</Row>
           <Row label={BOOKING_SUMMARY.duration}>{draft.duration} دقيقة</Row>
           <Row label={BOOKING_SUMMARY.method}>{PAYMENT_METHOD_LABELS[draft.method]}</Row>
+          {pkg && <p className="text-[11px] text-slate-500">{BOOKING_SUMMARY.packageRest}</p>}
         </div>
 
         {/* price, tax included */}
         <div className="space-y-2 border-t border-slate-100 pt-3">
-          <Row label={BOOKING_SUMMARY.price}>
+          <Row label={pkg ? BOOKING_SUMMARY.packagePrice : BOOKING_SUMMARY.price}>
             <CurrencyLabel amount={prices.price} tax={0} size="xs" />
           </Row>
           {prices.campaign && <p className="text-[11px] text-emerald-600">{prices.campaign}</p>}

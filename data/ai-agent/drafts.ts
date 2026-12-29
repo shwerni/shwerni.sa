@@ -22,6 +22,9 @@ export type AgentDraft = {
   date: string;
   time: string;
   duration: number;
+  // a package booking: its id and its sessions when prepared (null and 1 for one session)
+  packageId: string | null;
+  sessionCount: number;
   method: PaymentMethod;
   couponCode: string | null;
   base: number;
@@ -41,6 +44,8 @@ const draftSelect = {
   date: true,
   time: true,
   duration: true,
+  packageId: true,
+  sessionCount: true,
   method: true,
   couponCode: true,
   base: true,
@@ -54,15 +59,19 @@ const draftSelect = {
 
 /**
  * save a new draft (OPEN); name and phone come at confirm
- * @param data the slot, the method and the server's price, bound to the client
+ * @param data the slot, the method and the server's price, bound to the client and to the chat it
+ * came from (null when the chat isn't saved)
  */
 export async function createAgentDraft(data: {
   userId: string | null;
   guestKey: string | null;
+  conversationId: string | null;
   cid: number;
   date: string;
   time: string;
   duration: number;
+  packageId: string | null;
+  sessionCount: number;
   method: PaymentMethod;
   couponCode: string | null;
   base: number;

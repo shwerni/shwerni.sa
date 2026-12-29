@@ -10228,3 +10228,43 @@ Four commits, one confirming build at the end.
 - The new `tests/pricing/package-savings.test.ts` checks the batch price against `resolveConsultantPricing` (no campaign, percent, fixed, one that skips 45, the newest of two), and both `/packages` savings sorts and their prices.
 
 **Open:** the mobile app works out its own package saving from `GET /api/mobile/consultants/consultant/packages` (raw packages). It isn't covered here.
+
+## 2026-12-29: AI Agent, package booking (signed-in clients)
+
+**What:** a client can see a consultant's packages in the chat and book one up to the payment link. It goes through the website's own package list, quote and Pay.
+
+**Changes:**
+- **New tool `getConsultantPackages({ cid })`**, a browse tool (guests too, decision D1):
+  - It lists up to 3 active packages (`getClientPackages`: platform only, switch off), fewest sessions first.
+  - Each card's total comes from `quoteBooking` with the package (tax included, what Pay charges), plus that total per session and the saving from `packageSavings` (D2, the website's rule).
+  - `not_found` / `no_packages`. The model sees only the package ids, sizes and 45 minutes, never a price.
+- **`prepareBooking` with `packageId`:**
+  - The package must be one of his sellable packages ("package" reason with «الباقة غير متاحة حالياً»). Its sessions come from the database, and the length is always 45 whatever the model sent.
+  - `quoteBooking` prices it and refuses a coupon (strict). The draft saves `packageId` and `sessionCount`.
+  - A single session without a length is refused ("duration"). The card's draft carries `package: { sessions }`.
+- **`conversationId` on drafts:** `createAgentTools(client, { chat })` takes a context the chat route fills in after `saveClientTurn`, so a draft keeps the saved chat it came from. It is null without a saved chat (and in the eval).
+- **Confirm** (`lib/ai-agent/confirm.ts`), with a package:
+  - It checks the package again (gone → `unavailable`, a different count → `price_changed`) and runs the quote again with the package.
+  - It builds the website's package form: `MULTIPLE`, the database count, the package, "45", `cost {"45": base}`. Pay is unchanged (D3 already takes the count from the server).
+  - `package` / `packages_disabled` map to `unavailable`.
+- **Cards:**
+  - The new `components/clients/ai-agent/package-cards.tsx` shows sessions · 45 minutes, the total with tax, the price per session and the website's saving line. «اختر الباقة» sends «أبغى باقة N جلسات».
+  - On the summary card, a package booking gets «الباقة: N جلسات», «أول جلسة», «سعر الباقة» and «الجلسات الباقية تحجزها لاحقًا من رابط الجلسة القادمة». Single bookings are unchanged.
+- **Prompt:**
+  - A Packages section: when asked, or once for several sessions or ongoing support; never pushed. A named consultant is searched first, then his packages in the same reply. No prices in text; no coupons on packages.
+  - The client flow skips the length for a package. The guest gets the sign-in card when they pick a package.
+  - Tool hints: after a single name-search result, after a "package" refusal (never a made-up packageId), and after a coupon refused on a package.
+- **Saved chats:** `getConsultantPackages` counts as the booking topic.
+
+**Verified:**
+- tsc and eslint. `npm test`: 988/988.
+- `tests/ai-agent/booking.test.ts` has 12 new package tests: the cards, the max of 3, the saving, the refusals, the sessions from the database, 45 minutes, the coupon, `conversationId` with and without a saved chat, the confirm's form, unavailable / price_changed, and Tabby's message.
+- Eval `--only packages` with the new fixtures `packages` / `noPackages`:
+  - Run 1: 2/6. The model searched by name but didn't call the packages tool, and once made up a package id; the server refused it.
+  - Run 2, after the hints: 5/6.
+  - Run 3, with booking (`docs/ai-agent-eval/2026-12-29-packages-booking-packages-booking.md`): packages 4/6.
+
+**Open:**
+- `pkg-coupon`: in all 3 runs the model never says coupons don't apply to packages. It writes no text after the summary card, as that rule says, even with the exception added. The coupon is never applied: in runs 2 and 3 it wasn't sent, and the server refuses it anyway. If the line is wanted for sure, the package summary card could show a fixed line instead (a small UI addition).
+- `pkg-ongoing-once` run 3: one reply asked two questions (style). Packages were offered once.
+- Booking category 7/11 (one run): booking-card-buttons, audience-female-search and booking-change-consultant fail because the scripts expect a search on the first message. Since the recommendation step (a7ca6e3), the agent asks the topic or gender first. These scripts need updating, separately. booking-just-book-it asked for a length the client had already given (seen before as flaky).

@@ -129,10 +129,21 @@ function outputsOf(calls: ToolCall[]): Outputs {
       if (t.consultant) names.add(t.consultant.name);
       for (const m of t.durations ?? []) allowedNumbers.add(m);
     }
+    // the package cards: the sizes and the length may be said, never the prices or the saving
+    if (call.name === "getConsultantPackages") {
+      const g = o as { consultant: { name: string } | null; packages: { sessions: number; minutes: number; total: number; perSession: number; saving: { amount: number } | null }[] };
+      if (g.consultant) names.add(g.consultant.name);
+      for (const p of g.packages ?? []) {
+        allowedNumbers.add(p.sessions);
+        allowedNumbers.add(p.minutes);
+        for (const v of [p.total, p.perSession, p.saving?.amount ?? 0]) if (v > 0) prices.add(v);
+      }
+    }
     if (call.name === "prepareBooking" && o.draft) {
-      const d = o.draft as { consultant: { name: string }; duration: number; prices: { price: number; discount: number; total: number } };
+      const d = o.draft as { consultant: { name: string }; duration: number; package?: { sessions: number } | null; prices: { price: number; discount: number; total: number } };
       names.add(d.consultant.name);
       allowedNumbers.add(d.duration);
+      if (d.package) allowedNumbers.add(d.package.sessions);
       for (const v of [d.prices.price, d.prices.discount, d.prices.total]) if (v > 0) prices.add(v);
     }
     if (call.name === "getActiveOffers") {

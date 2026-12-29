@@ -38,6 +38,7 @@ export const TOOL_STATUS: Record<string, string> = {
   getSupport: "أجهّز لك رابط خدمة العملاء…",
   showSafety: "لحظة…",
   getAvailableTimes: "أشيّك على المواعيد المتاحة…",
+  getConsultantPackages: "أجيب لك باقات المستشار…",
   prepareBooking: "أجهّز لك ملخص الحجز…",
   showSignIn: "لحظة…",
   getMyOrders: "أجيب لك طلباتك…",
@@ -167,6 +168,23 @@ export const BOOKING_SUMMARY = {
   reopened: "هذا الملخص من محادثة سابقة",
   again: "احجز من جديد",
   againMessage: "أبغى أحجز نفس الموعد من جديد",
+  // a package booking: its own rows (the date is the first session's), and how the rest are booked
+  package: "الباقة",
+  packageSessions: (sessions: number) => `${sessions} جلسات`,
+  firstSession: "أول جلسة",
+  packagePrice: "سعر الباقة",
+  packageRest: "الجلسات الباقية تحجزها لاحقًا من رابط الجلسة القادمة",
+} as const;
+
+// the package cards (getConsultantPackages)
+export const PACKAGE_CARDS = {
+  sessions: (sessions: number, minutes: number) => `${sessions} جلسات · ${minutes} دقيقة`,
+  perSession: "سعر الجلسة",
+  // the website's own saving line (components/clients/consultants/reservation/packages.tsx)
+  saving: (percent: number) => `توفر ${percent}% مقارنة بالحجز الفردي`,
+  taxIncluded: "شامل الضريبة",
+  choose: "اختر الباقة",
+  chooseMessage: (sessions: number) => `أبغى باقة ${sessions} جلسات`,
 } as const;
 
 // ─── saved chats ──────────────────────────────────────────────────────────────

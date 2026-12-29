@@ -65,7 +65,7 @@ import { articleImage } from "@/utils/article";
 
 // lib
 import { arabicKeywords, nameKey } from "@/lib/ai-agent/arabic";
-import { agentAvailableTimes, bookingDays, prepareAgentBooking } from "@/lib/ai-agent/booking";
+import { agentAvailableTimes, agentConsultantPackages, bookingDays, prepareAgentBooking } from "@/lib/ai-agent/booking";
 import { dbChangeSource, type AgentChangeSource } from "@/lib/ai-agent/changes";
 import { dbConsultantSource, type AgentConsultantSource } from "@/lib/ai-agent/consultant";
 import { createConsultantTools } from "@/lib/ai-agent/consultant-tools";
@@ -102,6 +102,8 @@ import {
   getAvailableTimesOutput,
   getConsultantInput,
   getConsultantOutput,
+  getConsultantPackagesInput,
+  getConsultantPackagesOutput,
   getMyOrderInput,
   getMyOrderOutput,
   getMyOrdersInput,
@@ -283,7 +285,7 @@ function searchInstruction(note: AgentSearchNote | null, shown: number): string 
     return `No one is free within the next few hours; these cards have the soonest times. Say so in that line; the instant booking card (getServices with "instant") is the way to a session right now. ${cards}`;
   if (shown > 1) return cards;
   if (shown === 1)
-    return "The card shows this consultant. If you name the consultant, copy the name exactly from the name field. nextSlot is only the earliest free time: if the client named a day or time, call getAvailableTimes with it now, and never call that time taken without it.";
+    return "The card shows this consultant. If you name the consultant, copy the name exactly from the name field. nextSlot is only the earliest free time: if the client named a day or time, call getAvailableTimes with it now, and never call that time taken without it. If the client asked about packages, or wants several sessions or ongoing support with this consultant, call getConsultantPackages with this cid now, in this same reply.";
   return null;
 }
 
@@ -379,6 +381,9 @@ export const searchConsultantsModelInput = jsonSchema<z.infer<typeof searchConsu
   },
 );
 
+// the request's saved chat, filled in by the chat route after the client's message is saved
+export type AgentChatContext = { conversationId: string | null };
+
 // what the model reads of a slot list: the date and time to pass on, and the label to copy
 const slotsForModel = (slots: { date: string; time: string; label: string }[]) =>
   slots.map((s) => ({ date: s.date, time: s.time, label: s.label }));
@@ -391,6 +396,9 @@ const slotsForModel = (slots: { date: string; time: string; label: string }[]) =
  * @param options.consultant where the consultant tools read (the database; the eval passes
  * in-memory data)
  * @param options.random the search's random share of SCORE_BAND, 0..1 (tests pass a fixed one)
+ * @param options.chat the saved chat of this request: the chat route fills in its id once the
+ * client's message is saved (before the model runs), so a booking draft keeps where it came from;
+ * null while the chat isn't saved
  */
 export function createAgentTools(
   client: AgentClient | null = null,
@@ -399,11 +407,13 @@ export function createAgentTools(
     consultant = dbConsultantSource,
     changes = dbChangeSource,
     random = Math.random,
+    chat = { conversationId: null },
   }: {
     orders?: AgentOrderSource;
     consultant?: AgentConsultantSource;
     changes?: AgentChangeSource;
     random?: () => number;
+    chat?: AgentChatContext;
   } = {},
 ) {
   let searches = 0;
@@ -748,16 +758,42 @@ export function createAgentTools(
           // a signed-in client: the next step where the model decides it
           ...(client?.mode === "client" && output.requested?.free !== false && output.note === null
             ? {
-                next: "If a time is chosen: ask for whichever of the length and the payment method is still missing and has several options (one question). When nothing is missing, call prepareBooking in this same reply. The summary card exists only when prepareBooking returned a draft: never say it is ready without that call.",
+                next: "If a time is chosen: ask for whichever of the length and the payment method is still missing and has several options (one question); for a package the length is always 45 minutes, never ask it. When nothing is missing, call prepareBooking in this same reply. The summary card exists only when prepareBooking returned a draft: never say it is ready without that call.",
               }
             : {}),
         },
       }),
     }),
 
+    getConsultantPackages: tool({
+      description:
+        "Get a consultant's packages (several 45-minute sessions bought together, at most 3): each one's sessions, total with tax, price per session and saving against single sessions. Call it when the client asks about packages (باقة، باقات) with a consultant, or once when they say they want several sessions or ongoing support with them. The cards show the prices.",
+      inputSchema: getConsultantPackagesInput,
+      outputSchema: getConsultantPackagesOutput,
+      execute: async (input) => agentConsultantPackages(input),
+      toModelOutput: ({ output }) => ({
+        type: "json",
+        value: {
+          note: output.note,
+          consultant: output.consultant?.name ?? null,
+          packages: output.packages.map((p) => ({ packageId: p.packageId, sessions: p.sessions, minutes: p.minutes })),
+          instruction:
+            output.note === "not_found"
+              ? "Not a bookable consultant. Say so in one line."
+              : output.note === "no_packages"
+                ? "This consultant has no packages now. Say so in one line and offer a single session with them instead. Never call prepareBooking with a packageId for them."
+                : `The cards show each package's price, price per session and saving: never write a price or a percent. In one short line, ask which package they want (only the sizes listed; if they asked for another size, say which sizes there are). When they pick one: the first session's day and time (getAvailableTimes), then the payment method, then prepareBooking with that packageId and no duration. The other sessions are booked later from the next-session link. Coupons don't apply to packages.${
+                    client?.mode === "guest"
+                      ? ' The client is not signed in: picking a package (أبغى باقة …) is asking to book, so in that reply call showSignIn with reason "booking" and no other tool (no getAvailableTimes), then the one line that after signing in they come back to this chat.'
+                      : ""
+                  }`,
+        },
+      }),
+    }),
+
     prepareBooking: tool({
       description:
-        "Check the booking (consultant, day, time, length, payment method, optional coupon) against the database and show the booking summary card with the final price. The client confirms and pays from the card. Never ask for the name or phone: the signed-in account gives them. It never books or creates a payment link.",
+        "Check the booking (consultant, day, time, length, payment method, optional coupon) against the database and show the booking summary card with the final price. A package: packageId from getConsultantPackages, the first session's day and time, no duration (always 45 minutes) and never a coupon. The client confirms and pays from the card. Never ask for the name or phone: the signed-in account gives them. It never books or creates a payment link.",
       inputSchema: prepareBookingInput,
       outputSchema: prepareBookingOutput,
       execute: async (input) => {
@@ -767,9 +803,9 @@ export function createAgentTools(
         if (!client) return { draft: null, reason: "unavailable" as const, message: null, alternatives: [] };
         // only a signed-in client books (the tool is the client mode's; this is the backstop)
         if (client.mode !== "client") return { draft: null, reason: "sign_in" as const, message: null, alternatives: [] };
-        return prepareAgentBooking(input, client);
+        return prepareAgentBooking(input, client, chat.conversationId);
       },
-      toModelOutput: ({ output }) => ({
+      toModelOutput: ({ input, output }) => ({
         type: "json",
         value: output.draft
           ? {
@@ -777,11 +813,15 @@ export function createAgentTools(
               consultant: output.draft.consultant.name,
               when: output.draft.dateLabel,
               duration: output.draft.duration,
+              ...(output.draft.package ? { packageSessions: output.draft.package.sessions } : {}),
               method: PAYMENT_METHOD_LABELS[output.draft.method],
               coupon: output.draft.prices.couponPercent !== null,
               cardAsksForName: output.draft.contact === "name",
-              instruction:
-                "The summary card is shown with its own instruction (check it, accept the terms, press تأكيد والدفع; and write the name when cardAsksForName). Write no text after it: no line asking them to check, confirm or pay (it would stay above the payment link). Never say you prepared, changed or booked it, and ask nothing. The booking is confirmed only after payment.",
+              instruction: `The summary card is shown with its own instruction (check it, accept the terms, press تأكيد والدفع; and write the name when cardAsksForName). Write no text after it: no line asking them to check, confirm or pay (it would stay above the payment link). Never say you prepared, changed or booked it, and ask nothing. The booking is confirmed only after payment.${
+                output.draft.package
+                  ? " The one exception: if the client gave a coupon in this conversation, write only one line that coupons don't apply to packages (never the code)."
+                  : ""
+              }`,
             }
           : {
               ready: false,
@@ -790,6 +830,12 @@ export function createAgentTools(
               alternatives: slotsForModel(output.alternatives),
               ...(output.reason === "call_limit"
                 ? { instruction: "Booking attempt limit reached for this message. Ask the client one question instead." }
+                : {}),
+              ...(output.reason === "package"
+                ? { instruction: "That package can't be booked. Call getConsultantPackages for this consultant and offer only the packages it returns; a packageId is always copied from its result, never made up." }
+                : {}),
+              ...(output.reason === "coupon" && input?.packageId
+                ? { instruction: "Coupons don't apply to packages. Say so in one line (never repeat the code), then call prepareBooking again with the same package and no coupon." }
                 : {}),
               ...(output.reason === "limit"
                 ? { instruction: `Daily booking limit reached; the customer service card is shown. Write exactly these two lines and nothing else: "${limitLine(LIMIT_REASONS.bookings)}". Don't call getSupport.` }

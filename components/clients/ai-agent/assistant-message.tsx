@@ -13,6 +13,7 @@ import { ConsultantCards } from "@/components/clients/ai-agent/consultant-cards"
 import { ConsultantCardsSkeleton } from "@/components/clients/ai-agent/cards-skeleton";
 import { TimeSlots } from "@/components/clients/ai-agent/time-slots";
 import { SlotChips } from "@/components/clients/ai-agent/slot-chips";
+import { PackageCards } from "@/components/clients/ai-agent/package-cards";
 import { BookingSummary } from "@/components/clients/ai-agent/booking-summary";
 import { SignInCard } from "@/components/clients/ai-agent/sign-in-card";
 import { OrderCards } from "@/components/clients/ai-agent/order-cards";
@@ -84,6 +85,8 @@ function Part({ part, running, onSend, disabled }: Omit<Props, "message"> & { pa
       return <SafetyCard safety={part.output} />;
     case "tool-getAvailableTimes":
       return <TimeSlots times={part.output} onSend={onSend} disabled={disabled} />;
+    case "tool-getConsultantPackages":
+      return <PackageCards packages={part.output} onSend={onSend} disabled={disabled} />;
     case "tool-prepareBooking":
       if (part.output.draft) return <BookingSummary draft={part.output.draft} onSend={onSend} disabled={disabled} />;
       if (part.output.reason === "limit" || part.output.reason === "limiter_unavailable" || part.output.reason === "phone")

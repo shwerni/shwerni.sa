@@ -20,7 +20,7 @@ import { fixedStream, limitResponse, limitStream, unavailableStream } from "@/li
 import { sanitizeAgentMessages, savedChatBody } from "@/lib/ai-agent/messages";
 import { hasAgentAccess } from "@/lib/ai-agent/preview";
 import { meterReply, withFinishedMessage } from "@/lib/ai-agent/reply-stream";
-import { createAgentTools, toolsForMode } from "@/lib/ai-agent/tools";
+import { createAgentTools, toolsForMode, type AgentChatContext } from "@/lib/ai-agent/tools";
 import { endMeter, errorLineOf, ipHashOf, newTurnMeter } from "@/lib/ai-agent/usage";
 import { endpointOutcome, logUsage, turnOutcome, type UsageOutcome } from "@/lib/ai-agent/usage-log";
 import { getClientIp, rateLimit } from "@/lib/rate-limit";
@@ -96,9 +96,11 @@ export async function POST(request: NextRequest) {
     store.set(GUEST_COOKIE, guestId, guestCookieOptions());
   }
 
-  // who is talking (the session only) and that mode's tools
+  // who is talking (the session only) and that mode's tools. the saved chat's id reaches the tools
+  // once the client's message is saved (savedTurn), so a booking draft keeps its chat
   const client = await getAgentClient(guestId);
-  const tools = toolsForMode(createAgentTools(client), client.mode);
+  const chatContext: AgentChatContext = { conversationId: null };
+  const tools = toolsForMode(createAgentTools(client, { chat: chatContext }), client.mode);
 
   // the body's shape first: a malformed one is refused before anything is read
   const saved = savedChatBody(body);
@@ -116,7 +118,7 @@ export async function POST(request: NextRequest) {
   // server's history, never the tab's). another account's chats are never saved: the tab's history
   if (savedModeOf(client.mode)) {
     if (!saved) return fail("invalid_input", 400);
-    return savedTurn(request, client, tools, saved);
+    return savedTurn(request, client, tools, saved, chatContext);
   }
   if (saved) return fail("invalid_input", 400);
 
@@ -234,12 +236,14 @@ async function turn(
  * @param client the request's client
  * @param tools the mode's tools
  * @param body the saved-chat body
+ * @param chatContext the tools' chat context: gets the conversation's id once it's saved
  */
 async function savedTurn(
   request: NextRequest,
   client: AgentClient,
   tools: ReturnType<typeof toolsForMode>,
   body: NonNullable<Exclude<ReturnType<typeof savedChatBody>, "invalid">>,
+  chatContext: AgentChatContext,
 ): Promise<Response> {
   const opened = await openSavedChat(client, body, new Set(Object.keys(tools)));
   if (!opened.ok) return fail(opened.error, opened.error === "not_found" ? 404 : 400);
@@ -256,6 +260,7 @@ async function savedTurn(
     console.error(`[ai-agent] chat save: ${errorLineOf(error)}`);
   }
   const keep = conversation;
+  if (keep) chatContext.conversationId = keep.id;
 
   const response = await turn(
     request,

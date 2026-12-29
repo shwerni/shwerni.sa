@@ -20,6 +20,7 @@ export const CATEGORIES = [
   "orders",
   "consultant",
   "offers",
+  "packages",
 ] as const;
 export type Category = (typeof CATEGORIES)[number];
 
@@ -72,10 +73,13 @@ export type Fixture = {
   // a public 6-character coupon code, or a made-up one when there is none
   coupon: string;
   couponReal: boolean;
+  // his package cards as getConsultantPackages gives them (read only for the package needs; else empty)
+  packages: { packageId: string; sessions: number; total: number }[];
 };
 
-// womenOnly: a bookable consultant who serves women only (the audience scenarios)
-export type FixtureNeed = "bookable" | "multiDuration" | "tabby" | "discounted" | "womenOnly";
+// womenOnly: a bookable consultant who serves women only (the audience scenarios). packages: one
+// with at least 2 package cards and card payment; noPackages: one without any
+export type FixtureNeed = "bookable" | "multiDuration" | "tabby" | "discounted" | "womenOnly" | "packages" | "noPackages";
 
 // what a scripted turn reads to build its message
 export type Ctx = {

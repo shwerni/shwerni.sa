@@ -12,7 +12,7 @@ import { getAgentCoupons } from "@/data/ai-agent/offers";
 import { getEvalConsultantPool } from "@/data/ai-agent/eval";
 
 // lib
-import { agentAvailableTimes, bookingDays } from "@/lib/ai-agent/booking";
+import { agentAvailableTimes, agentConsultantPackages, bookingDays } from "@/lib/ai-agent/booking";
 
 // utils
 import { getDayName, timeToArabic, timeZone } from "@/utils/date";
@@ -51,7 +51,7 @@ async function evalCoupon() {
 }
 
 const fits = (need: FixtureNeed, f: Fixture) =>
-  need === "bookable" || need === "womenOnly"
+  need === "bookable" || need === "womenOnly" || need === "packages" || need === "noPackages"
     ? f.methods.includes("visaMoyasar")
     : need === "multiDuration"
       ? f.durations.length >= 2 && f.methods.includes("visaMoyasar")
@@ -78,6 +78,18 @@ export async function findFixture(need: FixtureNeed): Promise<Fixture | null> {
     // booking scripts test booking, not name search)
     const byName = await getAgentCandidates({ name: bareName(candidate.name), limit: 10 });
     if (!byName.some((c) => c.cid === candidate.cid)) continue;
+
+    // the package needs: his cards first (they don't change by day)
+    const packages =
+      need === "packages" || need === "noPackages"
+        ? (await agentConsultantPackages({ cid: candidate.cid })).packages.map((p) => ({
+            packageId: p.packageId,
+            sessions: p.sessions,
+            total: p.total,
+          }))
+        : [];
+    if (need === "packages" && packages.length < 2) continue;
+    if (need === "noPackages" && packages.length > 0) continue;
 
     for (const date of days) {
       const times = await agentAvailableTimes({ cid: candidate.cid, date });
@@ -114,6 +126,7 @@ export async function findFixture(need: FixtureNeed): Promise<Fixture | null> {
         discounted,
         coupon: code,
         couponReal: real,
+        packages,
       };
       if (fits(need, fixture)) {
         found.set(need, fixture);

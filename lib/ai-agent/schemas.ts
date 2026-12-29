@@ -12,6 +12,7 @@ import { Categories, Gender, GenderPreference, Weekday } from "@/lib/generated/p
 import { AGENT_LOGIN_URL, AGENT_REGISTER_URL, SUPPORT_WHATSAPP } from "@/constants/ai-agent/copy";
 import { CONSULTANT_HELP_TOPICS, DASHBOARD_LINK_KEYS } from "@/constants/ai-agent/consultant";
 import { SAFETY_KINDS } from "@/constants/ai-agent/safety";
+import { MAX_ACTIVE_PACKAGES } from "@/constants/packages";
 import {
   MAX_ARTICLE_CARDS,
   MAX_CONSULTANT_CARDS,
@@ -32,6 +33,7 @@ export const AGENT_TOOL_NAMES = [
   "getSupport",
   "showSafety",
   "getAvailableTimes",
+  "getConsultantPackages",
   "prepareBooking",
   "showSignIn",
   "getMyOrders",
@@ -72,6 +74,7 @@ const BROWSE_TOOLS = [
   "getSupport",
   "showSafety",
   "getAvailableTimes",
+  "getConsultantPackages",
 ] as const satisfies readonly AgentToolName[];
 
 // the tools each mode's requests get: the model sees only these, and the history keeps only their
@@ -255,11 +258,28 @@ export const getAvailableTimesInput = z.object({
     .describe("HH:mm (24h), only when the client asked for a specific time on that day"),
 });
 
+export const getConsultantPackagesInput = z.object({
+  cid: cidNumber.describe("the consultant's cid from a searchConsultants or getConsultant result"),
+});
+
+// a package's id as the database keeps it (a cuid)
+const packageId = z.string().min(1).max(40).regex(/^[a-z0-9]+$/i);
+
 export const prepareBookingInput = z.object({
   cid: cidNumber,
   date: dateString.describe("yyyy-MM-dd, copied from a getAvailableTimes result"),
   time: timeString.describe("HH:mm, copied from a getAvailableTimes result"),
-  duration: z.number().int().positive().max(240).describe("minutes, one of the durations getAvailableTimes returned"),
+  // optional for a package only (its sessions are always 45 minutes, set on the server)
+  duration: z
+    .number()
+    .int()
+    .positive()
+    .max(240)
+    .optional()
+    .describe("minutes, one of the durations getAvailableTimes returned; leave it out for a package"),
+  packageId: packageId
+    .optional()
+    .describe("only for a package booking: the packageId the client chose, copied from a getConsultantPackages result"),
   paymentMethod: z.enum(AGENT_PAYMENT_METHODS).describe("one of the methods getAvailableTimes returned"),
   coupon: z
     .string()
@@ -267,7 +287,7 @@ export const prepareBookingInput = z.object({
     .min(1)
     .max(32)
     .optional()
-    .describe("only when the client gave a coupon code"),
+    .describe("only when the client gave a coupon code; never with a packageId (coupons don't apply to packages)"),
 });
 
 // ─── outputs ──────────────────────────────────────────────────────────────────
@@ -446,6 +466,26 @@ export const getAvailableTimesOutput = z.object({
   note: z.enum(["not_found", "outside_window", "no_times"]).nullable(),
 });
 
+// one package card: the server's prices (sar), never the model's
+export const agentPackage = z.object({
+  packageId,
+  sessions: z.number().int().positive().max(20),
+  minutes: z.number().int().positive(),
+  // what is charged, tax included (the quote's total), and that total per session
+  total: z.number().min(0),
+  perSession: z.number().min(0),
+  // against the same number of single 45-minute sessions at today's price (the website's rule,
+  // utils/packages.ts: before tax); null when there's no saving
+  saving: z.object({ percent: z.number().int().min(1).max(100), amount: z.number().min(0) }).nullable(),
+});
+
+export const getConsultantPackagesOutput = z.object({
+  consultant: z.object({ cid: cidNumber, name: z.string().max(120) }).nullable(),
+  packages: z.array(agentPackage).max(MAX_ACTIVE_PACKAGES),
+  // not_found: not a bookable consultant; no_packages: no active package to sell
+  note: z.enum(["not_found", "no_packages"]).nullable(),
+});
+
 // the booking summary card's data: the server's price (tax included), never the model's
 export const agentBookingDraft = z.object({
   // the card's confirm; a saved chat never keeps it (a reopened summary asks the agent again)
@@ -455,6 +495,9 @@ export const agentBookingDraft = z.object({
   time: timeString,
   dateLabel: z.string().max(60),
   duration: z.number().int().positive(),
+  // a package booking: its sessions (the date and time are the first session's); a chat saved
+  // before packages has none
+  package: z.object({ sessions: z.number().int().positive().max(20) }).nullable().optional(),
   method: z.enum(AGENT_PAYMENT_METHODS),
   prices: z.object({
     // sar with tax: before the coupon, the coupon's part, and what is charged
@@ -476,6 +519,8 @@ export const PREPARE_BOOKING_REASONS = [
   "outside_window",
   "slot_taken",
   "duration",
+  // the package is missing, switched off, or not this consultant's
+  "package",
   "method",
   "coupon",
   "blocked",
@@ -870,6 +915,7 @@ export const AGENT_TOOL_SCHEMAS = {
   getSupport: { input: getSupportInput, output: getSupportOutput },
   showSafety: { input: showSafetyInput, output: showSafetyOutput },
   getAvailableTimes: { input: getAvailableTimesInput, output: getAvailableTimesOutput },
+  getConsultantPackages: { input: getConsultantPackagesInput, output: getConsultantPackagesOutput },
   prepareBooking: { input: prepareBookingInput, output: prepareBookingOutput },
   showSignIn: { input: showSignInInput, output: showSignInOutput },
   getMyOrders: { input: getMyOrdersInput, output: getMyOrdersOutput },

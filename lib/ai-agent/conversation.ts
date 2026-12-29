@@ -83,7 +83,7 @@ const TOPIC_TOOLS: Record<ChatTopicKey, readonly string[]> = {
   pricing: ["proposePrices", "proposeCoupon", "proposeDiscountMembership"],
   recommend: ["searchConsultants", "getConsultant"],
   order: ["getMyOrders", "getMyOrder"],
-  booking: ["getAvailableTimes", "prepareBooking"],
+  booking: ["getAvailableTimes", "getConsultantPackages", "prepareBooking"],
 };
 
 const toolNameOf = (type: string) => (type.startsWith("tool-") ? type.slice("tool-".length) : null);

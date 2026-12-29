@@ -2,12 +2,15 @@ import "server-only";
 
 // shwerni ai agent: the booking tools' logic. free times come from the website's own queries
 // (getConsultantAvailableTimes for a day's list, isBookableSlot for one slot), the price from
-// quoteBooking (the same as Pay), and prepareBooking saves a draft with that price. nothing here
-// creates an order or a payment link: that is the confirm endpoint (lib/ai-agent/confirm.ts)
+// quoteBooking (the same as Pay), and prepareBooking saves a draft with that price. a package's
+// cards and its booking use the website's package list (getClientPackages) and the website's
+// saving rule (packageSavings). nothing here creates an order or a payment link: that is the
+// confirm endpoint (lib/ai-agent/confirm.ts)
 
 // prisma data
 import { isBookableSlot } from "@/data/booking/slots";
 import { resolveConsultantPricing } from "@/data/event";
+import { getClientPackages } from "@/data/packages";
 import { getConsultantAvailableTimes } from "@/data/consultant";
 import { getFinanceConfig } from "@/data/admin/settings/finance";
 import { getAgentBookableConsultant } from "@/data/ai-agent/consultants";
@@ -18,6 +21,8 @@ import { quoteBooking } from "@/handlers/admin/order/booking-quote";
 
 // constants
 import { BOOKING_WINDOW_DAYS } from "@/constants/booking";
+import { MAX_ACTIVE_PACKAGES } from "@/constants/packages";
+import { PACKAGE_SESSION_MINUTES } from "@/constants/pricing";
 import {
   AI_AGENT_DRAFT_MINUTES,
   AI_AGENT_DRAFTS_PER_CLIENT_DAY,
@@ -28,6 +33,7 @@ import { LIMITER_UNAVAILABLE } from "@/constants/ai-agent/copy";
 
 // utils
 import { withTax } from "@/utils/tax";
+import { packageSavings } from "@/utils/packages";
 import { normalizeCouponCode } from "@/utils/coupon";
 import {
   add25Minutes,
@@ -47,6 +53,8 @@ import {
   type AgentPaymentMethod,
   type getAvailableTimesInput,
   type getAvailableTimesOutput,
+  type getConsultantPackagesInput,
+  type getConsultantPackagesOutput,
   type prepareBookingInput,
   type prepareBookingOutput,
   type PREPARE_BOOKING_REASONS,
@@ -58,6 +66,8 @@ import type { AgentClient } from "@/lib/ai-agent/client";
 
 type TimesInput = z.infer<typeof getAvailableTimesInput>;
 type TimesOutput = z.infer<typeof getAvailableTimesOutput>;
+type PackagesInput = z.infer<typeof getConsultantPackagesInput>;
+type PackagesOutput = z.infer<typeof getConsultantPackagesOutput>;
 type PrepareInput = z.infer<typeof prepareBookingInput>;
 type PrepareOutput = z.infer<typeof prepareBookingOutput>;
 type PrepareReason = (typeof PREPARE_BOOKING_REASONS)[number];
@@ -68,6 +78,9 @@ type Periods = Record<(typeof PERIODS)[number], string[]>;
 
 // a coupon code's length on the website's booking form (reservationSchema)
 const COUPON_LENGTH = 6;
+
+// quoteBooking's own line for a package it can't sell
+const PACKAGE_UNAVAILABLE = "الباقة غير متاحة حالياً";
 
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 
@@ -184,11 +197,73 @@ export async function agentAvailableTimes(input: TimesInput): Promise<TimesOutpu
   };
 }
 
+// ─── getConsultantPackages ────────────────────────────────────────────────────
+
+/**
+ * the packages a client can buy from a consultant, as the website's booking page lists them
+ * (active, a platform consultant, his switch off), fewest sessions first
+ * @param cid the consultant's id
+ */
+export async function sellablePackages(cid: number): Promise<{ id: string; count: number; cost: number }[]> {
+  const rows = await getClientPackages(cid, true);
+  return rows
+    .map((p) => ({ id: p.id, count: p.count, cost: p.cost }))
+    .sort((a, b) => a.count - b.count)
+    .slice(0, MAX_ACTIVE_PACKAGES);
+}
+
+/**
+ * a bookable consultant's package cards: each package's charge from quoteBooking (tax included,
+ * what Pay charges), that charge per session, and the saving against single 45-minute sessions at
+ * today's price (packageSavings, the website's rule). a package quoteBooking refuses is left out
+ * @param input the tool's input (validated)
+ */
+export async function agentConsultantPackages(input: PackagesInput): Promise<PackagesOutput> {
+  const consultant = await getAgentBookableConsultant(input.cid);
+  if (!consultant) return { consultant: null, packages: [], note: "not_found" };
+  const named = { cid: consultant.cid, name: clip(consultant.name, 120) };
+
+  const rows = await sellablePackages(input.cid);
+  if (rows.length === 0) return { consultant: named, packages: [], note: "no_packages" };
+
+  const [pricing, quotes] = await Promise.all([
+    resolveConsultantPricing(input.cid, [PACKAGE_SESSION_MINUTES]),
+    Promise.all(rows.map((p) => quoteBooking({ order: "consultant", cid: input.cid, package: p.id }))),
+  ]);
+  const single = pricing?.cost[String(PACKAGE_SESSION_MINUTES)] ?? null;
+
+  const packages = rows.flatMap((p, i) => {
+    const quote = quotes[i];
+    if (!quote.state) return [];
+    const saving = packageSavings(single, p.count, p.cost);
+    return [
+      {
+        packageId: p.id,
+        sessions: p.count,
+        minutes: PACKAGE_SESSION_MINUTES,
+        total: quote.total,
+        perSession: Math.round((quote.total / p.count) * 100) / 100,
+        saving: saving.percent > 0 ? saving : null,
+      },
+    ];
+  });
+
+  return { consultant: named, packages, note: packages.length > 0 ? null : "no_packages" };
+}
+
 // ─── prepareBooking ───────────────────────────────────────────────────────────
 
 // quoteBooking's failure steps as the tool's reasons
 const quoteReason = (step: string): PrepareReason =>
-  step === "duration" ? "duration" : step === "coupon" ? "coupon" : step === "blocked" ? "blocked" : "unavailable";
+  step === "duration"
+    ? "duration"
+    : step === "package" || step === "packages_disabled"
+      ? "package"
+      : step === "coupon"
+        ? "coupon"
+        : step === "blocked"
+          ? "blocked"
+          : "unavailable";
 
 const refuse = (reason: PrepareReason, message: string | null = null, alternatives: LabeledSlot[] = []): PrepareOutput => ({
   draft: null,
@@ -202,11 +277,18 @@ const refuse = (reason: PrepareReason, message: string | null = null, alternativ
  * (the client's own unpaid orders don't hold it), an offered length, an allowed method, the
  * coupon (strict, as Pay) and the daily caps. the price is quoteBooking's, tax included. only a
  * signed-in client books: the session is the draft's owner and gives the phone (and the name,
- * unless it doesn't fit the booking: then the card asks for it)
+ * unless it doesn't fit the booking: then the card asks for it). a package: one of his sellable
+ * packages, its sessions from the database and always PACKAGE_SESSION_MINUTES (the date and time
+ * are the first session's); quoteBooking prices it and refuses a coupon on it
  * @param input the tool's input (validated)
  * @param client the request's client (lib/ai-agent/client.ts)
+ * @param conversationId the saved chat this booking comes from (null when it isn't saved)
  */
-export async function prepareAgentBooking(input: PrepareInput, client: AgentClient): Promise<PrepareOutput> {
+export async function prepareAgentBooking(
+  input: PrepareInput,
+  client: AgentClient,
+  conversationId: string | null = null,
+): Promise<PrepareOutput> {
   // a draft needs a signed-in client, with a phone the booking can use
   if (client.mode !== "client" || !client.userId) return refuse("sign_in");
   if (!client.phone) return refuse("phone");
@@ -214,6 +296,14 @@ export async function prepareAgentBooking(input: PrepareInput, client: AgentClie
   const consultant = await getAgentBookableConsultant(input.cid);
   if (!consultant) return refuse("not_found");
   if (!bookingDays().includes(input.date)) return refuse("outside_window");
+
+  // a package: never the model's sessions or length
+  const pkg = input.packageId
+    ? ((await sellablePackages(input.cid)).find((p) => p.id === input.packageId) ?? null)
+    : null;
+  if (input.packageId && !pkg) return refuse("package", PACKAGE_UNAVAILABLE);
+  const duration = pkg ? PACKAGE_SESSION_MINUTES : input.duration;
+  if (!duration) return refuse("duration");
 
   const own = await ownUnpaidOrders(input.cid, client.userId, client.phone);
   if (!(await isBookableSlot(input.cid, input.date, input.time, own))) {
@@ -228,7 +318,8 @@ export async function prepareAgentBooking(input: PrepareInput, client: AgentClie
     {
       order: "consultant",
       cid: input.cid,
-      duration: input.duration,
+      duration,
+      package: pkg?.id ?? null,
       couponCode: coupon || undefined,
       user: client.userId,
       // the block check: the account's phone
@@ -251,10 +342,13 @@ export async function prepareAgentBooking(input: PrepareInput, client: AgentClie
   const { id } = await createAgentDraft({
     userId: client.userId,
     guestKey: null,
+    conversationId,
     cid: input.cid,
     date: input.date,
     time: input.time,
-    duration: input.duration,
+    duration,
+    packageId: pkg?.id ?? null,
+    sessionCount: pkg?.count ?? 1,
     method: input.paymentMethod,
     couponCode: quote.coupon?.code ?? null,
     base: quote.base,
@@ -273,7 +367,8 @@ export async function prepareAgentBooking(input: PrepareInput, client: AgentClie
       date: input.date,
       time: input.time,
       dateLabel: slotLabel({ date: input.date, time: input.time }, today),
-      duration: input.duration,
+      duration,
+      package: pkg ? { sessions: pkg.count } : null,
       method: input.paymentMethod,
       prices: {
         price,

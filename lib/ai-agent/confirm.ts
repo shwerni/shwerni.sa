@@ -47,7 +47,7 @@ import { TAX_PERCENT } from "@/utils/tax";
 // lib
 import { moneyRateLimit } from "@/lib/rate-limit";
 import { errorLineOf } from "@/lib/ai-agent/usage";
-import { nearestSlots } from "@/lib/ai-agent/booking";
+import { nearestSlots, sellablePackages } from "@/lib/ai-agent/booking";
 import {
   AGENT_PAYMENT_METHODS,
   confirmBookingInput,
@@ -132,6 +132,8 @@ function payReason(step: string | undefined): ConfirmReason {
     case "duration":
     case "owner_missing":
     case "pricing":
+    case "package":
+    case "packages_disabled":
       return "unavailable";
     case "moyasar":
     case "tabby":
@@ -245,7 +247,15 @@ export async function confirmAgentBooking(body: unknown, client: AgentClient): P
       return fail("slot_taken", undefined, await nearestSlots(draft.cid, draft));
     }
 
-    // 5. the price, again: the same quote Pay runs; any change stops here
+    // 5. a package: still one he sells, with the sessions the card showed
+    let pkg: { id: string; count: number } | null = null;
+    if (draft.packageId) {
+      pkg = (await sellablePackages(draft.cid)).find((p) => p.id === draft.packageId) ?? null;
+      if (!pkg) return fail("unavailable");
+      if (pkg.count !== draft.sessionCount) return fail("price_changed");
+    }
+
+    // 6. the price, again: the same quote Pay runs; any change stops here
     const quote = await quoteBooking(
       {
         order: "consultant",
@@ -253,6 +263,7 @@ export async function confirmAgentBooking(body: unknown, client: AgentClient): P
         user: userId,
         cid: draft.cid,
         duration: draft.duration,
+        package: pkg?.id ?? null,
         couponCode: draft.couponCode,
       },
       { strictCoupon: true },
@@ -264,8 +275,9 @@ export async function confirmAgentBooking(body: unknown, client: AgentClient): P
     if (quote.total !== draft.total) return fail("price_changed");
     if (!quote.finance.payments.includes(method)) return fail("method");
 
-    // 6. the booking, built on the server, then the website's Pay handler unchanged. the action's
-    //    own first steps ran in the endpoint: the bot check, and the session (userId)
+    // 7. the booking, built on the server, then the website's Pay handler unchanged. the action's
+    //    own first steps ran in the endpoint: the bot check, and the session (userId). a package
+    //    is the website form's package choice: MULTIPLE, its sessions, the draft's 45 minutes
     const form: ReservationFormType = {
       order: "consultant",
       user: userId,
@@ -283,9 +295,9 @@ export async function confirmAgentBooking(body: unknown, client: AgentClient): P
         couponEnabled: quote.finance.couponEnabled,
       },
       type: OrderType.SCHEDULED,
-      sessionType: SessionType.ONCE,
-      sessions: 1,
-      package: null,
+      sessionType: pkg ? SessionType.MULTIPLE : SessionType.ONCE,
+      sessions: pkg?.count ?? 1,
+      package: pkg?.id ?? null,
       date: new Date(`${draft.date}T00:00:00Z`),
       time: draft.time,
       duration: String(draft.duration),
@@ -312,7 +324,7 @@ export async function confirmAgentBooking(body: unknown, client: AgentClient): P
       return fail("server_error");
     }
 
-    // 7. the link, and the order Pay made (read back; null when not found exactly once)
+    // 8. the link, and the order Pay made (read back; null when not found exactly once)
     await linkAgentDraft(draft.id, paid.url, await draftOrderId(draft, userId, payStartedAt));
     return { ok: true, url: paid.url, method, total: quote.total, holdMinutes: UNPAID_HOLD_MINUTES };
   } catch (error) {

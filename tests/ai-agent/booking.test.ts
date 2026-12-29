@@ -39,7 +39,11 @@ const world = {
   ownOrders: [] as number[],
   lastExcept: [] as number[],
   quote: null as any,
+  // a quote by input (the package cards price each package); null: world.quote for every call
+  quoteFor: null as null | ((data: any) => any),
   quoteCalls: [] as any[],
+  // the packages getClientPackages finds (it already leaves out inactive, center and switched-off)
+  packages: [] as { id: string; count: number; cost: number; consultantId: number }[],
   payments: ["visaMoyasar", "tabby"] as string[],
   allowed: true,
   rateKeys: [] as string[],
@@ -103,7 +107,14 @@ stubModule("@/data/booking/slots", {
   },
 });
 stubModule("@/data/event", {
-  resolveConsultantPricing: async () => ({ durations: [30, 60], cost: { "30": 200, "60": 350 } }),
+  // 45 is priced (the package's length) but not one of his single lengths
+  resolveConsultantPricing: async () => ({ durations: [30, 60], cost: { "30": 200, "45": 150, "60": 350 } }),
+});
+stubModule("@/data/packages", {
+  getClientPackages: async (cid: number, status?: boolean) => {
+    assert.equal(status, true);
+    return world.packages.filter((p) => p.consultantId === cid).map((p) => ({ ...p, isActive: true }));
+  },
 });
 stubModule("@/data/admin/settings/finance", {
   getFinanceConfig: async () => ({ payments: world.payments, tax: 15 }),
@@ -138,7 +149,7 @@ stubModule("@/data/ai-agent/drafts", {
 stubModule("@/handlers/admin/order/booking-quote", {
   quoteBooking: async (data: any) => {
     world.quoteCalls.push(data);
-    return world.quote;
+    return world.quoteFor ? world.quoteFor(data) : world.quote;
   },
 });
 stubModule("@/handlers/admin/order/payment", {
@@ -167,12 +178,17 @@ stubModule("@/data/ai-agent/identity", {
   getAgentConsultantCid: async (userId: string) => world.consultantOf.get(userId) ?? null,
 });
 
-const { bookingDays, prepareAgentBooking, agentAvailableTimes } = require("@/lib/ai-agent/booking");
+const { bookingDays, prepareAgentBooking, agentAvailableTimes, agentConsultantPackages } = require("@/lib/ai-agent/booking");
 const { confirmAgentBooking, isGatewayUrl, linkLimitKey } = require("@/lib/ai-agent/confirm");
 const { createHash, createHmac } = require("node:crypto");
 const { getAgentClient } = require("@/lib/ai-agent/client");
 const { createAgentTools } = require("@/lib/ai-agent/tools");
-const { prepareBookingOutput, getAvailableTimesOutput } = require("@/lib/ai-agent/schemas");
+const {
+  AGENT_MODE_TOOLS,
+  getAvailableTimesOutput,
+  getConsultantPackagesOutput,
+  prepareBookingOutput,
+} = require("@/lib/ai-agent/schemas");
 const { CONFIRM_ERRORS, LIMITER_UNAVAILABLE_LINE, LIMIT_REASONS, limitLine } = require("@/constants/ai-agent/copy");
 
 const GUEST_ID = "a".repeat(32);
@@ -194,7 +210,9 @@ beforeEach(() => {
   world.ownOrders = [];
   world.lastExcept = [];
   world.quote = okQuote();
+  world.quoteFor = null;
   world.quoteCalls = [];
+  world.packages = [];
   world.payments = ["visaMoyasar", "tabby"];
   world.allowed = true;
   world.rateKeys = [];
@@ -677,5 +695,213 @@ describe("confirm", () => {
     assert.equal(isGatewayUrl("http://checkout.moyasar.com/x"), false);
     assert.equal(isGatewayUrl("https://moyasar.com.evil.example/x"), false);
     assert.equal(isGatewayUrl("/consultants"), false);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// packages: the cards, a package's draft and its confirm
+// ---------------------------------------------------------------------------------------------
+describe("packages", () => {
+  // his packages, and a quote that prices each one as quoteBooking does (flat cost, tax included)
+  const withPackages = () => {
+    world.packages = [
+      { id: "pkg5", count: 5, cost: 600, consultantId: 7 },
+      { id: "pkg3", count: 3, cost: 400, consultantId: 7 },
+      { id: "other", count: 4, cost: 500, consultantId: 8 },
+    ];
+    world.quoteFor = (data: any) => {
+      const pkg = world.packages.find((p) => p.id === data.package);
+      if (!data.package) return world.quote;
+      if (!pkg || pkg.consultantId !== data.cid) return { state: false, step: "package", message: "الباقة غير متاحة حالياً" };
+      return okQuote({ base: pkg.cost, cost: pkg.cost, total: Math.round(pkg.cost * 1.15) });
+    };
+  };
+  const pkgBooking = (over: any = {}) => booking({ duration: undefined, packageId: "pkg3", ...over });
+
+  test("the cards: fewest sessions first, the quote's total, per session, the saving vs single 45-minute sessions", async () => {
+    withPackages();
+    const out = await agentConsultantPackages({ cid: 7 });
+    assert.equal(getConsultantPackagesOutput.safeParse(out).success, true);
+    assert.equal(out.note, null);
+    assert.deepEqual(out.consultant, { cid: 7, name: "د. سارة" });
+    // the 45 price is 150: 3 × 150 = 450 vs 400 (11%, 50); 5 × 150 = 750 vs 600 (20%, 150). before tax,
+    // the website's rule
+    assert.deepEqual(out.packages, [
+      { packageId: "pkg3", sessions: 3, minutes: 45, total: 460, perSession: 153.33, saving: { percent: 11, amount: 50 } },
+      { packageId: "pkg5", sessions: 5, minutes: 45, total: 690, perSession: 138, saving: { percent: 20, amount: 150 } },
+    ]);
+    // each priced by quoteBooking with its package (no phone: no block check here)
+    assert.deepEqual(
+      world.quoteCalls.map((c) => [c.order, c.cid, c.package, c.phone]),
+      [["consultant", 7, "pkg3", undefined], ["consultant", 7, "pkg5", undefined]],
+    );
+  });
+
+  test("no saving line when the package costs as much as single sessions; a package the quote refuses is left out", async () => {
+    world.packages = [
+      { id: "even", count: 3, cost: 450, consultantId: 7 },
+      { id: "gone", count: 4, cost: 500, consultantId: 7 },
+    ];
+    world.quoteFor = (data: any) =>
+      data.package === "gone"
+        ? { state: false, step: "packages_disabled", message: "x" }
+        : okQuote({ base: 450, cost: 450, total: 518 });
+    const out = await agentConsultantPackages({ cid: 7 });
+    assert.equal(out.packages.length, 1);
+    assert.equal(out.packages[0].saving, null);
+  });
+
+  test("at most 3 cards; not a bookable consultant; no packages", async () => {
+    world.packages = [3, 4, 5, 6].map((count) => ({ id: `p${count}`, count, cost: 100 * count, consultantId: 7 }));
+    world.quoteFor = (data: any) => okQuote({ base: 1, cost: 1, total: 1, package: data.package });
+    assert.deepEqual((await agentConsultantPackages({ cid: 7 })).packages.map((p: any) => p.sessions), [3, 4, 5]);
+    assert.deepEqual(await agentConsultantPackages({ cid: 99 }), { consultant: null, packages: [], note: "not_found" });
+    world.packages = [];
+    const none = await agentConsultantPackages({ cid: 7 });
+    assert.equal(none.note, "no_packages");
+    assert.deepEqual(none.packages, []);
+  });
+
+  test("the tool is a browse tool (guests too), and the model never sees a price", async () => {
+    assert.ok(AGENT_MODE_TOOLS.guest.includes("getConsultantPackages"));
+    assert.ok(AGENT_MODE_TOOLS.client.includes("getConsultantPackages"));
+    assert.equal(AGENT_MODE_TOOLS.consultant.includes("getConsultantPackages"), false);
+    withPackages();
+    const tools = createAgentTools(await as(null));
+    const output = await run(tools, "getConsultantPackages", { cid: 7 });
+    const view = tools.getConsultantPackages.toModelOutput({ toolCallId: "t1", input: { cid: 7 }, output }).value;
+    assert.deepEqual(view.packages, [
+      { packageId: "pkg3", sessions: 3, minutes: 45 },
+      { packageId: "pkg5", sessions: 5, minutes: 45 },
+    ]);
+    assert.equal(/460|690|153|138|11%|20%/.test(JSON.stringify(view)), false);
+    assert.match(view.instruction, /showSignIn/);
+  });
+
+  test("a package's draft: the sessions from the database, always 45 minutes, whatever the model sent", async () => {
+    withPackages();
+    const out = await prepareAgentBooking(pkgBooking({ duration: 60 }), await client());
+    assert.equal(prepareBookingOutput.safeParse(out).success, true);
+    assert.deepEqual(out.draft.package, { sessions: 3 });
+    assert.equal(out.draft.duration, 45);
+    assert.equal(out.draft.prices.total, 460);
+    const quote = world.quoteCalls[0];
+    assert.deepEqual([quote.package, quote.duration, quote.phone], ["pkg3", 45, "966551234567"]);
+    const saved = world.created[0];
+    assert.deepEqual(
+      [saved.packageId, saved.sessionCount, saved.duration, saved.total],
+      ["pkg3", 3, 45, 460],
+    );
+  });
+
+  test("a single session keeps no package; without a length it is refused", async () => {
+    withPackages();
+    await prepareAgentBooking(booking(), await client());
+    assert.deepEqual([world.created[0].packageId, world.created[0].sessionCount, world.created[0].duration], [null, 1, 30]);
+    const out = await prepareAgentBooking(booking({ duration: undefined }), await client());
+    assert.equal(out.reason, "duration");
+    assert.equal(world.created.length, 1);
+  });
+
+  test("another consultant's package, a made-up one, a switched-off one, a coupon: no draft", async () => {
+    withPackages();
+    const signedIn = await client();
+    for (const packageId of ["other", "nope"]) {
+      const out = await prepareAgentBooking(pkgBooking({ packageId }), signedIn);
+      assert.equal(out.reason, "package", packageId);
+      assert.equal(out.message, "الباقة غير متاحة حالياً");
+    }
+    // never priced: refused before the quote
+    assert.equal(world.quoteCalls.length, 0);
+
+    world.quoteFor = () => ({ state: false, step: "packages_disabled", message: "الباقات غير متاحة لدى هذا المستشار حالياً" });
+    assert.equal((await prepareAgentBooking(pkgBooking(), signedIn)).reason, "package");
+
+    // quoteBooking (strict) refuses any coupon on a package with its own message
+    world.quoteFor = (data: any) =>
+      data.couponCode ? { state: false, step: "coupon", message: "لا يمكن استخدام الكوبون مع الباقات" } : okQuote();
+    const coupon = await prepareAgentBooking(pkgBooking({ coupon: "ABC123" }), signedIn);
+    assert.equal(coupon.reason, "coupon");
+    assert.match(coupon.message, /الباقات/);
+    assert.equal(world.created.length, 0);
+  });
+
+  test("the draft keeps the saved chat it came from, filled in after the tools were made; null without one", async () => {
+    const chat = { conversationId: null as string | null };
+    const tools = createAgentTools(await client(), { chat });
+    // the chat route saves the client's message after making the tools, then sets the id
+    chat.conversationId = "conv1";
+    await run(tools, "prepareBooking", booking());
+    assert.equal(world.created[0].conversationId, "conv1");
+
+    await run(createAgentTools(await client()), "prepareBooking", booking());
+    assert.equal(world.created[1].conversationId, null);
+    await prepareAgentBooking(booking(), await client());
+    assert.equal(world.created[2].conversationId, null);
+  });
+
+  test("the model's view of a package draft: its sessions, never its price or draft id", async () => {
+    withPackages();
+    const tools = createAgentTools(await client());
+    const output = await run(tools, "prepareBooking", pkgBooking());
+    const view = tools.prepareBooking.toModelOutput({ toolCallId: "t1", input: pkgBooking(), output }).value;
+    assert.equal(view.packageSessions, 3);
+    assert.equal(view.duration, 45);
+    const text = JSON.stringify(view);
+    assert.equal(text.includes(output.draft.draftId), false);
+    assert.equal(/460|400/.test(text), false);
+  });
+
+  test("confirm: Pay gets the website's package booking (MULTIPLE, the database's sessions, 45 minutes)", async () => {
+    withPackages();
+    const out = await prepareAgentBooking(pkgBooking(), await client());
+    const result = await confirmAgentBooking(confirmBody(out.draft.draftId), await client());
+    assert.equal(result.ok, true);
+    assert.equal(result.total, 460);
+    const form = world.payForms[0];
+    assert.deepEqual(
+      [form.sessionType, form.sessions, form.package, form.duration, form.hasCoupon],
+      ["MULTIPLE", 3, "pkg3", "45", false],
+    );
+    assert.deepEqual(form.cost, { "45": 400 });
+    // the confirm's quote is the package's again
+    assert.equal(world.quoteCalls.at(-1).package, "pkg3");
+  });
+
+  test("confirm: a package switched off since is unavailable, changed sessions or price is price_changed; no Pay", async () => {
+    withPackages();
+    const prepare = async () => (await prepareAgentBooking(pkgBooking(), await client())).draft.draftId as string;
+
+    const gone = await prepare();
+    world.packages = world.packages.filter((p) => p.id !== "pkg3");
+    assert.equal((await confirmAgentBooking(confirmBody(gone), await client())).reason, "unavailable");
+    assert.equal(world.drafts.get(gone)!.state, "FAILED");
+
+    withPackages();
+    const recounted = await prepare();
+    world.packages = world.packages.map((p) => (p.id === "pkg3" ? { ...p, count: 4 } : p));
+    assert.equal((await confirmAgentBooking(confirmBody(recounted), await client())).reason, "price_changed");
+
+    withPackages();
+    const repriced = await prepare();
+    world.packages = world.packages.map((p) => (p.id === "pkg3" ? { ...p, cost: 450 } : p));
+    assert.equal((await confirmAgentBooking(confirmBody(repriced), await client())).reason, "price_changed");
+
+    world.packages = world.packages.map((p) => (p.id === "pkg3" ? { ...p, cost: 400 } : p));
+    world.quoteFor = (data: any) =>
+      data.package ? { state: false, step: "packages_disabled", message: "x" } : world.quote;
+    const disabled = await prepareAgentBooking(pkgBooking(), await client());
+    assert.equal(disabled.reason, "package");
+
+    assert.equal(world.payForms.length, 0);
+  });
+
+  test("confirm: tabby's rejection of a package's amount is the gateway's own message", async () => {
+    withPackages();
+    const out = await prepareAgentBooking(pkgBooking({ paymentMethod: "tabby" }), await client());
+    world.pay = () => ({ state: false, step: "tabby", message: "المبلغ أعلى من حد تابي" });
+    const result = await confirmAgentBooking(confirmBody(out.draft.draftId), await client());
+    assert.equal(result.reason, "gateway");
+    assert.equal(result.message, "المبلغ أعلى من حد تابي");
   });
 });

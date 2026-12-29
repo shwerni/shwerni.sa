@@ -1,6 +1,9 @@
 // session counts a consultant can offer as a package (all sessions are 45 minutes)
 export const PACKAGE_SESSION_COUNTS = [3, 4, 5, 6, 8, 10];
 
+// active packages a consultant can have at once (upsertConsultantPackage switches off the oldest)
+export const MAX_ACTIVE_PACKAGES = 3;
+
 // public /packages list: page size
 export const PUBLIC_PACKAGES_PAGE_SIZE = 12;
 
