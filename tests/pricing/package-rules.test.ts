@@ -28,6 +28,8 @@ const world = {
   maxDiscount: 40,
 };
 
+const PROGRAM = { prid: 3, price: 400, status: "PUBLISHED", sessions: 4, duration: 60 };
+
 const pkg = (count: number, cost: number, isActive = true): Pkg => ({
   id: `pkg-${count}`, consultantId: 7, count, cost, isActive, updated_at: new Date(Date.now() - count * 1000),
 });
@@ -96,6 +98,12 @@ const db: any = {
     },
   },
   discountConsultant: { findFirst: async () => null },
+  // one published program (its price for quoteBooking, its sessions and length for Pay)
+  program: {
+    findUnique: async ({ where }: any) =>
+      where.prid === PROGRAM.prid ? { ...PROGRAM } : null,
+  },
+  consultantClosure: { findUnique: async () => null },
   collaboration: { findUnique: async () => null },
   orderMessage: { create: async () => ({}) },
   order: { ...tx.order, findUnique: async () => world.order },
@@ -277,6 +285,30 @@ describe("website Pay: the sessions come from the server", () => {
     assert.equal(world.created.sessionCount, 1);
     assert.equal(world.created.session, "ONCE");
     assert.deepEqual(world.meetings, ["30"]);
+  });
+
+  // the program's booking form (components/clients/programs/reservation/form.tsx)
+  const programBooking = (over: any = {}) => ({
+    order: "program", user: "user-1", prid: PROGRAM.prid, sessions: PROGRAM.sessions, times: {},
+    finance: { tax: 15, commission: 70, payments: ["visaMoyasar"], couponEnabled: true },
+    cost: PROGRAM.price, duration: PROGRAM.duration, name: "عميل", phone: "966500000000", cid: 7, consultant: "مستشار",
+    date: new Date(`${day}T00:00:00Z`), time: "10:00", method: "visaMoyasar", hasCoupon: false, acceptTerms: true,
+    ...over,
+  });
+
+  test("a program form with other sessions and length stores the program's own: 4 sessions of 60 minutes", async () => {
+    const out = await pay(programBooking({ sessions: 20, duration: 15 }));
+    assert.equal(out.charged, withTax(PROGRAM.price), "the program's price");
+    assert.equal(world.created.programId, PROGRAM.prid);
+    assert.equal(world.created.sessionCount, 4);
+    assert.equal(world.created.session, "MULTIPLE");
+    assert.deepEqual(world.meetings, ["60"]);
+  });
+
+  test("the program's own form stores the same", async () => {
+    await pay(programBooking());
+    assert.equal(world.created.sessionCount, 4);
+    assert.deepEqual(world.meetings, ["60"]);
   });
 });
 

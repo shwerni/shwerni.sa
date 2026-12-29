@@ -10268,3 +10268,17 @@ Four commits, one confirming build at the end.
 - `pkg-coupon`: in all 3 runs the model never says coupons don't apply to packages. It writes no text after the summary card, as that rule says, even with the exception added. The coupon is never applied: in runs 2 and 3 it wasn't sent, and the server refuses it anyway. If the line is wanted for sure, the package summary card could show a fixed line instead (a small UI addition).
 - `pkg-ongoing-once` run 3: one reply asked two questions (style). Packages were offered once.
 - Booking category 7/11 (one run): booking-card-buttons, audience-female-search and booking-change-consultant fail because the scripts expect a search on the first message. Since the recommendation step (a7ca6e3), the agent asks the topic or gender first. These scripts need updating, separately. booking-just-book-it asked for a length the client had already given (seen before as flaky).
+
+## 2026-12-29: website Pay, a program's sessions and length come from the server
+
+**Why:** the same gap as D3, for programs. `reserveProgram` stored `sessionCount` and the first meeting's length from the browser form. An edited form could buy a 4-session program with `sessions: 20`, and the next-session page would then allow 20 sessions, each as long as the first.
+
+**Change:**
+- `data/order/program.ts`: the new `programSessionTerms(prid)` reads `Program.sessions` and `Program.duration`.
+- `handlers/admin/order/payment.ts`, `Pay`, program orders only: these replace the form's `sessions` and `duration` before `reserveProgram`. A missing program stops with «البرنامج غير متاح حالياً» (step `program`, quoteBooking's own wording).
+- The price, the UI and the flow don't change: the program page already sends the program's own values.
+
+**Verified:**
+- tsc and eslint (the old `refund` warning only). `npm test`: 990/990.
+- The two new tests in `tests/pricing/package-rules.test.ts`: a form with 20 sessions and 15 minutes stores 4 sessions of 60. That test fails on the old code (checked by stashing the fix). The program's own form stores the same.
+- Read-only: 47 program orders, 5 with a count or first length different from their program today (oid 5878, 5879, 5890, 6262, 8023, all old). They are left as they are.

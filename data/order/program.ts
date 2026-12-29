@@ -28,6 +28,17 @@ import {
 } from "@/schemas";
 import { ReserveResult } from "@/types/admin";
 
+// a program's own sessions and session length (quoteBooking already checked it's published)
+export async function programSessionTerms(
+  prid: number,
+): Promise<{ sessions: number; duration: number } | null> {
+  const program = await prisma.program.findUnique({
+    where: { prid },
+    select: { sessions: true, duration: true },
+  });
+  return program ?? null;
+}
+
 // reserve a program order (meeting) with owner
 export const reserveProgram = async (
   formdata: ProgramReservationFormType,

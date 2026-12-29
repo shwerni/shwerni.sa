@@ -42,7 +42,7 @@ import { saveACoupon } from "@/data/coupon";
 import { reserveInstant } from "@/data/online";
 import { CheckIsBlocked } from "@/data/blocked";
 import { createNewMeeting } from "@/data/rooms";
-import { reserveProgram } from "@/data/order/program";
+import { programSessionTerms, reserveProgram } from "@/data/order/program";
 import { reserveConsultant } from "@/data/order/reserveation";
 import { packageSessionCount } from "@/data/mobile/booking";
 import { quoteBooking } from "@/handlers/admin/order/booking-quote";
@@ -647,6 +647,16 @@ export async function Pay(
     }
   }
 
+  // a program's sessions and session length are the program's own, never the form's (the
+  // next-session page allows as many sessions as the order stores, each as long as the first)
+  let programTerms: Pick<ProgramReservationFormType, "sessions" | "duration"> | null = null;
+  if (data.order === "program") {
+    programTerms = await programSessionTerms((data as ProgramReservationFormType).prid);
+    if (!programTerms) {
+      return { state: false, step: "program", message: "البرنامج غير متاح حالياً" };
+    }
+  }
+
   // ---------------------------------------------------------------
   // 4. create the order — tax + commission passed in, never re-read
   //    from the client's `data`
@@ -670,7 +680,7 @@ export async function Pay(
 
   if (data.order === "program")
     result = await reserveProgram(
-      data as ProgramReservationFormType,
+      { ...(data as ProgramReservationFormType), ...programTerms },
       cost,
       TAX_PERCENT,
       base,
