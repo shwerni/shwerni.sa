@@ -5,6 +5,7 @@ import { riyadhDateString } from "@/utils/date";
 import {
   AI_AGENT_CHAT_RETENTION_DAYS,
   AI_AGENT_DRAFT_RETENTION_DAYS,
+  AI_AGENT_FLAG_RETENTION_DAYS,
   AI_AGENT_GUEST_CHAT_RETENTION_DAYS,
   AI_AGENT_PENDING_CHANGE_RETENTION_DAYS,
   AI_AGENT_USAGE_RETENTION_DAYS,
@@ -22,6 +23,8 @@ export type RetentionCutoffs = {
   usageLogs: Date;
   drafts: Date;
   pendingChanges: Date;
+  // the admins' flags resolved before this (an open flag stays)
+  resolvedFlags: Date;
   // a consultant's own date times dated before this riyadh day ("yyyy-MM-dd")
   dayOverridesBefore: string;
 };
@@ -41,6 +44,7 @@ export function retentionCutoffs(now: Date): RetentionCutoffs {
     usageLogs: daysAgo(AI_AGENT_USAGE_RETENTION_DAYS),
     drafts: daysAgo(AI_AGENT_DRAFT_RETENTION_DAYS),
     pendingChanges: daysAgo(AI_AGENT_PENDING_CHANGE_RETENTION_DAYS),
+    resolvedFlags: daysAgo(AI_AGENT_FLAG_RETENTION_DAYS),
     dayOverridesBefore: riyadhDateString(now),
   };
 }

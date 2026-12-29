@@ -116,6 +116,27 @@ test("a row exactly at the cutoff stays (lt, not lte); one a millisecond older g
   assert.equal(matches(new Date(cutoff.getTime() - 1)), true);
 });
 
+test("the admins' flags: resolved more than 90 days ago only; an open flag is never matched", async () => {
+  const c = retentionCutoffs(new Date("2026-12-29T00:00:00.000Z"));
+  assert.equal(c.resolvedFlags.toISOString(), "2026-09-30T00:00:00.000Z");
+  assert.equal(limits.AI_AGENT_FLAG_RETENTION_DAYS, 90);
+
+  answers["aiAgentFlag.findMany"] = () => ids(2, "f");
+  assert.deepEqual(await retention.deleteResolvedFlagsBefore(c.resolvedFlags), { deleted: 2, more: false });
+  const read = calls.find((x) => x.model === "aiAgentFlag" && x.method === "findMany")!.args;
+  // lt never matches null in postgres: an unresolved flag stays, whatever its age
+  assert.deepEqual(read.where, { resolvedAt: { lt: c.resolvedFlags } });
+  assert.ok(!("createdAt" in read.where));
+  const del = calls.find((x) => x.model === "aiAgentFlag" && x.method === "deleteMany")!.args;
+  assert.deepEqual(del, { where: { id: { in: ["f0000", "f0001"] }, resolvedAt: { lt: c.resolvedFlags } } });
+});
+
+test("the route deletes resolved flags", async () => {
+  answers["aiAgentFlag.findMany"] = () => ids(1, "f");
+  const body = await (await route.GET(new Request("https://www.shwerni.sa/api/cron/ai-agent/retention"))).json();
+  assert.deepEqual(body.resolvedFlags, { deleted: 1, more: false });
+});
+
 test("date overrides: before riyadh today, which turns at 21:00 utc", () => {
   assert.equal(retentionCutoffs(new Date("2026-12-28T20:59:59.999Z")).dayOverridesBefore, "2026-12-28");
   assert.equal(retentionCutoffs(new Date("2026-12-28T21:00:00.000Z")).dayOverridesBefore, "2026-12-29");

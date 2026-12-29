@@ -147,6 +147,24 @@ export async function deleteAgentPendingChangesBefore(before: Date): Promise<Ret
 }
 
 /**
+ * the admins' "flag for improvement" rows resolved before the cutoff; an open flag (resolvedAt
+ * null) is never matched
+ * @param before the cutoff (resolvedAt)
+ */
+export function deleteResolvedFlagsBefore(before: Date): Promise<RetentionResult> {
+  return inBatches(
+    (take) =>
+      prisma.aiAgentFlag.findMany({
+        where: { resolvedAt: { lt: before } },
+        orderBy: { resolvedAt: "asc" },
+        take,
+        select: { id: true },
+      }),
+    (ids) => prisma.aiAgentFlag.deleteMany({ where: { id: { in: ids }, resolvedAt: { lt: before } } }),
+  );
+}
+
+/**
  * consultants' own date times dated before a riyadh day ("yyyy-MM-dd" sorts as text)
  * @param day the first day kept (riyadh today)
  */

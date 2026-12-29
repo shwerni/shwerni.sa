@@ -19,10 +19,16 @@ model AiAgentBookingDraft {
   id         String            @id @default(cuid()) // the draftId the card sends back
   userId     String? // the signed-in client (session), null for a guest
   guestKey   String? // sha256 of the agent's guest cookie, for a guest
+  // the saved chat it was prepared in (no relation); null for a guest before consent, or an old draft
+  conversationId String?
   cid        Int
   date       String // yyyy-MM-dd (riyadh)
   time       String // HH:mm
-  duration   Int // minutes
+  duration   Int // minutes (45 for a package)
+  // a package booking: the Package's id (no relation, like cid); null = one session
+  packageId    String?
+  // the package's session count when prepared (checked again at confirm); 1 for one session
+  sessionCount Int     @default(1)
   method     PaymentMethod
   name       String? // set at confirm: the card's fields for a guest, the session for a signed-in client
   phone      String? // set at confirm, as name
@@ -41,6 +47,7 @@ model AiAgentBookingDraft {
   @@index([guestKey, createdAt])
   @@index([userId, createdAt])
   @@index([orderId])
+  @@index([conversationId])
   @@index([createdAt])
   @@map("ai_agent_booking_drafts")
 }
@@ -243,4 +250,20 @@ model AiAgentChatAccessLog {
   @@index([conversationId, openedAt])
   @@index([adminUserId, openedAt])
   @@map("ai_agent_chat_access_logs")
+}
+
+// "flag for improvement": written by the admin dashboard on a saved chat. no relation, like the
+// access log: a flag stays after the chat or the account is deleted. the retention cron deletes
+// flags resolved more than 90 days ago. the note is the admin's own text, never the client's details
+model AiAgentFlag {
+  id             String    @id @default(cuid())
+  conversationId String
+  adminUserId    String
+  note           String    @db.VarChar(1000)
+  createdAt      DateTime  @default(now())
+  resolvedAt     DateTime?
+
+  @@index([createdAt])
+  @@index([resolvedAt])
+  @@map("ai_agent_flags")
 }

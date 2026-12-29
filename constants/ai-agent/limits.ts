@@ -271,6 +271,10 @@ export const AI_AGENT_DRAFT_RETENTION_DAYS = 90;
 // monitor reads its state); change logs and chat access logs are never deleted
 export const AI_AGENT_PENDING_CHANGE_RETENTION_DAYS = 7;
 
+// the admins' "flag for improvement" rows go this many days after they were resolved; an open
+// (unresolved) flag is never deleted
+export const AI_AGENT_FLAG_RETENTION_DAYS = 90;
+
 // rows per delete, and batches per table per run (the next run goes on)
 export const AI_AGENT_RETENTION_BATCH = 500;
 export const AI_AGENT_RETENTION_MAX_BATCHES = 40;
