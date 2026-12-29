@@ -203,7 +203,7 @@ function toAgentConsultant(
   today: string,
   match?: SpecialtyMatch,
 ): AgentConsultant {
-  const reason = match ? whyLine(match.matched, slot, row.gender === Gender.FEMALE, today) : undefined;
+  const reason = match ? whyLine(match.matched, row.gender === Gender.FEMALE) : undefined;
   return {
     cid: row.cid,
     name: clip(row.name, 120),

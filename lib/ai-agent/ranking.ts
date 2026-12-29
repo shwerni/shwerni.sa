@@ -54,30 +54,13 @@ export function exposurePenalty(shows: number): number {
 }
 
 /**
- * the card's why line, from the data only: the specialty that matched and the next free time, e.g.
- * "متخصص في تعديل السلوك · متاح اليوم 8 م". null when there is neither
+ * the card's why line, from the data only: the specialty that matched, e.g. "متخصص في تعديل
+ * السلوك". the next free time is already on the card (أقرب موعد). null without a match
  * @param matched his specialty that matched the need (specialtyMatch), or null
- * @param slot his next free slot, or null
- * @param female the consultant is a woman (متخصصة، متاحة)
- * @param today riyadh today, "yyyy-MM-dd"
+ * @param female the consultant is a woman (متخصصة)
  */
-export function whyLine(matched: string | null, slot: Slot | null, female: boolean, today: string): string | null {
-  const parts = [
-    matched ? `${female ? "متخصصة" : "متخصص"} في ${matched}` : null,
-    slot ? `${female ? "متاحة" : "متاح"} ${shortSlot(slot, today)}` : null,
-  ].filter(Boolean);
-  return parts.length > 0 ? parts.join(" · ") : null;
-}
-
-// a slot in a few words: "اليوم 8 م", "بكرة 9:30 ص", "الأحد 4 م"
-function shortSlot(slot: Slot, today: string): string {
-  const [h, m] = slot.time.split(":").map(Number);
-  const hour = h % 12 === 0 ? 12 : h % 12;
-  const time = `${hour}${m ? `:${String(m).padStart(2, "0")}` : ""} ${h < 12 ? "ص" : "م"}`;
-  if (slot.date === today) return `اليوم ${time}`;
-  const tomorrow = format(addDays(parse(today, "yyyy-MM-dd", new Date()), 1), "yyyy-MM-dd");
-  if (slot.date === tomorrow) return `بكرة ${time}`;
-  return `${getDayName(slot.date)} ${time}`;
+export function whyLine(matched: string | null, female: boolean): string | null {
+  return matched ? `${female ? "متخصصة" : "متخصص"} في ${matched}` : null;
 }
 
 /**

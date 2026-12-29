@@ -152,13 +152,10 @@ describe("exposurePenalty and whyLine", () => {
     assert.equal(exposurePenalty(500), EXPOSURE_PENALTY);
   });
 
-  test("the matched specialty and the next free time, in the consultant's gender", () => {
-    assert.equal(
-      whyLine("تعديل السلوك", { date: "2026-12-17", time: "20:00" }, false, "2026-12-17"),
-      "متخصص في تعديل السلوك · متاح اليوم 8 م",
-    );
-    assert.equal(whyLine(null, { date: "2026-12-18", time: "09:30" }, true, "2026-12-17"), "متاحة بكرة 9:30 ص");
-    assert.equal(whyLine(null, null, true, "2026-12-17"), null);
+  test("only the matched specialty, in the consultant's gender (the time is on the card)", () => {
+    assert.equal(whyLine("تعديل السلوك", false), "متخصص في تعديل السلوك");
+    assert.equal(whyLine("تعديل السلوك", true), "متخصصة في تعديل السلوك");
+    assert.equal(whyLine(null, true), null);
   });
 });
 
