@@ -13,11 +13,14 @@ import { ChatSidebar } from "@/components/clients/ai-agent/chat-sidebar";
 import { Composer } from "@/components/clients/ai-agent/composer";
 import { ConsentDialog } from "@/components/clients/ai-agent/consent-dialog";
 import { EmptyState } from "@/components/clients/ai-agent/empty-state";
+import { GuestChatDelete } from "@/components/clients/ai-agent/guest-chat-delete";
 import { MessageList } from "@/components/clients/ai-agent/message-list";
 import {
   AgentSessionContext,
+  hasSavedConversation,
   saveConversation,
   takeSavedConversation,
+  type RestoredConversation,
 } from "@/components/clients/ai-agent/agent-session";
 import { takeOpeningMessage } from "@/components/clients/ai-agent/opening-message";
 
@@ -26,12 +29,7 @@ import { useAutoScroll } from "@/hooks/use-auto-scroll";
 
 // constants
 import { AGENT_TITLE, CHAT_SIDEBAR } from "@/constants/ai-agent/copy";
-import {
-  AI_AGENT_CONSENT_LATER_KEY,
-  AI_AGENT_CONVERSATION_HEADER,
-  MAX_HISTORY_MESSAGES,
-  MAX_MESSAGE_CHARS,
-} from "@/constants/ai-agent/limits";
+import { AI_AGENT_CONVERSATION_HEADER, MAX_HISTORY_MESSAGES, MAX_MESSAGE_CHARS } from "@/constants/ai-agent/limits";
 
 // types
 import type { AgentUIMessage } from "@/types/ai-agent";
@@ -84,21 +82,40 @@ async function loadChat(id: string): Promise<AgentUIMessage[] | null> {
   }
 }
 
-// "ليس الآن" in this tab
-const consentLater = () => {
+// back from signing in: the tab's guest chat becomes the account's (and, when the guest accepted
+// the current terms, the account's consent is recorded); null when it couldn't move
+async function claimChat(id: string): Promise<{ consent: boolean } | null> {
   try {
-    return sessionStorage.getItem(AI_AGENT_CONSENT_LATER_KEY) === "1";
+    const response = await fetch("/shwerni-ai-agent/chats/claim", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ conversationId: id }),
+    });
+    const data = (await response.json()) as { ok?: boolean; consent?: boolean };
+    return data?.ok === true ? { consent: data.consent === true } : null;
   } catch {
-    return false;
+    return null;
   }
-};
-const rememberConsentLater = () => {
-  try {
-    sessionStorage.setItem(AI_AGENT_CONSENT_LATER_KEY, "1");
-  } catch {
-    // blocked storage: the dialog opens again on the next load
-  }
-};
+}
+
+/**
+ * what a kept conversation goes on as: a guest who came back still a guest keeps its saved chat; a
+ * client or consultant gets the guest chat moved to the account (with the guest's consent); anything
+ * else goes on as a new saved chat (the tab's messages are its opening history)
+ * @param kept the conversation kept before the sign-in pages, or null
+ * @param saving where the page saves chats
+ */
+async function restoredChat(
+  kept: RestoredConversation | null,
+  saving: "account" | "guest" | null,
+): Promise<{ conversationId: string | null; consent: boolean }> {
+  const id = kept?.conversationId ?? null;
+  if (!id) return { conversationId: null, consent: false };
+  if (saving === "guest") return { conversationId: id, consent: false };
+  if (saving !== "account") return { conversationId: null, consent: false };
+  const claimed = await claimChat(id);
+  return claimed ? { conversationId: id, consent: claimed.consent } : { conversationId: null, consent: false };
+}
 
 // props
 interface Props {
@@ -106,17 +123,21 @@ interface Props {
   signedIn: boolean;
   // the page's mode, for the empty state only; the endpoint decides the mode of every message
   mode: AgentMode;
-  // a signed-in client or consultant: the saved chats, and whether the terms are accepted. null
-  // for a guest and other accounts (no sidebar, nothing saved)
-  chats: { consent: boolean } | null;
+  // the current terms are accepted (the account's or the guest's): nothing is sent before
+  consent: boolean;
+  // where the chats are saved: a client's or a consultant's account (the sidebar), a guest's key
+  // (the current chat only, with its delete), or nowhere (another account)
+  saving: "account" | "guest" | null;
 }
 
-// the shwerni ai agent page: empty state, the conversation, the sticky composer, and for a signed-in
-// client or consultant the saved chats' sidebar and consent
-export function AgentChat({ signedIn, mode, chats }: Props) {
-  const [consent, setConsent] = useState(chats?.consent === true);
-  // the consent dialog opens by itself once, unless "ليس الآن" in this tab
-  const [consentOpen, setConsentOpen] = useState(() => !!chats && !chats.consent && !consentLater());
+// the shwerni ai agent page: empty state, the conversation, the sticky composer, the consent every
+// visitor accepts before the first message, for a signed-in client or consultant the saved chats'
+// sidebar, and for a guest the current chat's delete
+export function AgentChat({ signedIn, mode, consent: accepted, saving }: Props) {
+  const [consent, setConsent] = useState(accepted);
+  // the consent dialog opens before the first message, unless a kept conversation is being restored
+  // (a guest chat moved after sign-in brings its consent: the restore opens it otherwise)
+  const [consentOpen, setConsentOpen] = useState(() => !accepted && !hasSavedConversation());
   const [sheetOpen, setSheetOpen] = useState(false);
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
@@ -129,61 +150,92 @@ export function AgentChat({ signedIn, mode, chats }: Props) {
     };
   }, []);
 
-  // a turn ended: the sidebar's order may have moved
+  // a turn ended: the sidebar's order may have moved. the endpoint refused a message without the
+  // current consent (its fixed reply carries a mark): the dialog again
   const { messages, sendMessage, status, stop, regenerate, error, clearError, setMessages } =
-    useChat<AgentUIMessage>({ transport, onFinish: () => setRefreshKey((key) => key + 1) });
+    useChat<AgentUIMessage>({
+      transport,
+      onFinish: () => setRefreshKey((key) => key + 1),
+      onData: (part) => {
+        if (part.type !== "data-consentRequired") return;
+        setConsent(false);
+        setConsentOpen(true);
+      },
+    });
   const { ref, toBottom } = useAutoScroll<HTMLDivElement>();
 
   const busy = status === "submitted" || status === "streaming";
 
   // what each request says about the saved chat (prepareSendMessagesRequest)
-  const saving = useMemo<SavingBody>(
-    () => ({ saving: consent && !!chats, conversationId }),
-    [consent, chats, conversationId],
-  );
+  const body = useMemo<SavingBody>(() => ({ saving: saving !== null, conversationId }), [saving, conversationId]);
 
-  // back from signing in: the conversation kept before the sign-in pages, once (it's cleared as
-  // it's read)
+  // back from signing in (or from the sign-in pages without signing in): the conversation kept
+  // before them, once (it's cleared as it's read). a guest's saved chat moves to the account and
+  // goes on as its saved chat; one that can't move goes on as a new saved chat (the tab's messages
+  // are its opening history). a guest who came back still a guest goes on with the same chat
   useEffect(() => {
-    const saved = takeSavedConversation();
-    if (!saved) return;
-    setMessages(saved);
-    // the restored conversation wins over a chat window's opening message
-    takeOpeningMessage();
-  }, [setMessages]);
+    const kept = takeSavedConversation();
+    if (kept) {
+      setMessages(kept.messages);
+      // the restored conversation wins over a chat window's opening message
+      takeOpeningMessage();
+    }
+    // the consent dialog waited for this (a moved chat may bring the account's consent)
+    void restoredChat(kept, saving).then((next) => {
+      if (next.conversationId) {
+        setConversationId(next.conversationId);
+        setRefreshKey((key) => key + 1);
+      }
+      if (next.consent) {
+        setConsent(true);
+        setConsentOpen(false);
+      } else if (!accepted) setConsentOpen(true);
+    });
+  }, [setMessages, saving, accepted]);
 
-  // the sign-in card's links keep the conversation first
+  // the sign-in card's links keep the conversation (and its saved id) first
   const session = useMemo(
-    () => ({ signedIn, saveForSignIn: () => saveConversation(messages) }),
-    [signedIn, messages],
+    () => ({ signedIn, saveForSignIn: () => saveConversation(messages, conversationId) }),
+    [signedIn, messages, conversationId],
   );
 
-  // every chip and card button goes through here: a normal client message
-  const send = useCallback(
+  // a client message, once the consent is accepted
+  const deliver = useCallback(
     (text: string) => {
       const value = text.trim().slice(0, MAX_MESSAGE_CHARS);
       if (!value || busy) return;
       if (error) clearError();
-      void sendMessage({ text: value }, { body: saving });
+      void sendMessage({ text: value }, { body });
       toBottom();
     },
-    [busy, error, clearError, sendMessage, toBottom, saving],
+    [busy, error, clearError, sendMessage, toBottom, body],
   );
 
-  // from the website chat window's "احجز مع المساعد": its message, sent once as the first one (it's
-  // cleared as it's read; a conversation restored from the sign-in pages clears it above)
+  // every chip and card button goes through here: a normal client message (none before the
+  // consent: the dialog again)
+  const send = useCallback(
+    (text: string) => {
+      if (!consent) return setConsentOpen(true);
+      deliver(text);
+    },
+    [consent, deliver],
+  );
+
+  // from the website chat window's "احجز مع المساعد": its message, sent once as the first one, once
+  // the consent is accepted (it's cleared as it's read; a conversation restored from the sign-in
+  // pages clears it above)
   useEffect(() => {
-    if (messages.length > 0) return;
+    if (!consent || messages.length > 0) return;
     const opening = takeOpeningMessage();
-    if (opening) send(opening);
-  }, [messages.length, send]);
+    if (opening) deliver(opening);
+  }, [consent, messages.length, deliver]);
 
   // the failed turn again (a partial reply is dropped first; a saved chat replaces its unanswered
   // client message)
   const retry = useCallback(() => {
     clearError();
-    void regenerate({ body: saving });
-  }, [clearError, regenerate, saving]);
+    void regenerate({ body });
+  }, [clearError, regenerate, body]);
 
   // a new conversation (a saved one starts with its first message)
   const reset = useCallback(() => {
@@ -216,16 +268,10 @@ export function AgentChat({ signedIn, mode, chats }: Props) {
     [conversationId, reset],
   );
 
-  // the consent: from now on the chat is saved, as a new conversation (with the tab's so far)
-  const accepted = useCallback(() => {
-    setConversationId(null);
+  // the consent: from now on the chat is saved (a conversation already saved goes on)
+  const consented = useCallback(() => {
     setConsent(true);
     setConsentOpen(false);
-  }, []);
-
-  const consentChange = useCallback((open: boolean) => {
-    if (!open) rememberConsentLater();
-    setConsentOpen(open);
   }, []);
 
   return (
@@ -233,28 +279,26 @@ export function AgentChat({ signedIn, mode, chats }: Props) {
       {/* the tab title, only once the preview is unlocked (react hoists it into the head) */}
       <title>{`${AGENT_TITLE} | شاورني`}</title>
 
-      {chats && (
-        <>
-          <ChatSidebar
-            consent={consent}
-            current={conversationId}
-            refreshKey={refreshKey}
-            sheetOpen={sheetOpen}
-            onSheetOpenChange={setSheetOpen}
-            onNew={reset}
-            onOpen={openChat}
-            onDeleted={deleted}
-            onEnable={() => setConsentOpen(true)}
-          />
-          <ConsentDialog open={consentOpen} onOpenChange={consentChange} onAccepted={accepted} />
-        </>
+      {saving === "account" && (
+        <ChatSidebar
+          consent={consent}
+          current={conversationId}
+          refreshKey={refreshKey}
+          sheetOpen={sheetOpen}
+          onSheetOpenChange={setSheetOpen}
+          onNew={reset}
+          onOpen={openChat}
+          onDeleted={deleted}
+          onEnable={() => setConsentOpen(true)}
+        />
       )}
+      <ConsentDialog open={consentOpen} onAccepted={consented} />
 
       <div className="flex min-w-0 flex-1 flex-col">
         {/* top bar */}
         <header className="flex h-14 shrink-0 items-center justify-between px-4">
           <div className="flex items-center gap-2">
-            {chats && (
+            {saving === "account" && (
               <button
                 type="button"
                 onClick={() => setSheetOpen(true)}
@@ -268,6 +312,10 @@ export function AgentChat({ signedIn, mode, chats }: Props) {
             <span className="text-sm font-semibold text-slate-800">{AGENT_TITLE}</span>
           </div>
           <div className="flex shrink-0 items-center gap-1">
+            {/* a guest's current saved chat: its delete (a guest has no chat list) */}
+            {saving === "guest" && conversationId && (
+              <GuestChatDelete conversationId={conversationId} onDeleted={reset} />
+            )}
             {messages.length > 0 && (
               <button
                 type="button"
@@ -303,7 +351,7 @@ export function AgentChat({ signedIn, mode, chats }: Props) {
           </div>
         </div>
 
-        <Composer busy={busy} onSend={send} onStop={() => void stop()} />
+        <Composer busy={busy} disabled={!consent} onSend={send} onStop={() => void stop()} />
       </div>
     </div>
   );

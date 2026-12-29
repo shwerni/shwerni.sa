@@ -1,9 +1,11 @@
 import "server-only";
 
-// shwerni ai agent: saved chats, for a signed-in client or consultant who accepted the terms
-// (AI_AGENT_TERMS_VERSION). the server keeps the history: the page sends only the new message and
-// the conversation's id, checked against the session's account and mode (another account's id reads
-// exactly like a missing one). before saving, every text part goes through redactSensitive, and the
+// shwerni ai agent: saved chats. the terms (AI_AGENT_TERMS_VERSION) must be accepted before any
+// message (the chat route checks it, hasCurrentConsent), and every conversation of a guest, a client
+// or a consultant is saved; another account's (admin, service …) never is. the server keeps the
+// history: the page sends only the new message and the conversation's id, checked against the
+// session's owner (the account, or a guest's hashed key) and mode (another owner's id reads exactly
+// like a missing one). before saving, every text part goes through redactSensitive, and the
 // tool parts lose the booking draft's and the pending change's ids (a reopened card can't confirm:
 // the summary asks the agent again). no tool output holds a meeting link, a token or a payment url
 // (the cards' buttons go through the link checker by order number). the sidebar's topic is set by
@@ -17,6 +19,7 @@ import {
   getConversationMessages,
   getOwnConversation,
   hasAgentConsent,
+  type ChatOwner,
   type StoredMessageRow,
 } from "@/data/ai-agent/conversations";
 
@@ -38,19 +41,34 @@ import type { AgentMode } from "@/lib/ai-agent/schemas";
 import type { AgentUIMessage } from "@/types/ai-agent";
 
 /**
- * the saved chats' mode of a session mode, or null: a guest's and another account's chats are never
- * saved
+ * the saved chats' mode of a session mode, or null: another account's chats are never saved
  * @param mode the session's mode
  */
 export const savedModeOf = (mode: AgentMode): AiAgentMode | null =>
-  mode === "client" ? AiAgentMode.CLIENT : mode === "consultant" ? AiAgentMode.CONSULTANT : null;
+  mode === "guest"
+    ? AiAgentMode.GUEST
+    : mode === "client"
+      ? AiAgentMode.CLIENT
+      : mode === "consultant"
+        ? AiAgentMode.CONSULTANT
+        : null;
 
 /**
- * may this session's chats be saved: signed in, a client or a consultant, the terms accepted
+ * whose consent and chats these are: the signed-in account, else the guest's hashed key; null for a
+ * guest without the agent's cookie yet
  * @param client the request's client
  */
-export async function canSaveChats(client: Pick<AgentClient, "mode" | "userId">): Promise<boolean> {
-  return !!client.userId && savedModeOf(client.mode) !== null && (await hasAgentConsent(client.userId, AI_AGENT_TERMS_VERSION));
+export const chatOwnerOf = (client: Pick<AgentClient, "userId" | "guestKey">): ChatOwner | null =>
+  client.userId ? { userId: client.userId } : client.guestKey ? { guestKey: client.guestKey } : null;
+
+/**
+ * has this session accepted the current terms version: the account's consent, or the guest's
+ * (every mode, another account's too)
+ * @param client the request's client
+ */
+export async function hasCurrentConsent(client: Pick<AgentClient, "userId" | "guestKey">): Promise<boolean> {
+  const owner = chatOwnerOf(client);
+  return !!owner && (await hasAgentConsent(owner, AI_AGENT_TERMS_VERSION));
 }
 
 // ─── topic and flags ──────────────────────────────────────────────────────────
@@ -197,6 +215,8 @@ export function storedMessages(rows: StoredMessageRow[], allowed: ReadonlySet<st
 // ─── one saved turn ───────────────────────────────────────────────────────────
 
 export type SavedChat = {
+  // the session's owner and mode
+  owner: ChatOwner;
   mode: AiAgentMode;
   // the conversation when the page sent one (the session's own), null for a new one
   conversation: { id: string; topic: string } | null;
@@ -206,8 +226,9 @@ export type SavedChat = {
 };
 
 /**
- * a saved chat's request, from the session only: its conversation (the account's, in this mode) and
- * the history the model reads. not_found: not one of the account's; invalid_input: no saving here
+ * a saved chat's request, from the session only (the caller checked the consent): its conversation
+ * (the owner's, in this mode) and the history the model reads. not_found: not one of the owner's;
+ * invalid_input: no saving here (another account, or a guest without the cookie)
  * @param client the request's client
  * @param body the request's saved-chat body
  * @param allowed the tools of the session's mode
@@ -218,37 +239,35 @@ export async function openSavedChat(
   allowed: ReadonlySet<string>,
 ): Promise<{ ok: true; chat: SavedChat } | { ok: false; error: "not_found" | "invalid_input" }> {
   const mode = savedModeOf(client.mode);
-  if (!client.userId || !mode || !(await canSaveChats(client))) return { ok: false, error: "invalid_input" };
-  if (!body.conversationId) return { ok: true, chat: { mode, conversation: null, history: body.opening } };
+  const owner = chatOwnerOf(client);
+  // a guest's chat is the guest key's; an account's the account's
+  if (!mode || !owner || (mode === AiAgentMode.GUEST) !== (owner.guestKey !== undefined))
+    return { ok: false, error: "invalid_input" };
+  if (!body.conversationId) return { ok: true, chat: { owner, mode, conversation: null, history: body.opening } };
 
-  const conversation = await getOwnConversation(body.conversationId, client.userId, mode);
+  const conversation = await getOwnConversation(body.conversationId, owner, mode);
   if (!conversation) return { ok: false, error: "not_found" };
-  const rows = await getConversationMessages(conversation.id, client.userId, MAX_HISTORY_MESSAGES);
+  const rows = await getConversationMessages(conversation.id, owner, MAX_HISTORY_MESSAGES);
   // a client message left without a reply is replaced by the new one (addClientMessage)
   if (rows.length > 0 && rows[rows.length - 1].role === AiAgentRole.USER) rows.pop();
-  return { ok: true, chat: { mode, conversation, history: storedMessages(rows, allowed) } };
+  return { ok: true, chat: { owner, mode, conversation, history: storedMessages(rows, allowed) } };
 }
 
 /**
  * save the turn's client message (and, for a new conversation, its opening history): the
  * conversation's id and topic for the reply
- * @param userId the session's user
  * @param chat the saved chat (openSavedChat)
  * @param messages the checked conversation, ending with the new client message
  */
-export async function saveClientTurn(
-  userId: string,
-  chat: SavedChat,
-  messages: AgentUIMessage[],
-): Promise<{ id: string; topic: string }> {
+export async function saveClientTurn(chat: SavedChat, messages: AgentUIMessage[]): Promise<{ id: string; topic: string }> {
   const latest = messages[messages.length - 1];
   if (chat.conversation) {
-    await addClientMessage(chat.conversation.id, userId, partsForSave(latest));
+    await addClientMessage(chat.conversation.id, chat.owner, partsForSave(latest));
     return chat.conversation;
   }
   const topic = topicOf(messages, null);
   const id = await createConversation(
-    userId,
+    chat.owner,
     chat.mode,
     topic,
     messages.map((m) => ({ role: m.role === "user" ? AiAgentRole.USER : AiAgentRole.ASSISTANT, parts: partsForSave(m) })),
@@ -258,18 +277,18 @@ export async function saveClientTurn(
 
 /**
  * save the turn's reply, with the topic and the flags it sets
- * @param userId the session's user
+ * @param owner the session's owner
  * @param conversation the conversation (saveClientTurn)
  * @param reply the finished reply
  * @param flagged the safety check fired on this turn
  */
 export async function saveReply(
-  userId: string,
+  owner: ChatOwner,
   conversation: { id: string; topic: string },
   reply: AgentUIMessage,
   flagged: boolean,
 ): Promise<void> {
-  await addReply(conversation.id, userId, partsForSave(reply), {
+  await addReply(conversation.id, owner, partsForSave(reply), {
     topic: topicOf([reply], conversation.topic),
     hadBooking: showedBooking(reply),
     safetyTriggered: flagged,

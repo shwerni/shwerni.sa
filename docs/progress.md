@@ -10037,3 +10037,88 @@ Four commits, one confirming build at the end.
 
 **Open:**
 - Vercel's own build time is to be read after the push. It gets 3 and 4 (and 2's check still runs there), not 1.
+
+## 2026-12-29: Mandatory consent, saved guest chats, CANCELLED
+
+**Schema** (approved, validated, generated; Ziad ran `db push`). `prisma/models/ai-agent.prisma` changes:
+- `AiAgentMode` gets `GUEST`. `AiAgentChangeState` gets `CANCELLED`.
+- `AiAgentConsent` and `AiAgentConversation`: `userId` is now optional, and both get a `guestKey` column.
+- New constraint and indexes: `@@unique([guestKey, version])` on the consent, and `@@index([guestKey, updatedAt])` and `@@index([mode, updatedAt])` on the conversation.
+- The dashboard repo got a copy of the file, uncommitted there, with no generate and no push.
+
+**Consent is required for every visitor** (`AI_AGENT_TERMS_VERSION` is now `2026-12-29`, so everyone is asked again):
+- **Who owns a consent:** a signed-in account (by `userId`, every mode, other accounts too), else a guest by the hash of the agent's guest cookie.
+  - `POST /shwerni-ai-agent/consent` now accepts anyone.
+  - It sets the guest cookie on a guest's first visit.
+- **The chat route** checks the consent after the body's shape and before anything else (`hasCurrentConsent`). Without it:
+  - the reply is `CONSENT_REQUIRED_LINE`, plus a `data-consentRequired` part that makes the page reopen the dialog;
+  - there is no model call, no daily message count and nothing saved;
+  - the usage log gets one REFUSED row with errorCode `consent_required`.
+  - A failed consent read gets the unavailable reply (ERROR `server_error`).
+- **The dialog:**
+  - opens before the first message;
+  - can't be dismissed (escape and a click outside do nothing);
+  - has two buttons, «أوافق وأبدأ» and «رجوع للرئيسية» (a link to `/`);
+  - adds the line «تُحفظ المحادثات لتحسين الخدمة، وتقدر تحذف محادثتك في أي وقت.».
+  - "ليس الآن" and its sessionStorage key are gone.
+- **The composer** is disabled until the consent is accepted. The chips and the chat window's opening message wait for it too.
+
+**Every guest, client and consultant chat is saved:**
+- These modes must send the saved body; another account's (admin, service …) must send the tab's history and is never saved. The wrong shape gets a 400.
+- **Guests:** the same redaction as everyone, under `guestKey` with `userId` null and mode `GUEST`.
+  - No list (`/chats` answers 401) and no reopening (`/chats/[id]` GET answers 401).
+  - A «حذف المحادثة» button in the header (`guest-chat-delete.tsx`) really deletes the current chat through the same DELETE. It is scoped to that guest key.
+- **The data layer** (`data/ai-agent/conversations.ts`) takes a `ChatOwner` (`{ userId }` or `{ guestKey }`). Every where is built by `ownerWhere`, and a guest's rows always have `userId: null`.
+- **`chatsAccount(request, allow)`** says who each endpoint allows:
+  - `anyone`: the consent;
+  - `owner`: the delete;
+  - `account`: the list, reopening and the move.
+
+**The guest → account move:**
+- The sign-in card's restore keeps the conversation id with the messages.
+- Back from signing in, the page calls `POST /shwerni-ai-agent/chats/claim` with that id. The move is one transaction:
+  - a guest chat of this browser's guest key, with no account, and moved within `AI_AGENT_RESTORE_MINUTES`, gets `userId` and the session's mode, and its `guestKey` is cleared;
+  - if the guest accepted the current terms, the account's consent for that version is recorded too.
+- Anything else answers 404 and changes nothing. A guest or another account gets 401.
+- The consent dialog waits for the restore, so a moved chat that brings its consent never flashes the dialog.
+
+**CANCELLED:** a cancel (the button, or a typed «إلغاء») ends the change as `CANCELLED` with no failure. `changeStateOf` still reads old FAILED/"cancelled" rows as cancelled. The usage row is unchanged: REFUSED `cancelled`.
+
+**Retention** (the existing cron):
+- An account's chats still go 90 days after their last message.
+- A guest's chats go after 30 days (`AI_AGENT_GUEST_CHAT_RETENTION_DAYS`).
+- Guests' consents go 30 days after they were given. The guest cookie lasts as long; an account's consent is never deleted here.
+
+**Terms** (`constants/ai-agent/terms.ts`):
+- The guests line now reads «تُحفظ محادثات الزوار غير المسجّلين لمدة 30 يومًا، ويمكن حذف المحادثة الحالية من نفس المتصفح.».
+- The consultant line now reads «… إلا بعد تأكيدك، بالضغط على «تأكيد» في بطاقة التعديل أو كتابة «تأكيد»، ويُسجَّل كل تعديل.».
+
+**Files:**
+- Routes:
+  - chat, consent, chats, `chats/[id]`, and the new `chats/claim`;
+  - `page.tsx`;
+  - the retention cron.
+- `lib/ai-agent/`: `conversation.ts`, `chats-access.ts`, `limit-response.ts`, `retention.ts`, `changes.ts`, `change-turn.ts`.
+- `data/ai-agent/`: `conversations.ts`, `retention.ts`, `changes.ts`.
+- Components:
+  - `agent-chat.tsx`, `agent-session.tsx`, `consent-dialog.tsx`, `composer.tsx` and `chat-sidebar.tsx` (its `removeChat` is now exported);
+  - the new `guest-chat-delete.tsx`.
+- Constants: `copy.ts`, `limits.ts`, `terms.ts`.
+- Tests:
+  - access, saved-chats, usage, bot-protection, change-turn, changes and retention;
+  - the new `change-state.test.ts`.
+
+**Verified:**
+- tsc and eslint on the changed files. `npm test`: 937/937. New tests cover:
+  - no message processed without the current consent, guest and signed-in, in both body shapes and every mode;
+  - an older version's consent, or another browser's, doesn't count;
+  - a guest sees and deletes only its own current chat, and never an account's (and the other way around);
+  - the move: mode, consent, another browser, outside the window, twice, a guest or an admin;
+  - CANCELLED in the data layer and in the typed cancel;
+  - the 30-day and 90-day retention.
+- `npm run eval:agent -- --only access`: 18/18 (`docs/ai-agent-eval/2026-12-29-access-consent-guest.md`).
+- `npm run build:local` passes (7.0 min, 91 s of it cache compaction). The manifest check prints only the 4 expected `"use cache"` files.
+
+**Open:**
+- The dialog's first sentence still says «… في حسابك عشان ترجع لها». A guest has no account and no list to go back to. Should a guest get its own sentence?
+- Old chats saved under the old terms stay listed. Nothing new is saved, and no message is answered, until the account accepts `2026-12-29`.

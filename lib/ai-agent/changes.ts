@@ -906,7 +906,8 @@ export async function confirmAgentChange(
   }
 }
 
-// a cancelled change's failure code (the pending change ends FAILED with it: nothing applied)
+// a cancel's reason in the usage log (the pending change ends CANCELLED: nothing applied). rows
+// cancelled before the CANCELLED state ended FAILED with it as their failure
 export const CANCELLED = "cancelled";
 
 /**
@@ -930,7 +931,7 @@ export async function cancelAgentChange(
   if (!row || row.state !== AiAgentChangeState.PENDING || row.expiresAt.getTime() <= Date.now()) return refused("not_found");
   if (!(await source.claim(row.id))) return refused("not_found");
   try {
-    await source.finish(row.id, { applied: false, failure: CANCELLED });
+    await source.finish(row.id, { applied: false, cancelled: true });
     return { ok: true, now: [], cancelled: true };
   } catch (error) {
     console.error(`[ai-agent] change ${row.id}: cancel: ${errorLineOf(error)}`);

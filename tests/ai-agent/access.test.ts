@@ -21,6 +21,9 @@ const world = {
   // the agent's runs: the mode and the tool names it got
   turns: [] as { mode: string; tools: string[] }[],
   cookie: undefined as string | undefined,
+  // the current terms accepted, and the owners the consent was read for
+  consent: true,
+  consentReads: [] as any[],
 };
 
 const realAi = require("ai");
@@ -46,6 +49,18 @@ stubModule("@/lib/api/telegram/telegram", { telegramAdmin: async () => true });
 // the usage log: nothing spent, rows dropped (tests/ai-agent/usage.test.ts covers both)
 stubModule("@/data/ai-agent/usage", { insertUsage: async () => {}, spendSince: async () => 0 });
 stubModule("@/data/admin/settings/settings", { getSetting: async () => null });
+// the consent and the saved chats (tests/ai-agent/saved-chats.test.ts runs the real ones)
+stubModule("@/data/ai-agent/conversations", {
+  hasAgentConsent: async (owner: unknown, version: string) => {
+    world.consentReads.push({ owner, version });
+    return world.consent;
+  },
+  getOwnConversation: async () => null,
+  getConversationMessages: async () => [],
+  createConversation: async () => "c1",
+  addClientMessage: async () => {},
+  addReply: async () => {},
+});
 stubModule("@/lib/ai-agent/agent", {
   agentTurn: async (_messages: unknown, tools: Record<string, unknown>, _signal: unknown, mode: string) => {
     world.turns.push({ mode, tools: Object.keys(tools).sort() });
@@ -68,10 +83,12 @@ const { safeCallbackUrl, withCallbackUrl } = require("@/utils/callback-url");
 const {
   AGENT_LOGIN_URL,
   AGENT_REGISTER_URL,
+  CONSENT_REQUIRED_LINE,
   LIMIT_REASONS,
   MESSAGE_LIMIT_LINE,
   SUPPORT_WHATSAPP,
 } = require("@/constants/ai-agent/copy");
+const { AI_AGENT_TERMS_VERSION } = require("@/constants/ai-agent/limits");
 const { POST } = require("@/app/(pages)/(ai-agent)/shwerni-ai-agent/chat/route");
 
 const MODES = ["guest", "client", "consultant", "other"];
@@ -104,11 +121,19 @@ async function replyOf(response: Response) {
   return message;
 }
 
+// a guest's, a client's and a consultant's chats are saved: the page sends the saved body (the new
+// message, and the tab's messages so far as a new chat's opening history); another account's chat
+// isn't saved and sends the tab's history
+const asSent = (body: any) =>
+  body?.messages && world.session?.role !== "ADMIN"
+    ? { message: body.messages.at(-1), opening: body.messages.slice(0, -1) }
+    : body;
+
 // one chat request, with the agent's guest cookie already set
 const chat = (body: unknown) =>
   POST({
     cookies: { get: () => ({ value: "preview" }) },
-    json: async () => body,
+    json: async () => asSent(body),
     signal: new AbortController().signal,
   } as any);
 
@@ -119,6 +144,8 @@ beforeEach(() => {
   world.blocked = [];
   world.turns = [];
   world.cookie = GUEST_ID;
+  world.consent = true;
+  world.consentReads = [];
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -264,6 +291,54 @@ describe("chat route", () => {
     await chat(body);
     assert.ok(world.rateKeys.includes("ai-agent:msg:user:u1"));
     assert.ok(!world.rateKeys.some((k) => k.startsWith("ai-agent:msg:guest:") || k.startsWith("ai-agent:msg-ip:")));
+  });
+
+  test("no message is answered without the current consent, in every mode: the fixed reply and its mark, no agent, nothing counted", async () => {
+    world.consent = false;
+    world.consultantOf.set("o1", 12);
+    const sessions = [null, CLIENT, { ...CLIENT, id: "o1", role: "OWNER" }, { ...CLIENT, id: "a1", role: "ADMIN" }];
+    for (const session of sessions) {
+      world.session = session;
+      world.rateKeys = [];
+      const message = await replyOf(await chat(body));
+      const parts = message.parts.filter((p: any) => p.type !== "step-start");
+      assert.deepEqual(parts.map((p: any) => p.type), ["text", "data-consentRequired"], session?.role ?? "guest");
+      assert.equal(parts[0].text, CONSENT_REQUIRED_LINE);
+      // only the burst limit ran: no daily message count
+      assert.deepEqual(world.rateKeys, ["ai-agent:1.2.3.4"]);
+    }
+    assert.equal(world.turns.length, 0);
+  });
+
+  test("the consent read is the session's: the account's, else the guest cookie's key, at the current version", async () => {
+    await chat(body);
+    world.session = CLIENT;
+    await chat(body);
+    assert.deepEqual(world.consentReads, [
+      { owner: { guestKey: guestKeyOf(GUEST_ID) }, version: AI_AGENT_TERMS_VERSION },
+      { owner: { userId: "u1" }, version: AI_AGENT_TERMS_VERSION },
+    ]);
+  });
+
+  test("a guest without the agent's cookie gets a new one, whose key has no consent: refused, no agent", async () => {
+    world.cookie = undefined;
+    world.consent = false;
+    const message = await replyOf(await chat(body));
+    assert.ok(message.parts.some((p: any) => p.type === "data-consentRequired"));
+    assert.equal(world.turns.length, 0);
+    assert.ok(world.cookie);
+    assert.deepEqual(world.consentReads, [{ owner: { guestKey: guestKeyOf(world.cookie) }, version: AI_AGENT_TERMS_VERSION }]);
+  });
+
+  test("a saved mode must send the saved body; another account's must send the tab's history", async () => {
+    const tab = { messages: [user("1", "هلا")] };
+    // a guest posting the tab's history (not the saved body)
+    const raw = (b: unknown) =>
+      POST({ cookies: { get: () => ({ value: "preview" }) }, json: async () => b, signal: new AbortController().signal } as any);
+    assert.equal((await raw(tab)).status, 400);
+    world.session = { ...CLIENT, id: "a1", role: "ADMIN" };
+    assert.equal((await raw({ message: user("1", "هلا") })).status, 400);
+    assert.equal(world.turns.length, 0);
   });
 
   test("an invalid body counts nothing toward the daily caps", async () => {

@@ -98,10 +98,6 @@ export const AI_AGENT_RESTORE_MINUTES = 30;
 export const AI_AGENT_OPENING_KEY = "shwerni-ai-agent:opening";
 export const AI_AGENT_OPENING_MINUTES = 10;
 
-// "ليس الآن" on the consent dialog, kept in the tab's sessionStorage: the dialog doesn't open by
-// itself again in this tab (the sidebar can still open it). closing it is never an acceptance
-export const AI_AGENT_CONSENT_LATER_KEY = "shwerni-ai-agent:consent-later";
-
 // the preview gate: the cookie set by /shwerni-ai-agent/unlock and its lifetime
 export const PREVIEW_COOKIE = "shwerni_ai_agent_preview";
 export const PREVIEW_COOKIE_DAYS = 30;
@@ -202,10 +198,13 @@ export const MAX_CHANGE_WARNINGS = 5;
 
 // ─── saved chats ──────────────────────────────────────────────────────────────
 
-// the terms version a signed-in account accepts before its chats are saved (ai_agent_consents). a
-// new version asks again; until accepted nothing is saved and the agent still works
+// the terms version every visitor (an account, or a guest by its cookie) accepts before the first
+// message (ai_agent_consents). a new version asks again; until accepted the chat endpoint answers
+// no message
 // 2026-12-28-2: the consent says authorised staff may read saved chats
-export const AI_AGENT_TERMS_VERSION = "2026-12-28-2";
+// 2026-12-29: the consent is required; guests' chats are saved for 30 days; a typed «تأكيد» applies
+// a consultant's change too
+export const AI_AGENT_TERMS_VERSION = "2026-12-29";
 
 // the sidebar's latest chats, and how many "عرض الكل" lists
 export const AI_AGENT_SIDEBAR_CHATS = 3;
@@ -225,6 +224,11 @@ export const AI_AGENT_CHATS_BURST: RateLimitConfig = { limit: 30, window: "1 m" 
 
 // a saved chat goes this many days after its last message (the terms say 90), its messages with it
 export const AI_AGENT_CHAT_RETENTION_DAYS = 90;
+
+// a guest's saved chat goes this many days after its last message (the terms say 30), and a guest's
+// consent this many days after it was given (the guest cookie lasts as long, GUEST_COOKIE_DAYS: an
+// expired cookie's key never comes back)
+export const AI_AGENT_GUEST_CHAT_RETENTION_DAYS = 30;
 
 // usage log rows and booking drafts go after this many days (drafts stay as long as the usage log,
 // so the admin's monitor counts them over its 30-day range)

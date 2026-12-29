@@ -25,9 +25,14 @@ import {
 import type { ChangeResultNote } from "@/lib/ai-agent/schemas";
 import type { AgentUIMessage } from "@/types/ai-agent";
 
-// one piece of a fixed reply: a line, a card, or a typed change's result (a data part the page's
-// change card reads; the history sanitizer drops it)
-export type FixedPart = { text: string } | { card: "support" | "signIn" } | { changeResult: ChangeResultNote };
+// one piece of a fixed reply: a line, a card, a typed change's result (a data part the page's
+// change card reads; the history sanitizer drops it), or the consent's mark (a data part: the page
+// opens the consent dialog again)
+export type FixedPart =
+  | { text: string }
+  | { card: "support" | "signIn" }
+  | { changeResult: ChangeResultNote }
+  | { consentRequired: true };
 
 /**
  * a fixed reply's parts as stream chunks, inside one open step (no start or finish)
@@ -43,6 +48,10 @@ export function fixedChunks(parts: FixedPart[]): UIMessageChunk[] {
     }
     if ("changeResult" in part) {
       chunks.push({ type: "data-changeResult", data: part.changeResult } as UIMessageChunk);
+      continue;
+    }
+    if ("consentRequired" in part) {
+      chunks.push({ type: "data-consentRequired", data: {} } as UIMessageChunk);
       continue;
     }
     const toolCallId = `${part.card}-${randomUUID()}`;

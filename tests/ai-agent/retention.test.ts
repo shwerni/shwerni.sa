@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-require-imports, @typescript-eslint/no-explicit-any */
-// the ai agent's retention cron: the date boundaries (90 days, 7 days, the riyadh day), the batched
-// deletes (what each one matches, the pending changes a change log points at stay), and the route
+// the ai agent's retention cron: the date boundaries (90 days, a guest's 30, 7 days, the riyadh day),
+// the batched deletes (what each one matches, the pending changes a change log points at stay, a
+// guest's chats and consents apart from an account's), and the route
 // (cron auth, one table failing never stops the others, counts only in the logs)
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
@@ -65,12 +66,51 @@ test("chats, usage rows and drafts: strictly older than 90 days; pending changes
   assert.equal(limits.AI_AGENT_PENDING_CHANGE_RETENTION_DAYS, 7);
 });
 
+test("a guest's chat and a guest's consent: strictly older than 30 days; an account's chat: 90", () => {
+  const now = new Date("2026-12-29T00:00:00.000Z");
+  const c = retentionCutoffs(now);
+  assert.equal(c.guestConversations.toISOString(), "2026-11-29T00:00:00.000Z");
+  assert.equal(c.guestConsents.toISOString(), "2026-11-29T00:00:00.000Z");
+  assert.equal(c.conversations.toISOString(), "2026-09-30T00:00:00.000Z");
+  assert.equal(limits.AI_AGENT_GUEST_CHAT_RETENTION_DAYS, 30);
+  // the guest cookie lasts as long as a guest's consent is kept
+  assert.equal(limits.GUEST_COOKIE_DAYS, limits.AI_AGENT_GUEST_CHAT_RETENTION_DAYS);
+});
+
+test("a guest's chats go by the 30-day cutoff, an account's by the 90-day one: each delete its own mode only", async () => {
+  const c = retentionCutoffs(new Date("2026-12-29T00:00:00.000Z"));
+  answers["aiAgentConversation.findMany"] = () => ids(1);
+  await retention.deleteAgentConversationsBefore(c.guestConversations, true);
+  await retention.deleteAgentConversationsBefore(c.conversations, false);
+  const reads = calls.filter((x) => x.model === "aiAgentConversation" && x.method === "findMany").map((x) => x.args.where);
+  const deletes = calls.filter((x) => x.model === "aiAgentConversation" && x.method === "deleteMany").map((x) => x.args.where);
+  assert.deepEqual(reads, [
+    { mode: "GUEST", updatedAt: { lt: c.guestConversations } },
+    { mode: { in: ["CLIENT", "CONSULTANT"] }, updatedAt: { lt: c.conversations } },
+  ]);
+  assert.deepEqual(deletes, [
+    { id: { in: ["r0000"] }, mode: "GUEST", updatedAt: { lt: c.guestConversations } },
+    { id: { in: ["r0000"] }, mode: { in: ["CLIENT", "CONSULTANT"] }, updatedAt: { lt: c.conversations } },
+  ]);
+});
+
+test("guests' consents only (no account), given before the cutoff; an account's consent is never deleted", async () => {
+  const before = new Date("2026-11-29T00:00:00.000Z");
+  answers["aiAgentConsent.findMany"] = () => ids(2, "k");
+  assert.deepEqual(await retention.deleteGuestConsentsBefore(before), { deleted: 2, more: false });
+  const read = calls.find((x) => x.model === "aiAgentConsent" && x.method === "findMany")!.args;
+  assert.deepEqual(read.where, { guestKey: { not: null }, userId: null, acceptedAt: { lt: before } });
+  assert.deepEqual(read.orderBy, { acceptedAt: "asc" });
+  const del = calls.find((x) => x.model === "aiAgentConsent" && x.method === "deleteMany")!.args;
+  assert.deepEqual(del, { where: { id: { in: ["k0000", "k0001"] }, userId: null } });
+});
+
 test("a row exactly at the cutoff stays (lt, not lte); one a millisecond older goes", async () => {
   const now = new Date("2026-12-29T00:00:00.000Z");
   const cutoff = retentionCutoffs(now).conversations;
-  await retention.deleteAgentConversationsBefore(cutoff);
+  await retention.deleteAgentConversationsBefore(cutoff, false);
   const where = calls.find((c) => c.model === "aiAgentConversation" && c.method === "findMany")!.args.where;
-  assert.deepEqual(where, { updatedAt: { lt: cutoff } });
+  assert.deepEqual(where, { mode: { in: ["CLIENT", "CONSULTANT"] }, updatedAt: { lt: cutoff } });
   const matches = (at: Date) => at.getTime() < where.updatedAt.lt.getTime();
   assert.equal(matches(new Date(cutoff.getTime())), false);
   assert.equal(matches(new Date(cutoff.getTime() - 1)), true);
@@ -128,9 +168,11 @@ test("nothing old: one read, no delete", async () => {
 test("a chat's delete keeps its cutoff (one that got a message since stays); messages aren't deleted by hand", async () => {
   const before = new Date("2026-09-30T00:00:00.000Z");
   answers["aiAgentConversation.findMany"] = () => ids(2);
-  await retention.deleteAgentConversationsBefore(before);
+  await retention.deleteAgentConversationsBefore(before, false);
   const del = calls.find((c) => c.model === "aiAgentConversation" && c.method === "deleteMany")!.args;
-  assert.deepEqual(del, { where: { id: { in: ["r0000", "r0001"] }, updatedAt: { lt: before } } });
+  assert.deepEqual(del, {
+    where: { id: { in: ["r0000", "r0001"] }, mode: { in: ["CLIENT", "CONSULTANT"] }, updatedAt: { lt: before } },
+  });
   // the cascade takes the messages
   assert.ok(!calls.some((c) => c.model === "aiAgentMessage"));
 });
@@ -165,8 +207,17 @@ test("never the change log or the chat access log: only reads of the change log"
   await route.GET(req);
   assert.ok(!calls.some((c) => c.model === "aiAgentChatAccessLog"));
   assert.ok(calls.filter((c) => c.model === "aiAgentChangeLog").every((c) => c.method === "findMany"));
-  // and never the consents or the messages
-  assert.ok(!calls.some((c) => c.model === "aiAgentConsent" || c.model === "aiAgentMessage"));
+  // never the messages by hand; the consents only as guests' (no account)
+  assert.ok(!calls.some((c) => c.model === "aiAgentMessage"));
+  const consents = calls.filter((c) => c.model === "aiAgentConsent");
+  assert.ok(consents.length > 0);
+  assert.ok(consents.every((c) => c.args.where.userId === null));
+});
+
+test("the route runs both chat cutoffs and the guests' consents", async () => {
+  const body = await (await route.GET(new Request("https://www.shwerni.sa/api/cron/ai-agent/retention"))).json();
+  for (const name of ["conversations", "guestConversations", "guestConsents"])
+    assert.deepEqual(body[name], { deleted: 0, more: false }, name);
 });
 
 // ─── the route ────────────────────────────────────────────────────────────────

@@ -48,6 +48,8 @@ const db: any = new Proxy(
               world.rows.push(args.data);
               return { id: `r${world.rows.length}` };
             }
+            // a human's turn reads the consent (accepted) before the agent
+            if (model === "aiAgentConsent" && method === "findUnique") return { id: "k1" };
             throw new Error(`db.${String(model)}.${String(method)}`);
           },
         },
@@ -133,7 +135,8 @@ const request = (method: string, body: unknown = {}) =>
     nextUrl: new URL("https://www.shwerni.sa/shwerni-ai-agent/chats"),
   }) as any;
 
-const chat = () => chatPost(request("POST", { messages: [{ id: "1", role: "user", parts: [{ type: "text", text: "مرحبا" }] }] }));
+// a guest's chat is saved: the saved body (its save fails here, and the turn goes on unsaved)
+const chat = () => chatPost(request("POST", { message: { id: "1", role: "user", parts: [{ type: "text", text: "مرحبا" }] } }));
 const idParams = { params: Promise.resolve({ id: CONVERSATION_ID }) };
 
 // the streamed reply, read the way the page reads it

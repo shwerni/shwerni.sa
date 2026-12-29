@@ -127,7 +127,7 @@ const source = {
   },
   finish: async (id: string, end: any) => {
     world.finished.push({ id, ...end });
-    world.rows.get(id).state = end.applied ? "APPLIED" : "FAILED";
+    world.rows.get(id).state = end.applied ? "APPLIED" : end.cancelled ? "CANCELLED" : "FAILED";
   },
   weekdayTimes: async (cid: number, day: string) => {
     world.reads.push({ what: "times", cid });
@@ -754,10 +754,11 @@ describe("confirmAgentChange", () => {
 describe("cancelAgentChange and the typed confirm", () => {
   const prepared = async () => (await propose(timingsRequest({ weekday: "SUNDAY", add: ["19:00"] }))).change.changeId;
 
-  test("cancel: his own pending change ends as cancelled, nothing applied, no log; once", async () => {
+  test("cancel: his own pending change ends CANCELLED (no failure), nothing applied, no log; once", async () => {
     const id = await prepared();
     assert.deepEqual(await cancelAgentChange({ changeId: id }, CONSULTANT, source), { ok: true, now: [], cancelled: true });
-    assert.deepEqual(world.finished, [{ id, applied: false, failure: "cancelled" }]);
+    assert.deepEqual(world.finished, [{ id, applied: false, cancelled: true }]);
+    assert.equal(world.rows.get(id).state, "CANCELLED");
     assert.equal(world.writes.length, 0);
     // a cancelled card can't be confirmed or cancelled again
     assert.equal((await confirm(id)).reason, "not_found");

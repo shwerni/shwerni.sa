@@ -46,6 +46,15 @@ stubModule("@/data/ai-agent/usage", {
   spendSince: async () => 0,
 });
 stubModule("@/data/admin/settings/settings", { getSetting: async () => null });
+// the consent (accepted) and the saved chat (tests/ai-agent/saved-chats.test.ts runs the real ones)
+stubModule("@/data/ai-agent/conversations", {
+  hasAgentConsent: async () => true,
+  getOwnConversation: async () => null,
+  getConversationMessages: async () => [],
+  createConversation: async () => "c1",
+  addClientMessage: async () => {},
+  addReply: async () => {},
+});
 stubModule("@/lib/ai-agent/agent", {
   agentTurn: async (messages: any[]) => {
     world.turns.push(messages);
@@ -74,7 +83,7 @@ stubModule("@/data/ai-agent/changes", {
   },
   finishPendingChange: async (id: string, end: any) => {
     world.finished.push({ id, ...end });
-    world.rows.get(id).state = end.applied ? "APPLIED" : "FAILED";
+    world.rows.get(id).state = end.applied ? "APPLIED" : end.cancelled ? "CANCELLED" : "FAILED";
     world.rows.get(id).failure = end.failure ?? null;
   },
 });
@@ -156,10 +165,12 @@ async function replyOf(response: Response) {
 }
 const textOfReply = (message: any) => message.parts.filter((p: any) => p.type === "text").map((p: any) => p.text).join("");
 
-const chat = (messages: unknown) =>
+// a consultant's chat is saved: the new message, and the tab's messages so far as a new chat's
+// opening history (checked the same way as any history)
+const chat = (messages: any[]) =>
   POST({
     cookies: { get: () => ({ value: "preview" }) },
-    json: async () => ({ messages }),
+    json: async () => ({ message: messages.at(-1), opening: messages.slice(0, -1) }),
     signal: new AbortController().signal,
   } as any);
 
@@ -199,6 +210,8 @@ describe("changeHistory", () => {
 
   test("changeStateOf: applied, cancelled, failed, pending (also while applying), expired; none: null", () => {
     assert.equal(changeStateOf(row("a", { state: "APPLIED" })), "applied");
+    assert.equal(changeStateOf(row("a", { state: "CANCELLED" })), "cancelled");
+    // cancelled before the CANCELLED state
     assert.equal(changeStateOf(row("a", { state: "FAILED", failure: "cancelled" })), "cancelled");
     assert.equal(changeStateOf(row("a", { state: "FAILED", failure: "changed" })), "failed");
     assert.equal(changeStateOf(row("a", { state: "APPLYING" })), "pending");
@@ -282,7 +295,8 @@ describe("the chat route's typed confirm", () => {
     // the card's own result (the page's card switches to «تم الإلغاء»)
     const note = message.parts.find((p: any) => p.type === "data-changeResult");
     assert.deepEqual(note.data, { changeId: "c1", result: { ok: true, now: [], cancelled: true } });
-    assert.deepEqual(world.finished, [{ id: "c1", applied: false, failure: "cancelled" }]);
+    assert.deepEqual(world.finished, [{ id: "c1", applied: false, cancelled: true }]);
+    assert.equal(world.rows.get("c1").state, "CANCELLED");
     const usage = await usageRow();
     assert.deepEqual(usage.tools, ["typedCancel"]);
     assert.equal(usage.outcome, "REFUSED");
@@ -323,7 +337,7 @@ describe("the chat route's typed confirm", () => {
   });
 
   test("after a cancel: the agent's next turn reads the card as cancelled", async () => {
-    addRow("c1", { state: "FAILED", failure: "cancelled" });
+    addRow("c1", { state: "CANCELLED" });
     await replyOf(await chat(conversation("طيب وش مواعيدي اليوم؟", "c1")));
     assert.deepEqual(resultsOf(world.turns[0]), ["cancelled"]);
   });

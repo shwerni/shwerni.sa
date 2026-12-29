@@ -8,20 +8,17 @@ import { notFound, redirect } from "next/navigation";
 import { AgentChat } from "@/components/clients/ai-agent/agent-chat";
 import { AgentVisitMark } from "@/components/clients/ai-agent/agent-visit-mark";
 
-// prisma data
-import { hasAgentConsent } from "@/data/ai-agent/conversations";
-
 // lib
 import { sessionUser } from "@/lib/auth/guards";
-import { agentModeOf } from "@/lib/ai-agent/client";
-import { savedModeOf } from "@/lib/ai-agent/conversation";
+import { agentModeOf, guestKeyOf, isGuestId } from "@/lib/ai-agent/client";
+import { hasCurrentConsent, savedModeOf } from "@/lib/ai-agent/conversation";
 import { hasAgentAccess } from "@/lib/ai-agent/preview";
 
 // constants
 import { defaultMetaApi } from "@/constants";
 import { AGENT_TITLE } from "@/constants/ai-agent/copy";
 import { AI_AGENT_PUBLIC } from "@/constants/ai-agent/launch";
-import { AI_AGENT_TERMS_VERSION, PREVIEW_COOKIE } from "@/constants/ai-agent/limits";
+import { GUEST_COOKIE, PREVIEW_COOKIE } from "@/constants/ai-agent/limits";
 
 // the title and description once public (AI_AGENT_PUBLIC); the title template adds "| شاورني"
 const title = AGENT_TITLE;
@@ -82,12 +79,18 @@ async function PreviewGate({ searchParams }: Props) {
   const user = await sessionUser();
   const mode = await agentModeOf(user);
 
-  // a signed-in client or consultant: the saved chats, and whether this terms version is accepted
-  // (a failed read shows the consent again; accepting twice is a no-op)
-  const chats =
-    user && savedModeOf(mode)
-      ? { consent: await hasAgentConsent(user.id, AI_AGENT_TERMS_VERSION).catch(() => false) }
-      : null;
+  // whether this terms version is accepted: the account's, or the guest cookie's (every visitor;
+  // a failed read shows the consent again, accepting twice is a no-op)
+  const guestId = store.get(GUEST_COOKIE)?.value;
+  const consent = await hasCurrentConsent({
+    userId: user?.id ?? null,
+    guestKey: isGuestId(guestId) ? guestKeyOf(guestId) : null,
+  }).catch(() => false);
 
-  return <AgentChat signedIn={!!user} mode={mode} chats={chats} />;
+  // where the chats are saved: a client's or a consultant's account (the sidebar), a guest's key
+  // (the current chat only), or nowhere (another account)
+  const saved = savedModeOf(mode);
+  const saving = !saved ? null : mode === "guest" ? "guest" : "account";
+
+  return <AgentChat signedIn={!!user} mode={mode} consent={consent} saving={saving} />;
 }

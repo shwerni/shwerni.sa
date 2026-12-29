@@ -56,7 +56,8 @@ async function loadChats(all: boolean): Promise<{ chats: ChatRow[]; more: boolea
   }
 }
 
-async function removeChat(id: string): Promise<boolean> {
+// the delete endpoint: an account's chat here, a guest's current chat (guest-chat-delete.tsx)
+export async function removeChat(id: string): Promise<boolean> {
   try {
     const response = await fetch(`/shwerni-ai-agent/chats/${encodeURIComponent(id)}`, { method: "DELETE" });
     const data = (await response.json()) as { ok?: boolean };

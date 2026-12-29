@@ -108,6 +108,8 @@ export async function finishPendingChange(
   id: string,
   end: {
     applied: boolean;
+    // the consultant cancelled it: CANCELLED, with no failure
+    cancelled?: boolean;
     failure?: string;
     log?: { cid: number; userId: string; kind: AiAgentChangeKind; before: Prisma.InputJsonValue; after: Prisma.InputJsonValue };
   },
@@ -116,7 +118,9 @@ export async function finishPendingChange(
     where: { id },
     data: end.applied
       ? { state: AiAgentChangeState.APPLIED, appliedAt: new Date() }
-      : { state: AiAgentChangeState.FAILED, failure: end.failure ?? "failed" },
+      : end.cancelled
+        ? { state: AiAgentChangeState.CANCELLED }
+        : { state: AiAgentChangeState.FAILED, failure: end.failure ?? "failed" },
   });
   if (!end.log) {
     await update;

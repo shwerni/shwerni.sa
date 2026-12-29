@@ -63,6 +63,7 @@ enum AiAgentChangeState {
   APPLYING // claimed by a confirm (compare-and-set from PENDING)
   APPLIED // applied and logged
   FAILED // the confirm stopped (changed since, limit, refused …)
+  CANCELLED // the consultant cancelled the card (the «إلغاء» button or a typed «إلغاء»)
 }
 
 model AiAgentPendingChange {
@@ -75,7 +76,7 @@ model AiAgentPendingChange {
   after     Json // the state once applied (the card's after)
   warnings  Json               @default("[]") // the card's warnings
   state     AiAgentChangeState @default(PENDING)
-  failure   String? // the reason code when FAILED
+  failure   String? // the reason code when FAILED (none when CANCELLED)
   expiresAt DateTime
   appliedAt DateTime?
   createdAt DateTime           @default(now())
@@ -103,9 +104,10 @@ model AiAgentChangeLog {
 }
 
 // ---------- saved chats ----------
-// a signed-in user's conversations, kept only after consent
+// every agent conversation, kept after the (required) consent: an account's or a guest's
 
 enum AiAgentMode {
+  GUEST // a guest's conversation, owned by guestKey
   CLIENT
   CONSULTANT
 }
@@ -115,20 +117,25 @@ enum AiAgentRole {
   ASSISTANT
 }
 
+// an account's or a guest's consent: exactly one of userId and guestKey is set (checked in code)
 model AiAgentConsent {
   id         String   @id @default(cuid())
-  userId     String
+  userId     String? // the account's, null for a guest
+  guestKey   String? // sha256 of the agent's guest cookie (guestKeyOf), for a guest
   version    String // AI_AGENT_TERMS_VERSION
   acceptedAt DateTime @default(now())
 
   @@unique([userId, version])
+  @@unique([guestKey, version])
   @@index([acceptedAt])
   @@map("ai_agent_consents")
 }
 
+// an account's (CLIENT / CONSULTANT, userId set) or a guest's (GUEST, guestKey set) conversation
 model AiAgentConversation {
   id              String           @id @default(cuid())
-  userId          String
+  userId          String? // the account's, null for a guest
+  guestKey        String? // a guest's hashed key; cleared when it moves to an account after sign-in
   mode            AiAgentMode
   topic           String // set by code from a constants list, never from the client's text (sidebar label)
   hadBooking      Boolean          @default(false) // prepareBooking returned a draft here
@@ -138,6 +145,8 @@ model AiAgentConversation {
   messages        AiAgentMessage[]
 
   @@index([userId, updatedAt])
+  @@index([guestKey, updatedAt])
+  @@index([mode, updatedAt]) // the retention cron: guests after 30 days, accounts after 90
   @@index([updatedAt])
   @@index([createdAt])
   @@map("ai_agent_conversations")

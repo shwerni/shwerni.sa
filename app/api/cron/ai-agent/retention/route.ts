@@ -12,6 +12,7 @@ import {
   deleteAgentPendingChangesBefore,
   deleteAgentUsageLogsBefore,
   deleteDayOverridesBefore,
+  deleteGuestConsentsBefore,
   type RetentionResult,
 } from "@/data/ai-agent/retention";
 
@@ -23,8 +24,9 @@ const errorCode = (error: unknown): string => {
 };
 
 /**
- * daily (vercel.json, 03:00 riyadh): the ai agent's retention. deletes saved chats 90 days after
- * their last message (their messages with them), usage log rows and booking drafts after 90 days,
+ * daily (vercel.json, 03:00 riyadh): the ai agent's retention. deletes an account's saved chats 90
+ * days after their last message and a guest's after 30 (their messages with them), guests' consents
+ * 30 days after they were given, usage log rows and booking drafts after 90 days,
  * pending changes after 7 days (not the logged ones) and consultants' date times for past riyadh
  * days. never the change log or the chat access log. logs counts only; one table failing never
  * stops the others
@@ -35,7 +37,9 @@ async function runRetention(req: Request) {
 
   const cutoffs = retentionCutoffs(new Date());
   const jobs: [string, () => Promise<RetentionResult>][] = [
-    ["conversations", () => deleteAgentConversationsBefore(cutoffs.conversations)],
+    ["conversations", () => deleteAgentConversationsBefore(cutoffs.conversations, false)],
+    ["guestConversations", () => deleteAgentConversationsBefore(cutoffs.guestConversations, true)],
+    ["guestConsents", () => deleteGuestConsentsBefore(cutoffs.guestConsents)],
     ["usageLogs", () => deleteAgentUsageLogsBefore(cutoffs.usageLogs)],
     ["drafts", () => deleteAgentDraftsBefore(cutoffs.drafts)],
     ["pendingChanges", () => deleteAgentPendingChangesBefore(cutoffs.pendingChanges)],

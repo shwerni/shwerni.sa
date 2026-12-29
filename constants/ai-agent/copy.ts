@@ -186,11 +186,16 @@ export type ChatTopicKey = keyof typeof CHAT_TOPICS;
 export const CONSENT_DIALOG = {
   title: "حفظ محادثاتك",
   body: "نحفظ محادثاتك مع المساعد في حسابك عشان ترجع لها، بعد إخفاء أرقام الجوال والهوية والبطاقات والرموز منها. تقدر تحذف أي محادثة متى ما حبيت. قد يطّلع فريق شاورني المختص على المحادثات المحفوظة لمتابعة جودة الخدمة.",
+  saved: "تُحفظ المحادثات لتحسين الخدمة، وتقدر تحذف محادثتك في أي وقت.",
   terms: "اقرأ الشروط والأحكام",
-  accept: "أوافق على الشروط",
-  later: "ليس الآن",
+  accept: "أوافق وأبدأ",
+  home: "رجوع للرئيسية",
   failed: "ما قدرنا نحفظ موافقتك، جرّب مرة ثانية.",
 } as const;
+
+// the chat endpoint's fixed reply to a message without the current terms accepted (no model call);
+// the page opens the consent dialog again
+export const CONSENT_REQUIRED_LINE = "وافق على الشروط أولًا عشان نبدأ المحادثة.";
 
 // the saved chats panel
 export const CHAT_SIDEBAR = {

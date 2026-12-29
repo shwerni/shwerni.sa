@@ -3,6 +3,9 @@ import "server-only";
 // lib
 import prisma from "@/lib/database/db";
 
+// prisma types
+import { AiAgentMode } from "@/lib/generated/prisma/enums";
+
 // constants
 import { AI_AGENT_RETENTION_BATCH, AI_AGENT_RETENTION_MAX_BATCHES } from "@/constants/ai-agent/limits";
 
@@ -37,21 +40,42 @@ async function inBatches(
 }
 
 /**
- * saved chats whose last message is before the cutoff; their messages go with them (cascade)
+ * saved chats whose last message is before the cutoff, a guest's or an account's (each has its
+ * own cutoff); their messages go with them (cascade)
  * @param before the cutoff (updatedAt)
+ * @param guests true: the guests' chats (GUEST) only; false: the accounts' (CLIENT, CONSULTANT) only
  */
-export function deleteAgentConversationsBefore(before: Date): Promise<RetentionResult> {
+export function deleteAgentConversationsBefore(before: Date, guests: boolean): Promise<RetentionResult> {
+  const mode = guests ? AiAgentMode.GUEST : { in: [AiAgentMode.CLIENT, AiAgentMode.CONSULTANT] };
   // a smaller batch: each chat takes its messages with it
   return inBatches(
     (take) =>
       prisma.aiAgentConversation.findMany({
-        where: { updatedAt: { lt: before } },
+        where: { mode, updatedAt: { lt: before } },
         orderBy: { updatedAt: "asc" },
         take,
         select: { id: true },
       }),
-    (ids) => prisma.aiAgentConversation.deleteMany({ where: { id: { in: ids }, updatedAt: { lt: before } } }),
+    (ids) => prisma.aiAgentConversation.deleteMany({ where: { id: { in: ids }, mode, updatedAt: { lt: before } } }),
     Math.max(1, Math.floor(AI_AGENT_RETENTION_BATCH / 5)),
+  );
+}
+
+/**
+ * guests' consents given before the cutoff (the guest cookie has expired by then); an account's
+ * consent is never deleted here (it goes with the account)
+ * @param before the cutoff (acceptedAt)
+ */
+export function deleteGuestConsentsBefore(before: Date): Promise<RetentionResult> {
+  return inBatches(
+    (take) =>
+      prisma.aiAgentConsent.findMany({
+        where: { guestKey: { not: null }, userId: null, acceptedAt: { lt: before } },
+        orderBy: { acceptedAt: "asc" },
+        take,
+        select: { id: true },
+      }),
+    (ids) => prisma.aiAgentConsent.deleteMany({ where: { id: { in: ids }, userId: null } }),
   );
 }
 

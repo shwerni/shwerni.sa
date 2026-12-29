@@ -22,12 +22,12 @@ import { Loader2 } from "lucide-react";
 // props
 interface Props {
   open: boolean;
-  onOpenChange: (open: boolean) => void;
   // the endpoint saved the consent
   onAccepted: () => void;
 }
 
-// the consent endpoint: no body, the session's account accepts the current terms
+// the consent endpoint: no body, the session's account (or the guest, by its cookie) accepts the
+// current terms
 async function acceptTerms(): Promise<boolean> {
   try {
     const response = await fetch("/shwerni-ai-agent/consent", { method: "POST" });
@@ -38,9 +38,10 @@ async function acceptTerms(): Promise<boolean> {
   }
 }
 
-// the saved chats' consent: what is saved, the terms link and "أوافق". nothing is ticked for the
-// client, and closing it (or "ليس الآن") is not an acceptance: the chat goes on, unsaved
-export function ConsentDialog({ open, onOpenChange, onAccepted }: Props) {
+// the consent, required before the first message (every visitor): what is saved, the terms link,
+// "أوافق وأبدأ" and "رجوع للرئيسية". nothing is ticked for the client, and it can't be closed any
+// other way (escape and a click outside do nothing): the composer stays off until it is accepted
+export function ConsentDialog({ open, onAccepted }: Props) {
   const [sending, setSending] = useState(false);
   const [failed, setFailed] = useState(false);
 
@@ -54,11 +55,19 @@ export function ConsentDialog({ open, onOpenChange, onAccepted }: Props) {
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent dir="rtl" showCloseButton={false} className="max-w-sm rounded-2xl">
+    <Dialog open={open}>
+      <DialogContent
+        dir="rtl"
+        showCloseButton={false}
+        className="max-w-sm rounded-2xl"
+        onEscapeKeyDown={(e) => e.preventDefault()}
+        onInteractOutside={(e) => e.preventDefault()}
+      >
         <DialogHeader className="text-start sm:text-start">
           <DialogTitle className="text-base">{CONSENT_DIALOG.title}</DialogTitle>
-          <DialogDescription className="text-sm leading-6 text-slate-600">{CONSENT_DIALOG.body}</DialogDescription>
+          <DialogDescription className="text-sm leading-6 text-slate-600">
+            {CONSENT_DIALOG.body} {CONSENT_DIALOG.saved}
+          </DialogDescription>
         </DialogHeader>
 
         <Link href="/terms#ai-assistant" target="_blank" className="text-xs text-slate-700 underline">
@@ -77,14 +86,12 @@ export function ConsentDialog({ open, onOpenChange, onAccepted }: Props) {
             {sending && <Loader2 className="size-4 animate-spin" />}
             {CONSENT_DIALOG.accept}
           </button>
-          <button
-            type="button"
-            onClick={() => onOpenChange(false)}
-            disabled={sending}
-            className="h-10 rounded-full px-5 text-sm text-slate-600 ring-1 ring-slate-200 transition-colors hover:bg-slate-50 disabled:opacity-60"
+          <Link
+            href="/"
+            className="flex h-10 items-center justify-center rounded-full px-5 text-sm text-slate-600 ring-1 ring-slate-200 transition-colors hover:bg-slate-50"
           >
-            {CONSENT_DIALOG.later}
-          </button>
+            {CONSENT_DIALOG.home}
+          </Link>
         </DialogFooter>
       </DialogContent>
     </Dialog>

@@ -16,6 +16,8 @@ import { ArrowUp, Square } from "lucide-react";
 interface Props {
   // a request is running (sending or streaming)
   busy: boolean;
+  // nothing can be typed or sent (the terms aren't accepted yet)
+  disabled?: boolean;
   onSend: (text: string) => void;
   onStop: () => void;
 }
@@ -25,7 +27,7 @@ const MAX_HEIGHT = 160;
 
 // the sticky composer: grows with the text, Enter sends, Shift+Enter adds a line, the stop button
 // replaces send while a reply runs
-export function Composer({ busy, onSend, onStop }: Props) {
+export function Composer({ busy, disabled = false, onSend, onStop }: Props) {
   const [text, setText] = useState("");
   const ref = useRef<HTMLTextAreaElement>(null);
 
@@ -37,7 +39,7 @@ export function Composer({ busy, onSend, onStop }: Props) {
     el.style.height = `${Math.min(el.scrollHeight, MAX_HEIGHT)}px`;
   };
 
-  const canSend = !busy && text.trim().length > 0;
+  const canSend = !busy && !disabled && text.trim().length > 0;
 
   const submit = () => {
     if (!canSend) return;
@@ -61,6 +63,7 @@ export function Composer({ busy, onSend, onStop }: Props) {
           ref={ref}
           rows={1}
           value={text}
+          disabled={disabled}
           maxLength={MAX_MESSAGE_CHARS}
           placeholder={COMPOSER_PLACEHOLDER}
           aria-label={COMPOSER_PLACEHOLDER}
@@ -74,7 +77,7 @@ export function Composer({ busy, onSend, onStop }: Props) {
               submit();
             }
           }}
-          className="max-h-40 min-h-10 flex-1 resize-none bg-transparent px-3 py-2 text-[15px] leading-6 text-slate-800 outline-none placeholder:text-slate-400"
+          className="max-h-40 min-h-10 flex-1 resize-none bg-transparent px-3 py-2 text-[15px] leading-6 text-slate-800 outline-none placeholder:text-slate-400 disabled:cursor-not-allowed"
         />
         {busy ? (
           <button

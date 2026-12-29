@@ -6,18 +6,20 @@ import { listConversations } from "@/data/ai-agent/conversations";
 
 // lib
 import { errorLineOf } from "@/lib/ai-agent/usage";
-import { chatsAccount, chatsAnswer, chatsFail } from "@/lib/ai-agent/chats-access";
+import { chatsAccount, chatsAnswer, chatsFail, ownedChats } from "@/lib/ai-agent/chats-access";
 
 // constants
 import { AI_AGENT_LIST_CHATS, AI_AGENT_SIDEBAR_CHATS } from "@/constants/ai-agent/limits";
 
 // GET /shwerni-ai-agent/chats: the sidebar's chats, the session account's in its mode, the latest
 // first: AI_AGENT_SIDEBAR_CHATS and whether there are more, or with ?all=1 up to AI_AGENT_LIST_CHATS.
-// each is its id, its topic (set by code, never the client's text) and when it last moved
+// each is its id, its topic (set by code, never the client's text) and when it last moved. an
+// account's only: a guest has no list (401)
 export async function GET(request: NextRequest) {
-  const access = await chatsAccount(request);
+  const access = await chatsAccount(request, "account");
   if (!access.ok) return access.response;
-  const { userId, mode } = access.account;
+  const { owner, mode } = ownedChats(access.account);
+  const userId = owner.userId as string;
 
   const all = request.nextUrl.searchParams.get("all") === "1";
   const size = all ? AI_AGENT_LIST_CHATS : AI_AGENT_SIDEBAR_CHATS;

@@ -98,6 +98,8 @@ const changeIdsOf = (message: AgentUIMessage) =>
 export function changeStateOf(row: ChangeStateRow | undefined, now: number = Date.now()): ChangeStateNote | null {
   if (!row) return null;
   if (row.state === AiAgentChangeState.APPLIED) return "applied";
+  if (row.state === AiAgentChangeState.CANCELLED) return "cancelled";
+  // cancelled before the CANCELLED state: FAILED with the cancel's code
   if (row.state === AiAgentChangeState.FAILED) return row.failure === CANCELLED ? "cancelled" : "failed";
   if (row.state === AiAgentChangeState.APPLYING) return "pending";
   return row.expiresAt.getTime() > now ? "pending" : "expired";

@@ -13,7 +13,7 @@ import { agentTurn } from "@/lib/ai-agent/agent";
 import { spendCheck } from "@/lib/ai-agent/budget";
 import { agentHuman, botClient, logBotUsage } from "@/lib/ai-agent/bot-guard";
 import { getAgentClient, guestCookieOptions, isGuestId, newGuestId, type AgentClient } from "@/lib/ai-agent/client";
-import { openSavedChat, saveClientTurn, saveReply } from "@/lib/ai-agent/conversation";
+import { hasCurrentConsent, openSavedChat, saveClientTurn, savedModeOf, saveReply } from "@/lib/ai-agent/conversation";
 import { CHANGE_USAGE_LIMITS, changeHistory, typedChange, typedReplyParts } from "@/lib/ai-agent/change-turn";
 import { changeUsageResult } from "@/lib/ai-agent/changes";
 import { fixedStream, limitResponse, limitStream, unavailableStream } from "@/lib/ai-agent/limit-response";
@@ -35,7 +35,7 @@ import {
   GUEST_COOKIE,
   PREVIEW_COOKIE,
 } from "@/constants/ai-agent/limits";
-import { LIMIT_REASONS } from "@/constants/ai-agent/copy";
+import { CONSENT_REQUIRED_LINE, LIMIT_REASONS } from "@/constants/ai-agent/copy";
 
 // types
 import type { AgentUIMessage } from "@/types/ai-agent";
@@ -100,14 +100,49 @@ export async function POST(request: NextRequest) {
   const client = await getAgentClient(guestId);
   const tools = toolsForMode(createAgentTools(client), client.mode);
 
-  // a saved chat (a signed-in account's consent): the server's history, never the tab's
+  // the body's shape first: a malformed one is refused before anything is read
   const saved = savedChatBody(body);
   if (saved === "invalid") return fail("invalid_input", 400);
-  if (saved) return savedTurn(request, client, tools, saved);
+
+  // the current terms accepted (the account's, or the guest key's), every mode: otherwise the
+  // consent's fixed reply and nothing else (no model call, no message count, nothing saved)
+  const consent = await hasCurrentConsent(client).catch((error) => {
+    console.error(`[ai-agent] consent check: ${errorLineOf(error)}`);
+    return null;
+  });
+  if (consent !== true) return consentReply(client, startedAt, consent === null);
+
+  // a guest's, a client's and a consultant's chats are all saved: the saved body only (the
+  // server's history, never the tab's). another account's chats are never saved: the tab's history
+  if (savedModeOf(client.mode)) {
+    if (!saved) return fail("invalid_input", 400);
+    return savedTurn(request, client, tools, saved);
+  }
+  if (saved) return fail("invalid_input", 400);
 
   const sanitized = await sanitizeAgentMessages(body, tools);
   if (!sanitized.ok) return fail(sanitized.error, 400);
   return turn(request, client, tools, sanitized.messages, null);
+}
+
+/**
+ * the reply to a message without the current consent: CONSENT_REQUIRED_LINE and the consent's
+ * mark (the page opens the dialog again), REFUSED consent_required in the usage log; a failed
+ * consent read gets the unavailable reply instead (ERROR server_error). no model call, nothing saved
+ * @param client the request's client
+ * @param startedAt when the request came in
+ * @param failed the consent read failed
+ */
+function consentReply(client: AgentClient, startedAt: number, failed: boolean): Response {
+  const meter = newTurnMeter();
+  meter.startedAt = startedAt;
+  const outcome: UsageOutcome = failed
+    ? { outcome: AiAgentOutcome.ERROR, errorCode: "server_error" }
+    : { outcome: AiAgentOutcome.REFUSED, errorCode: "consent_required" };
+  void logUsage(meter, { endpoint: AiAgentEndpoint.CHAT, client, ipHash: ipHashOf(client.ip) }, () => outcome);
+  meter.settle();
+  const stream = failed ? unavailableStream() : fixedStream([{ text: CONSENT_REQUIRED_LINE }, { consentRequired: true }]);
+  return createUIMessageStreamResponse({ stream: meterReply(stream, meter) });
 }
 
 /**
@@ -192,7 +227,7 @@ async function turn(
 }
 
 /**
- * one turn of a saved chat: the conversation (the session account's, in its mode) and its stored
+ * one turn of a saved chat: the conversation (the session owner's, in its mode) and its stored
  * history, checked like any history; the client message is saved before the turn, the reply once it
  * ends. the conversation's id goes back in a header. a failed save never stops the chat
  * @param request the request (its abort signal)
@@ -212,12 +247,11 @@ async function savedTurn(
 
   const sanitized = await sanitizeAgentMessages({ messages: [...chat.history, body.message] }, tools);
   if (!sanitized.ok) return fail(sanitized.error, 400);
-  const userId = client.userId as string;
 
   // the client message first (a new conversation with its opening history)
   let conversation: { id: string; topic: string } | null = null;
   try {
-    conversation = await saveClientTurn(userId, chat, sanitized.messages);
+    conversation = await saveClientTurn(chat, sanitized.messages);
   } catch (error) {
     console.error(`[ai-agent] chat save: ${errorLineOf(error)}`);
   }
@@ -228,7 +262,7 @@ async function savedTurn(
     client,
     tools,
     sanitized.messages,
-    keep ? { id: keep.id, onReply: (reply, flagged) => saveReply(userId, keep, reply, flagged) } : null,
+    keep ? { id: keep.id, onReply: (reply, flagged) => saveReply(chat.owner, keep, reply, flagged) } : null,
   );
   if (keep) response.headers.set(AI_AGENT_CONVERSATION_HEADER, keep.id);
   return response;

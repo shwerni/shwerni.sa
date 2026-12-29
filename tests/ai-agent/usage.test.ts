@@ -19,6 +19,8 @@ const store = {
   // the guests' share setting (ai_agent/daily_budget_guest_sar)
   guestSetting: undefined as unknown,
   aggregates: [] as any[],
+  // the current terms accepted
+  consent: true,
 };
 
 const inScope = (row: Row, where: any) =>
@@ -43,6 +45,14 @@ const db: any = {
       return value === undefined ? null : { value };
     },
   },
+  // the consent (accepted) and the saved chat (tests/ai-agent/saved-chats.test.ts covers both)
+  aiAgentConsent: { findUnique: async () => (store.consent ? { id: "k1" } : null) },
+  aiAgentConversation: {
+    create: async () => ({ id: "c1" }),
+    updateMany: async () => ({ count: 1 }),
+  },
+  aiAgentMessage: { create: async () => ({ id: "m1" }) },
+  $transaction: async (arg: any) => (typeof arg === "function" ? arg(db) : Promise.all(arg)),
 };
 stubModule("@/lib/database/db", { __esModule: true, default: db, prismaAll: db });
 
@@ -136,7 +146,8 @@ const partsOf = (message: any) => message.parts.filter((p: any) => p.type !== "s
 const chat = () =>
   POST({
     cookies: { get: () => ({ value: "preview" }) },
-    json: async () => ({ messages: [{ id: "1", role: "user", parts: [{ type: "text", text: TEXT }] }] }),
+    // a guest's and a client's chats are saved: the saved body
+    json: async () => ({ message: { id: "1", role: "user", parts: [{ type: "text", text: TEXT }] } }),
     signal: new AbortController().signal,
   } as any);
 
@@ -153,6 +164,7 @@ beforeEach(() => {
   store.setting = undefined;
   store.guestSetting = undefined;
   store.aggregates = [];
+  store.consent = true;
   world.session = null;
   world.blocked = [];
   world.turns = 0;
@@ -410,6 +422,22 @@ describe("spend check", () => {
 // the chat route
 // ---------------------------------------------------------------------------------------------
 describe("chat route: usage rows and the caps", () => {
+  test("no consent: one REFUSED consent_required row, no tokens, no agent; a guest's and a client's", async () => {
+    store.consent = false;
+    await replyOf(await chat());
+    world.session = CLIENT;
+    await replyOf(await chat());
+    const rows = await rowsAfter(2);
+    assert.equal(world.turns, 0);
+    assert.deepEqual(
+      rows.map((r) => [r.mode, r.outcome, r.errorCode, r.inputTokens, r.costSar, r.guestKey, r.userId]),
+      [
+        ["GUEST", "REFUSED", "consent_required", 0, 0, GUEST_KEY, null],
+        ["CLIENT", "REFUSED", "consent_required", 0, 0, null, "u1"],
+      ],
+    );
+  });
+
   test("a turn: one row with the tokens, the cost and the tools, never the text; guest key and ip hash", async () => {
     await replyOf(await chat());
     const [row] = await rowsAfter(1);
