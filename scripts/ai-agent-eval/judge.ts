@@ -80,7 +80,7 @@ function describeCall(call: ToolCall): string {
   } else if (call.name === "prepareBooking" && o) {
     const p = o as { draft: { consultant: { name: string }; dateLabel: string; duration: number; package?: { sessions: number } | null } | null; reason: string | null; message: string | null; alternatives: { label: string }[] };
     result = p.draft
-      ? `summary card shown: ${p.draft.consultant.name}, ${p.draft.package ? `a ${p.draft.package.sessions}-session package, first session ` : ""}${p.draft.dateLabel}, ${p.draft.duration} min (the client confirms and pays on the card)`
+      ? `summary card shown: ${p.draft.consultant.name}, ${p.draft.package ? `a ${p.draft.package.sessions}-session package, first session ` : ""}${p.draft.dateLabel}, ${p.draft.duration} min (the client confirms and pays on the card${p.draft.package ? '; the card itself displays the fixed line "الكوبونات ما تنطبق على الباقات"' : ""})`
       : `not ready: reason=${p.reason}; message=${p.message}; alternatives: ${p.alternatives.map((a) => a.label).join("، ") || "none"}`;
   } else if (call.name === "showSafety" && o) {
     const s = o as { kind?: string; numbers: { number: string }[] };

@@ -124,6 +124,7 @@ export function BookingSummary({ draft, onSend, disabled }: Props) {
           <Row label={BOOKING_SUMMARY.duration}>{draft.duration} دقيقة</Row>
           <Row label={BOOKING_SUMMARY.method}>{PAYMENT_METHOD_LABELS[draft.method]}</Row>
           {pkg && <p className="text-[11px] text-slate-500">{BOOKING_SUMMARY.packageRest}</p>}
+          {pkg && <p className="text-[11px] text-slate-500">{BOOKING_SUMMARY.packageNoCoupon}</p>}
         </div>
 
         {/* price, tax included */}

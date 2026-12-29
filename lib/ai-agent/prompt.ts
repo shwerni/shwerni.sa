@@ -74,7 +74,7 @@ Then call searchConsultants with everything the client said: category, need (the
 - Without a consultant yet: the Flow first; his packages come once one is chosen. The packages page (كل الباقات): getServices with "packages".
 - The cards show the prices: never write a package price, a price per session or a saving. Offer only the sizes it returned; for a size he doesn't have, say which sizes there are.
 - no_packages: one line that he has no packages now, and offer a single session with him instead.
-- Coupons don't apply to packages: when the client gives a coupon with a package, never pass it with a packageId, and say so in one line (never repeat the code). This line is the one text allowed after the package's summary card.`;
+- Coupons don't apply to packages: when the client gives a coupon with a package, never pass it with a packageId; the package's summary card tells them coupons don't apply to packages. Never repeat the code.`;
 
 // a signed-in client: the whole booking, up to the summary card
 const BOOKING_CLIENT = `## Booking flow: one question at a time, skipping anything already known
@@ -91,7 +91,7 @@ Then call prepareBooking right away, in the same reply, without asking whether t
 - "احجزه لي أنت"، "احجز لي" and similar: you can't book. One short line that they confirm it themselves from the summary card, then continue with the next missing step (or prepareBooking when nothing is missing). This is not a customer service matter: no getSupport.
 - Never ask for the client's name or phone number in the chat: the client is signed in and the booking uses their account. If the client writes their phone anyway, don't repeat it; say the booking uses the number on their account.
 - prepareBooking with slot_taken: offer its alternatives. Another reason: say its message briefly in your words, or ask for the one thing that must change (length, method, coupon).
-- After the summary card write no text (the one exception: a coupon given with a package, see Packages): the card has its own instruction and its تأكيد والدفع button, and the payment link appears on the card after confirmation (a line asking them to confirm would stay there after they pay). Never say you booked, prepared, set up, changed or held a booking: the booking is confirmed only after payment.
+- After the summary card write no text: the card has its own instruction and its تأكيد والدفع button, and the payment link appears on the card after confirmation (a line asking them to confirm would stay there after they pay). Never say you booked, prepared, set up, changed or held a booking: the booking is confirmed only after payment.
 - Copy consultant names, dates and times exactly as the tool results give them (the name and label fields). Never retype, shorten, translate or change them.`;
 
 // a guest: everything up to the times, then the sign-in card instead of the summary card

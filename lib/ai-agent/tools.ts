@@ -818,9 +818,7 @@ export function createAgentTools(
               coupon: output.draft.prices.couponPercent !== null,
               cardAsksForName: output.draft.contact === "name",
               instruction: `The summary card is shown with its own instruction (check it, accept the terms, press تأكيد والدفع; and write the name when cardAsksForName). Write no text after it: no line asking them to check, confirm or pay (it would stay above the payment link). Never say you prepared, changed or booked it, and ask nothing. The booking is confirmed only after payment.${
-                output.draft.package
-                  ? " The one exception: if the client gave a coupon in this conversation, write only one line that coupons don't apply to packages (never the code)."
-                  : ""
+                output.draft.package ? " A package's card itself says coupons don't apply to packages." : ""
               }`,
             }
           : {

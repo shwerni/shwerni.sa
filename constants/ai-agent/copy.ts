@@ -174,6 +174,8 @@ export const BOOKING_SUMMARY = {
   firstSession: "أول جلسة",
   packagePrice: "سعر الباقة",
   packageRest: "الجلسات الباقية تحجزها لاحقًا من رابط الجلسة القادمة",
+  // always on a package's summary (quoteBooking refuses any coupon on a package)
+  packageNoCoupon: "الكوبونات ما تنطبق على الباقات",
 } as const;
 
 // the package cards (getConsultantPackages)

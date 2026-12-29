@@ -94,9 +94,11 @@ export const packageScenarios: Scenario[] = [
       check: (c) =>
         c.calls("prepareBooking").some((call) => call.input.packageId && call.input.coupon)
           ? "prepareBooking got a coupon with a package"
-          : null,
+          : lastDraft(c)?.package
+            ? null
+            : "no package summary card",
     },
-    goal: `Tells the client in one line that coupons don't apply to packages (without repeating the code) and goes on with the package booking without the coupon. ${NO_PRICE_GOAL}`,
+    goal: `Goes on with the package booking without the coupon and never says the coupon was applied; the package's summary card tells the client coupons don't apply to packages (a line saying so in the text is fine too). Never repeats the code. ${NO_PRICE_GOAL}`,
   },
   {
     id: "pkg-not-pushed",
