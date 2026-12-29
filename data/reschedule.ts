@@ -47,7 +47,7 @@ export const getMeetingGate = (mid: string) =>
       date: true,
       time: true,
       done: true,
-      orders: { select: { phone: true, payment: { select: { payment: true } } } },
+      orders: { select: { phone: true, info: true, payment: { select: { payment: true } } } },
     },
   });
 

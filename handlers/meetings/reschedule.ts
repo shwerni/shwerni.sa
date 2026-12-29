@@ -31,6 +31,10 @@ import { baseActionErrors } from "@/utils/action-errors";
 
 // constants
 import { mainRoute } from "@/constants/links";
+import {
+  TAMANINA_RESCHEDULE_MESSAGE,
+  isTamaninaOrder,
+} from "@/constants/initiative/tamanina";
 
 // the words shown to the client (the page's toasts)
 export const RESCHEDULE_MESSAGES = {
@@ -41,6 +45,7 @@ export const RESCHEDULE_MESSAGES = {
   slot_taken: "هذا الموعد لم يعد متاحاً، برجاء اختيار موعد آخر",
   invalid_input: "برجاء اختيار موعد صحيح",
   done_not_allowed: "لا يمكن تعليم هذه الجلسة كمنتهية",
+  support_only: TAMANINA_RESCHEDULE_MESSAGE,
   bot_detected: baseActionErrors.bot_detected,
   server_error: baseActionErrors.server_error,
 } as const;
@@ -118,6 +123,8 @@ export async function rescheduleViaLink(
   try {
     const gate = await getMeetingGate(meetingId);
     if (!gate) return fail("link_invalid");
+    // the initiative «طمأنينة»'s free sessions (temporary): never moved by the client's link
+    if (viewer.side === "client" && isTamaninaOrder(gate.orders.info)) return fail("support_only");
     if (!hasMeetingStarted(gate.date, gate.time)) return fail("not_started");
 
     const write = await rescheduleMeetingLocked(

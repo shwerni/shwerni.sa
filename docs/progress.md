@@ -10413,8 +10413,8 @@ Four commits, one confirming build at the end.
 ## 2026-12-30: the one-day initiative «طمأنينة» (temporary)
 
 **What:** a home section, the page `/tamanina` and free 30-minute booking with 2 consultants, on Wednesday 2026-12-30.
-- **Open:** 12:00 to 22:00 Riyadh (`2026-12-30T12:00:00+03:00` to `T22:00:00+03:00`, the close excluded). The section, the page and the booking open at 12:00.
-- **Sessions:** every 30 minutes from 16:00 to 21:30 (the last ends at 22:00). Booking closes 5 minutes before a slot.
+- **Open:** 16:00 to 22:00 Riyadh (`2026-12-30T16:00:00+03:00` to `T22:00:00+03:00`, the close excluded). The section, the page and the booking open at 16:00 (moved from 12:00, see the next entry).
+- **Sessions:** every 30 minutes from 16:30 to 21:30 (the last ends at 22:00), 11 per consultant. Booking closes 5 minutes before a slot, so 16:00 could never be booked and isn't listed.
 - **Consultants** (read only, 2026-12-30):
   - cid 383 «سلطان المرشدي» (FAMILY, published, has a photo);
   - cid 270 «أ. نوال حميد الحربي» (أخصائية اجتماعية, published, no photo). No consultant is named exactly «نوال الحربي»; Ziad confirmed 270.
@@ -10454,10 +10454,11 @@ Four commits, one confirming build at the end.
 - `actions/tamanina.ts`
 - `components/clients/initiative/tamanina/` (`home-section.tsx`, `booking.tsx`, `parts.tsx`, `use-tamanina-clock.ts`)
 - `app/(pages)/(site)/(sub-pages)/tamanina/page.tsx`
-- `tests/initiative/tamanina.test.ts`
+- `tests/initiative/tamanina.test.ts`, `tests/initiative/tamanina-reschedule.test.ts`
 - `components/clients/home/index.tsx`: the `TamaninaHomeSection` import and its line after `<Hero />`.
+- The reschedule guard (next entry): in `handlers/meetings/reschedule.ts` the `support_only` code and its check; in `app/(pages)/(site)/(features)/reschedule/[mid]/page.tsx` the tamanina check and its import. The `info` field in `getMeetingGate` and the optional `message` of `ExpiredRescheduleLink` can stay.
 
-**Verified:**
+**Verified** (with the 12:00 opening of this first version):
 - tsc, eslint (the new files; only the home file's old `Steps` warning).
 - `npm run build:local` passed (9.7 min); `/tamanina` is partial prerender. The manifest check prints only the 4 expected `"use cache"` files; `actions/tamanina.ts` is registered.
 - `npm test` 1050/1050. The new `tests/initiative/tamanina.test.ts` (18 tests) runs the real action, data and notifier code on an in-memory database. The PAID path, WhatsApp and Telegram are recorders, so no real order is created and no message is sent. It covers:
@@ -10478,3 +10479,36 @@ Four commits, one confirming build at the end.
 - No real end-to-end booking was done (shared production database). One booking on the preview would check the Google Meet room and both WhatsApp messages.
 - The ai agent's consultant summary counts the free orders as paid bookings (they are PAID orders).
 - On 2026-12-31, delete the files above and the home line.
+
+## 2026-12-30: «طمأنينة» fixes after review, and the 16:00 opening
+
+**Opening at 16:00** (Ziad): `opensAt` is now `2026-12-30T16:00:00+03:00`; the close stays 22:00.
+- `getInitiativeSlots` leaves out a slot that starts before the opening plus the 5-minute lead. It could never be booked, so it isn't shown (not even as taken), and the action refuses it as `invalid_slot`.
+- The list is now 16:30 to 21:30, 11 per consultant; at the opening all 11 are available, so the remaining count is 11. The booking skeleton follows the list's length.
+
+**Checked, and fixed where broken:**
+- **a) The confirm fails or times out after the order is created** (fixed). `confirmTamaninaOrder` now reads the payment when `orderStatusPaid` doesn't return "paid", or throws:
+  - not PAID: the order is canceled by the system's `cancelOrderByOid`, so the slot and the phone are free at once. The client gets `server_error`, never the success, and a retry books one new order;
+  - PAID (the claim went through and a later step failed): the booking stands and the messages go once.
+  - Both alert the admins on telegram. A refused WhatsApp (`sendWhatsappTemplate` returns `ok: false`, it doesn't throw) now alerts them too, and the result of each send is logged.
+  - Left as is: a function killed after the PAID claim and before the room leaves a PAID order without a room. The client saw an error, and a retry gets `phone_used`. `markPaidOrdersWithoutRoom` skips orders without a gateway pid, so no alert comes.
+- **b) Payment reminders and status changes while unpaid:** nothing to fix.
+  - No job sends a payment reminder.
+  - The only job on unpaid orders is the cancel-orders cron (NEW / PROCESSING older than 20 minutes → CANCELED). These orders are unpaid for seconds, or canceled at once by (a).
+- **c) The client's reschedule** (fixed). The `check_session` WhatsApp (the reschedule cron, after the session) has a «rescheduling» button. Its link (`/reschedule/[mid]?participant=…`) let the client move the session to any normal slot on a later day.
+  - Now a client viewer of an order marked `initiative:tamanina` gets the existing customer-service screen (`ExpiredRescheduleLink` with a message) on the page.
+  - The action `rescheduleViaLink` refuses it with the new code `support_only` («… تواصل مع خدمة العملاء وسنساعدك»).
+  - The logged-in consultant and every other order are unchanged. The app has no client reschedule; the ai agent already sends reschedules to customer service.
+- **d) The later automatic messages:**
+  - `check_session` (name, order, consultant, date, time) and `review_reminder` (consultant, order, date and time) carry no amount, and both work for these PAID orders.
+  - Session reminders are app push for app orders only, so a website order gets none, as before.
+
+**Verified:**
+- `tests/initiative/*.test.ts` 25/25:
+  - the window (closed at 15:59:59, open at 16:00:00, closed at 22:00:00, for the pure rule and both actions);
+  - the 11 slots without 16:00, 11 available per consultant at the opening and 10 after one booking;
+  - the refused hidden 16:00;
+  - a failed and a throwing confirm (canceled, no success, free again, one retry order, messages once);
+  - a confirm that failed after PAID;
+  - the reschedule guard (client refused, consultant and normal orders unchanged).
+- The related booking, notice and pricing tests: 78/78. tsc and the build (before the opening change) passed; the manifest check prints the 4 expected files.

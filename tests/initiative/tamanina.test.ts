@@ -20,16 +20,18 @@ type OrderRow = {
 };
 
 const world = {
-  now: new Date("2026-12-30T12:00:00+03:00"),
+  now: new Date("2026-12-30T16:00:00+03:00"),
   orders: [] as OrderRow[],
   free: [] as { cid: number; date: string; time: string; duration: string }[],
   paidCalls: [] as { oid: number; options: any }[],
   whatsapp: [] as { to: string; template: string; text: unknown[] }[],
   telegram: 0,
+  paid: "paid" as "paid" | "failed" | "claimed-then-failed" | "throws",
 };
 
 const reset = () => {
-  world.now = new Date("2026-12-30T12:00:00+03:00");
+  world.paid = "paid";
+  world.now = new Date("2026-12-30T16:00:00+03:00");
   world.orders = [];
   world.free = [];
   world.paidCalls = [];
@@ -113,6 +115,12 @@ const store = {
 
 const db: any = {
   ...store,
+  payment: {
+    findUnique: async ({ where }: any) => {
+      const o = world.orders.find((x) => x.oid === where.orderId);
+      return o ? { payment: o.payment } : null;
+    },
+  },
   consultant: {
     findFirst: async ({ where }: any) => ({ name: `consultant-${where.cid}` }),
     findMany: async () => [],
@@ -147,11 +155,19 @@ stubModule("next/navigation", { unstable_rethrow: () => undefined, redirect: () 
 stubModule("@/data/booking/lock", { lockConsultantBookings: async () => undefined });
 stubModule("@/data/meeting-log", { logBookedMeeting: async () => undefined });
 stubModule("@/data/order/reserveation", {
+  // "paid"; "failed": nothing claimed; "claimed-then-failed": PAID written, a later step failed;
+  // "throws": the call itself rejects
   orderStatusPaid: async (key: { oid: number }, options: any) => {
     world.paidCalls.push({ oid: key.oid, options });
     const o = world.orders.find((x) => x.oid === key.oid)!;
+    if (world.paid === "throws") throw new Error("timeout");
+    if (world.paid === "failed") return "failed";
     o.payment = "PAID";
-    return "paid";
+    return world.paid === "claimed-then-failed" ? "failed" : "paid";
+  },
+  cancelOrderByOid: async (oid: number) => {
+    world.orders.find((x) => x.oid === oid)!.payment = "CANCELED";
+    return true;
   },
 });
 stubModule("@/lib/api/whatsapp", {
@@ -180,7 +196,7 @@ const { bookTamanina, getTamaninaSlots } = require("@/actions/tamanina");
 
 const riyadh = (hhmmss: string) => new Date(`2026-12-30T${hhmmss}+03:00`);
 const book = (over: Partial<{ cid: number; time: string; name: string; phone: string }> = {}) =>
-  bookTamanina({ cid: 383, time: "16:00", name: "سارة", phone: "+966500000001", ...over });
+  bookTamanina({ cid: 383, time: "16:30", name: "سارة", phone: "+966500000001", ...over });
 
 beforeEach(reset);
 
@@ -188,25 +204,28 @@ beforeEach(reset);
 // the window and the slots (pure: the home section, the page and the action all use them)
 // ---------------------------------------------------------------------------------------------
 describe("window", () => {
-  test("closed at 11:59:59, open at 12:00:00, closed at 22:00:00 riyadh", () => {
+  test("closed at 15:59:59, open at 16:00:00, closed at 22:00:00 riyadh", () => {
     assert.equal(isInitiativeOpen(riyadh("11:59:59")), false);
-    assert.equal(isInitiativeOpen(riyadh("12:00:00")), true);
+    assert.equal(isInitiativeOpen(riyadh("12:00:00")), false);
+    assert.equal(isInitiativeOpen(riyadh("15:59:59")), false);
+    assert.equal(isInitiativeOpen(riyadh("16:00:00")), true);
     assert.equal(isInitiativeOpen(riyadh("21:59:59")), true);
     assert.equal(isInitiativeOpen(riyadh("22:00:00")), false);
   });
 
   test("absolute instants: the same moment written in utc gives the same answer", () => {
-    assert.equal(isInitiativeOpen(new Date("2026-12-30T08:59:59Z")), false);
-    assert.equal(isInitiativeOpen(new Date("2026-12-30T09:00:00Z")), true);
+    assert.equal(isInitiativeOpen(new Date("2026-12-30T12:59:59Z")), false);
+    assert.equal(isInitiativeOpen(new Date("2026-12-30T13:00:00Z")), true);
     assert.equal(isInitiativeOpen(new Date("2026-12-30T19:00:00Z")), false);
   });
 
-  test("slots every 30 minutes from 16:00 to 21:30, the last ending at 22:00", () => {
+  test("slots every 30 minutes from 16:30 to 21:30 (16:00 never bookable: hidden), the last ending at 22:00", () => {
     const slots = getInitiativeSlots();
     assert.deepEqual(
       slots.map((s: any) => s.time),
-      ["16:00", "16:30", "17:00", "17:30", "18:00", "18:30", "19:00", "19:30", "20:00", "20:30", "21:00", "21:30"],
+      ["16:30", "17:00", "17:30", "18:00", "18:30", "19:00", "19:30", "20:00", "20:30", "21:00", "21:30"],
     );
+    assert.equal(slots.length, 11);
     assert.equal(slots.at(-1).startsAt.getTime() + 30 * 60_000, TAMANINA.closesAt.getTime());
   });
 
@@ -236,20 +255,43 @@ describe("window", () => {
 // the action: the real gate
 // ---------------------------------------------------------------------------------------------
 describe("bookTamanina", () => {
-  test("closed at 11:59:59 and at 22:00:00, open at 12:00:00", async () => {
-    world.now = riyadh("11:59:59");
+  test("closed at 15:59:59 and at 22:00:00, open at 16:00:00", async () => {
+    world.now = riyadh("12:00:00");
+    assert.deepEqual(await book(), { ok: false, error: "closed" });
+    world.now = riyadh("15:59:59");
     assert.deepEqual(await book(), { ok: false, error: "closed" });
     world.now = riyadh("22:00:00");
     assert.deepEqual(await book({ time: "21:30" }), { ok: false, error: "closed" });
-    world.now = riyadh("12:00:00");
+    world.now = riyadh("16:00:00");
     assert.equal((await book()).ok, true);
   });
 
   test("the slots action is closed outside the window too", async () => {
-    world.now = riyadh("11:59:59");
+    world.now = riyadh("15:59:59");
     assert.deepEqual(await getTamaninaSlots({}), { ok: false, error: "closed" });
-    world.now = riyadh("12:00:00");
+    world.now = riyadh("22:00:00");
+    assert.deepEqual(await getTamaninaSlots({}), { ok: false, error: "closed" });
+    world.now = riyadh("16:00:00");
     assert.equal((await getTamaninaSlots({})).ok, true);
+  });
+
+  test("at opening: 11 slots per consultant, all available (the remaining count)", async () => {
+    world.now = riyadh("16:00:00");
+    const result = await getTamaninaSlots({});
+    assert.equal(result.ok, true);
+    for (const c of result.data) {
+      assert.equal(c.slots.length, 11);
+      assert.equal(c.slots.filter((s: any) => s.available).length, 11);
+      assert.equal(c.slots[0].time, "16:30");
+      assert.ok(!c.slots.some((s: any) => s.time === "16:00"));
+    }
+    // one booked: that consultant has 10 left, the other 11
+    assert.equal((await book({ time: "17:00" })).ok, true);
+    const after = await getTamaninaSlots({});
+    const left = (cid: number) =>
+      after.data.find((c: any) => c.cid === cid).slots.filter((s: any) => s.available).length;
+    assert.equal(left(383), 10);
+    assert.equal(left(270), 11);
   });
 
   test("another consultant is refused", async () => {
@@ -257,7 +299,8 @@ describe("bookTamanina", () => {
     assert.equal(world.orders.length, 0);
   });
 
-  test("a slot outside the list is refused", async () => {
+  test("a slot outside the list is refused (the hidden 16:00 too)", async () => {
+    assert.deepEqual(await book({ time: "16:00" }), { ok: false, error: "invalid_slot" });
     assert.deepEqual(await book({ time: "16:15" }), { ok: false, error: "invalid_slot" });
     assert.deepEqual(await book({ time: "22:00" }), { ok: false, error: "invalid_slot" });
     assert.deepEqual(await book({ time: "15:30" }), { ok: false, error: "invalid_slot" });
@@ -287,26 +330,26 @@ describe("bookTamanina", () => {
   });
 
   test("a slot overlapping any active order of the consultant is taken", async () => {
-    world.orders.push(paidOrder(383, "15:30", "60")); // a paid 60-minute order: 15:30-16:30
+    world.orders.push(paidOrder(383, "16:00", "60")); // a paid 60-minute order: 16:00-17:00
     world.orders.push(paidOrder(383, "18:00", "45")); // 18:00-18:45: 18:00 and 18:30 taken
     world.free.push({ cid: 383, date: "2026-12-30", time: "20:00", duration: "30" });
 
-    assert.deepEqual(await book({ time: "16:00" }), { ok: false, error: "slot_taken" });
+    assert.deepEqual(await book({ time: "16:30" }), { ok: false, error: "slot_taken" });
     assert.deepEqual(await book({ time: "18:30", phone: "+966500000002" }), { ok: false, error: "slot_taken" });
     assert.deepEqual(await book({ time: "20:00", phone: "+966500000003" }), { ok: false, error: "slot_taken" });
-    assert.equal((await book({ time: "16:30", phone: "+966500000004" })).ok, true);
-    // the other consultant is free at 16:00
-    assert.equal((await book({ cid: 270, time: "16:00", phone: "+966500000005" })).ok, true);
+    assert.equal((await book({ time: "17:00", phone: "+966500000004" })).ok, true);
+    // the other consultant is free at 16:30
+    assert.equal((await book({ cid: 270, time: "16:30", phone: "+966500000005" })).ok, true);
   });
 
   test("an unpaid order on hold takes the slot; an expired one doesn't", async () => {
-    world.orders.push({ ...paidOrder(383, "16:00", "30"), payment: "NEW" });
+    world.orders.push({ ...paidOrder(383, "16:30", "30"), payment: "NEW" });
     world.orders.push({
       ...paidOrder(383, "17:00", "30"),
       payment: "NEW",
       createdAt: new Date(Date.now() - 16 * 60_000),
     });
-    assert.deepEqual(await book({ time: "16:00" }), { ok: false, error: "slot_taken" });
+    assert.deepEqual(await book({ time: "16:30" }), { ok: false, error: "slot_taken" });
     assert.equal((await book({ time: "17:00" })).ok, true);
   });
 
@@ -318,17 +361,44 @@ describe("bookTamanina", () => {
     const results = [a, b];
     assert.equal(results.filter((r: any) => r.ok).length, 1);
     assert.deepEqual(results.find((r: any) => !r.ok), { ok: false, error: "slot_taken" });
-    assert.equal(world.orders.filter((o) => o.meeting.time === "16:00").length, 1);
+    assert.equal(world.orders.filter((o) => o.meeting.time === "16:30").length, 1);
   });
 
   test("two simultaneous confirms from one phone create one order", async () => {
     const results = await Promise.all([
-      book({ cid: 383, time: "16:00" }),
+      book({ cid: 383, time: "16:30" }),
       book({ cid: 270, time: "17:00" }),
     ]);
     assert.equal(results.filter((r: any) => r.ok).length, 1);
     assert.deepEqual(results.find((r: any) => !r.ok), { ok: false, error: "phone_used" });
     assert.equal(world.orders.length, 1);
+  });
+
+  for (const failure of ["failed", "throws"] as const) {
+    test(`a confirm that ${failure === "failed" ? "fails" : "throws (timeout)"}: canceled, no success, slot and phone free, a retry books once`, async () => {
+      world.paid = failure;
+      assert.deepEqual(await book(), { ok: false, error: "server_error" });
+      assert.equal(world.orders[0].payment, "CANCELED");
+      assert.equal(world.whatsapp.length, 0);
+      assert.equal(world.telegram, 0);
+
+      // the retry: the same phone and slot are free again, one new order, one set of messages
+      world.paid = "paid";
+      assert.equal((await book()).ok, true);
+      assert.equal(world.orders.filter((o) => o.payment === "PAID").length, 1);
+      assert.equal(world.whatsapp.length, 2);
+
+      // and a third try is the same phone: refused, nothing sent again
+      assert.deepEqual(await book({ time: "18:00" }), { ok: false, error: "phone_used" });
+      assert.equal(world.whatsapp.length, 2);
+    });
+  }
+
+  test("a confirm that reports a failure after PAID was written: the booking stands, sent once", async () => {
+    world.paid = "claimed-then-failed";
+    assert.equal((await book()).ok, true);
+    assert.equal(world.orders[0].payment, "PAID");
+    assert.equal(world.whatsapp.length, 2);
   });
 
   test("the free order: price 0, 30 minutes, marked, no daftra, own messages without an amount", async () => {

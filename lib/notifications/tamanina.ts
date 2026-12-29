@@ -2,7 +2,7 @@ import "server-only";
 
 // lib
 import { sendWhatsappTemplate } from "@/lib/api/whatsapp";
-import { newOrdertelegram } from "@/lib/api/telegram/telegram";
+import { newOrdertelegram, telegramAdmin } from "@/lib/api/telegram/telegram";
 
 // constants
 import { TAMANINA } from "@/constants/initiative/tamanina";
@@ -29,12 +29,12 @@ export async function notifyTamaninaBooked(order: Reservation): Promise<void> {
 
   try {
     // consultant
-    await sendWhatsappTemplate(order.consultant.phone, "order_new_owner", {
+    const owner = await sendWhatsappTemplate(order.consultant.phone, "order_new_owner", {
       text: [coname, order.name, order.oid, meeting.duration, label],
       quick_reply: [`meeting-url:${meeting.mid}`],
     });
     // client
-    await sendWhatsappTemplate(
+    const client = await sendWhatsappTemplate(
       order.phone,
       "program_session_confirm",
       {
@@ -43,6 +43,14 @@ export async function notifyTamaninaBooked(order: Reservation): Promise<void> {
       },
       "en_us",
     );
+    console.log(
+      `[tamanina] oid=${order.oid} whatsapp owner=${owner?.ok ? "accepted" : "failed"} client=${client?.ok ? "accepted" : "failed"}`,
+    );
+    // a refused message: customer service follows up
+    if (!owner?.ok || !client?.ok)
+      await telegramAdmin(
+        `tamanina: order #${order.oid} whatsapp ${!owner?.ok ? "consultant " : ""}${!client?.ok ? "client " : ""}not sent`,
+      ).catch(() => null);
   } catch (err) {
     console.error(`[tamanina] oid=${order.oid} whatsapp failed`, err);
   }

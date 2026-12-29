@@ -17,8 +17,9 @@ const supportWhatsapp =
 /**
  * an old or invalid reschedule link (a bare link, a wrong token, no consultant session): the
  * same look as the reschedule page's other states, no login, a way to customer service
+ * @param message another reason in place of the expired link's (the initiative's free sessions)
  */
-export default function ExpiredRescheduleLink() {
+export default function ExpiredRescheduleLink({ message }: { message?: string } = {}) {
   return (
     <div className="max-w-3xl mx-auto px-3 sm:px-2 my-5 space-y-8">
       <div className="flex flex-col items-center justify-center gap-1.5">
@@ -29,8 +30,12 @@ export default function ExpiredRescheduleLink() {
           <Link2Off className="text-amber-500 w-8 h-8" />
         </div>
         <h3 className="text-sm font-medium text-foreground leading-relaxed max-w-sm">
-          انتهت صلاحية هذا الرابط، اضغط زر إعادة الجدولة في رسالة واتساب مرة أخرى
-          للحصول على رابط جديد
+          {message ?? (
+            <>
+              انتهت صلاحية هذا الرابط، اضغط زر إعادة الجدولة في رسالة واتساب مرة أخرى
+              للحصول على رابط جديد
+            </>
+          )}
         </h3>
         {supportWhatsapp && (
           <Link href={supportWhatsapp} target="_blank" rel="noopener noreferrer">

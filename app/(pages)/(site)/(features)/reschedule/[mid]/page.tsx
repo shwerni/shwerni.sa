@@ -9,6 +9,12 @@ import ExpiredRescheduleLink from "@/components/clients/sub-pages/reschedule/exp
 // prisma types
 import { PaymentState } from "@/lib/generated/prisma/enums";
 
+// constants
+import {
+  TAMANINA_RESCHEDULE_MESSAGE,
+  isTamaninaOrder,
+} from "@/constants/initiative/tamanina";
+
 // prisma data
 import { getMeeting } from "@/data/meetings";
 import { getOwnerByCid } from "@/data/consultant";
@@ -54,6 +60,10 @@ export default async function Page({ params, searchParams }: Props) {
 
   // validate order is paid
   if (fullOrder.payment?.payment !== PaymentState.PAID) return notFound();
+
+  // the initiative «طمأنينة»'s free sessions (temporary): the client goes to customer service
+  if (viewer.side === "client" && isTamaninaOrder(fullOrder.info))
+    return <ExpiredRescheduleLink message={TAMANINA_RESCHEDULE_MESSAGE} />;
 
   // get consultant
   const consultant = await getOwnerByCid(fullOrder.consultantId);

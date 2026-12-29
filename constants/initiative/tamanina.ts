@@ -11,9 +11,10 @@ export const TAMANINA = {
   route: "/tamanina",
   // the day, as meetings store it (riyadh calendar day)
   date: "2026-12-30",
-  // the section, page and booking open (absolute instants, riyadh +03:00)
-  opensAt: new Date("2026-12-30T12:00:00+03:00"),
-  // the sessions: from the first slot to the end of the last one; the initiative closes at the end
+  // the section, page and booking open at 16:00 and close at 22:00 (absolute instants, +03:00)
+  opensAt: new Date("2026-12-30T16:00:00+03:00"),
+  // the sessions: from 16:00 to the end of the last one at the close. a slot that can't be booked
+  // at any moment of the window (it starts before opensAt + leadMinutes: 16:00) isn't listed
   sessionsStartAt: new Date("2026-12-30T16:00:00+03:00"),
   closesAt: new Date("2026-12-30T22:00:00+03:00"),
   // the session: free, this long, a slot every step
@@ -40,12 +41,24 @@ export type TamaninaCid = (typeof TAMANINA.consultants)[number]["cid"];
 export const TAMANINA_ORDER_MARK = "initiative:tamanina";
 export const TAMANINA_ORDER_LABEL = "مبادرة طمأنينة (جلسة مجانية)";
 
+/**
+ * true for a free order of the initiative (its info has the marker)
+ * @param info the order's info log
+ */
+export const isTamaninaOrder = (info: readonly string[] | null | undefined) =>
+  !!info?.includes(TAMANINA_ORDER_MARK);
+
+// a client can't move a free session from the reschedule link (it would leave the initiative's
+// slots): customer service does it
+export const TAMANINA_RESCHEDULE_MESSAGE =
+  "جلسات مبادرة طمأنينة لا يمكن إعادة جدولتها من الرابط، تواصل مع خدمة العملاء وسنساعدك";
+
 // ─── time rules ───────────────────────────────────────────────────────────────
 
 const MINUTE = 60_000;
 
 /**
- * true from the opening (12:00 riyadh) until the close (22:00 riyadh, excluded). compares absolute
+ * true from the opening (16:00 riyadh) until the close (22:00 riyadh, excluded). compares absolute
  * instants, never the device's zone
  * @param now the current instant
  */
@@ -61,17 +74,20 @@ export type TamaninaSlot = {
 };
 
 /**
- * every slot of the day: one each slot step from the first session to the last one that ends at
- * the close (16:00 to 21:30)
+ * the day's bookable slots: one each slot step from the first session to the last one that ends at
+ * the close, without those that start before the opening plus the lead time (never bookable). with
+ * the 16:00 opening: 16:30 to 21:30, 11 slots
  */
 export function getInitiativeSlots(): TamaninaSlot[] {
   const slots: TamaninaSlot[] = [];
+  const first = TAMANINA.opensAt.getTime() + TAMANINA.leadMinutes * MINUTE;
   const last = TAMANINA.closesAt.getTime() - TAMANINA.durationMinutes * MINUTE;
   for (
     let t = TAMANINA.sessionsStartAt.getTime();
     t <= last;
     t += TAMANINA.slotStepMinutes * MINUTE
   ) {
+    if (t < first) continue;
     // riyadh is +03:00 all year (no dst): the wall clock is the utc clock plus 3 hours
     const riyadh = new Date(t + 3 * 60 * MINUTE);
     const hh = String(riyadh.getUTCHours()).padStart(2, "0");

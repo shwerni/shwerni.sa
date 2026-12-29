@@ -254,7 +254,7 @@ export function TamaninaBooking({ consultants, availability, serverNow, devOffse
           <legend className="mb-3 text-sm font-medium text-gray-800">اختر الوقت</legend>
           {loadingSlots ? (
             <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-6" aria-busy>
-              {Array.from({ length: 12 }, (_, i) => (
+              {Array.from({ length: selectedSlots.length || 11 }, (_, i) => (
                 <Skeleton key={i} className="h-11 rounded-xl" />
               ))}
             </div>

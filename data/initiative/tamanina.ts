@@ -4,7 +4,7 @@ import prisma from "@/lib/database/db";
 
 // prisma data
 import { logBookedMeeting } from "@/data/meeting-log";
-import { orderStatusPaid } from "@/data/order/reserveation";
+import { cancelOrderByOid, orderStatusPaid } from "@/data/order/reserveation";
 import { lockConsultantBookings } from "@/data/booking/lock";
 
 // lib
@@ -271,15 +271,27 @@ export async function createTamaninaOrder(
 
 /**
  * the shared PAID path (orderStatusPaid: the PAID claim, the meeting room, paidAt), without daftra
- * and without its new-order messages; the initiative sends its own (no amount in them). a confirm
- * that fails leaves the order unpaid: it frees its slot after the hold and the admins are told
+ * and without its new-order messages; the initiative sends its own (no amount in them).
+ * not "paid": the payment's state decides. PAID (the claim went through, a later step failed): the
+ * booking stands. otherwise the order is canceled (the system's cancel), so its slot and phone are
+ * free again at once and the client gets an error; a retry books afresh, nothing is sent twice
  * @param oid the new free order
  */
 async function confirmTamaninaOrder(oid: number): Promise<TamaninaBookResult> {
-  const status = await orderStatusPaid({ oid }, { daftra: false, notifications: false });
+  const status = await orderStatusPaid({ oid }, { daftra: false, notifications: false }).catch(
+    () => "failed" as const,
+  );
   if (status !== "paid") {
-    await telegramAdmin(`tamanina: order #${oid} not confirmed (${status})`);
-    return { state: "failed" };
+    const payment = await prisma.payment.findUnique({
+      where: { orderId: oid },
+      select: { payment: true },
+    });
+    if (payment?.payment !== PaymentState.PAID) {
+      await cancelOrderByOid(oid);
+      await telegramAdmin(`tamanina: order #${oid} not confirmed (${status}), canceled`);
+      return { state: "failed" };
+    }
+    await telegramAdmin(`tamanina: order #${oid} paid, but the confirm reported ${status}`);
   }
 
   const order = await prisma.order.findUnique({
