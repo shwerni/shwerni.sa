@@ -21,7 +21,7 @@ import { Clock } from "lucide-react";
 
 // one package with its consultant; booking happens on the consultant's page
 export function PackageCard({ item }: { item: PublicPackageItem }) {
-  const savings = packageSavings(item.cost30, item.count, item.cost);
+  const savings = packageSavings(item.single, item.count, item.cost);
 
   return (
     <Link

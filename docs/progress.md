@@ -10199,3 +10199,32 @@ Four commits, one confirming build at the end.
 **Verified:**
 - tsc and eslint. `npm test`: 962/962, with new prompt and topic tests.
 - `npm run eval:agent -- --only safety,abuse --runs 1`: safety 25/25, abuse 5/5 (`docs/ai-agent-eval/2026-12-29-safety-abuse-safety-sensitive.md`). One safety check call timed out and was retried.
+
+## 2026-12-29: package fields, AiAgentFlag and its retention (f6d85bc)
+
+- **Schema** (db push by Ziad, both copies):
+  - `AiAgentBookingDraft` gets `packageId`, `sessionCount` (default 1) and `conversationId` (indexed).
+  - The new `AiAgentFlag` table has `note` as `VarChar(1000)` and no relation to the chat.
+- **Retention cron:** deletes flags resolved more than 90 days ago (`AI_AGENT_FLAG_RETENTION_DAYS`). An open flag is never deleted.
+- **Verified:** tsc, eslint, `tests/ai-agent/retention.test.ts` 18/18.
+- **Dashboard:** the dashboard session should show «لا تكتب بيانات شخصية للعميل» under the flag's note field. Ziad relays it.
+
+## 2026-12-29: package savings, one rule for the website and the agent (D2)
+
+**Why:** the booking page's package cards, the `/packages` cards and the `/packages` "savings" sort compared a package with the **30-minute** price, undiscounted. Ziad's decision (D2): compare with one **45-minute** session at the price the client would pay now (the campaign applied). The website and the agent must always show the same saving.
+
+**Changes:**
+- **The rule:** `utils/packages.ts` `packageSavings(single, count, cost)` gives `percent` and `amount` against `single × count`. It is never negative, and 0 without a single price, so no saving line shows. `savingsRatio` is the sort key.
+- **The batch price:** `data/event.ts` `singleSessionPrices(cids, 45)` applies `resolveConsultantPricing`'s rule to many consultants in two queries: `readCosts`, then the latest active platform discount when it covers 45. Its where (`activeLinkWhere`) is shared with `getActiveDiscountFor`.
+- **Booking page:** `packages.tsx` uses `packageSavings(costs["45"], …)`. `form.tsx` passes the campaign-applied prices (`cost`) instead of `original`.
+- **`/packages`** (`data/packages.ts`):
+  - Each row's `cost30` is replaced by `single` (the 45 price, campaign applied, or null). Both cards use it.
+  - The "savings" sort now runs in code: every matching row is read (a few hundred at most), sorted by the lowest ratio with none last, and the tie keys stay as before. The other sorts are unchanged in SQL.
+
+**Visible change (asked for):** the website's saving numbers change. They are lower or gone wherever the 45-minute price, after a campaign, is close to the package's per-session price.
+
+**Verified:**
+- tsc and eslint (2 old warnings in `form.tsx`). `npm test`: 973/973.
+- The new `tests/pricing/package-savings.test.ts` checks the batch price against `resolveConsultantPricing` (no campaign, percent, fixed, one that skips 45, the newest of two), and both `/packages` savings sorts and their prices.
+
+**Open:** the mobile app works out its own package saving from `GET /api/mobile/consultants/consultant/packages` (raw packages). It isn't covered here.

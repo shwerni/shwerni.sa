@@ -41,7 +41,8 @@ const ConsultantReserve = async ({ cid, collaboration }: Props) => {
       getUnavailableWeekdays(cid),
       getFinanceConfig(),
       getClientPackages(cid, true),
-      // the offered lengths, plus the fixed products the page shows (packages compare with 30, sell 45)
+      // the offered lengths, plus the fixed products the page shows (instant; packages sell 45 and
+      // their saving compares with one 45-minute session, the campaign applied)
       resolveConsultantPricing(cid, [INSTANT_DURATION, PACKAGE_SESSION_MINUTES]),
       getCampaignFor("CONSULTANT_BADGE"),
     ]);

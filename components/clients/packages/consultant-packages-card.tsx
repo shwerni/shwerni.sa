@@ -73,7 +73,7 @@ export function ConsultantPackagesCard({
           <span>جميع جلسات الباقات مدتها 45 دقيقة</span>
         </div>
         {item.packages.slice(0, 3).map((pkg, index) => {
-          const savings = packageSavings(item.cost30, pkg.count, pkg.cost);
+          const savings = packageSavings(item.single, pkg.count, pkg.cost);
           return (
             <div
               key={pkg.id}

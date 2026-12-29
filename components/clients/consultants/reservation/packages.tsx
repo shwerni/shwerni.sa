@@ -10,6 +10,10 @@ import { ReservationFormType } from "@/schemas";
 
 // utils
 import { cn } from "@/utils/utils";
+import { packageSavings } from "@/utils/packages";
+
+// constants
+import { PACKAGE_SESSION_MINUTES } from "@/constants/pricing";
 
 // types
 import { Cost } from "@/types/data";
@@ -59,9 +63,13 @@ const Packages = ({ packages, costs, form }: Props) => {
 
       <div className="flex flex-col gap-3 mx-auto">
         {packages.slice(0, 3).map((pkg, index) => {
-          const base = costs[30] * pkg.count;
-          const percent = Math.round((1 - pkg.cost / base) * 100);
-          const savingsAmount = Math.round(base - pkg.cost);
+          // against one 45-minute session's price now (the campaign applied): the same rule as
+          // the /packages cards and the agent (utils/packages.ts)
+          const { percent, amount: savingsAmount } = packageSavings(
+            costs[String(PACKAGE_SESSION_MINUTES)],
+            pkg.count,
+            pkg.cost,
+          );
           const isActive = isPackageSelected && selectedSessions === pkg.count;
 
           return (

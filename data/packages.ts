@@ -34,6 +34,8 @@ import {
 } from "@/utils/pricing";
 
 // pricing
+import { singleSessionPrices } from "@/data/event";
+import { savingsRatio } from "@/utils/packages";
 import { getPricingSettings } from "@/data/admin/settings/pricing";
 import { consultantPriceData } from "@/data/consultant-prices";
 import { purgeConsultantPricing } from "@/lib/cache/consultant-pricing";
@@ -256,10 +258,14 @@ type PackageConsultant = {
   rate: number | null;
   gender: Gender;
   category: Categories;
-  // the undiscounted 30-minute price: the savings base the booking page uses too
-  cost30: number;
+  // one 45-minute session's price now (sar before tax, the campaign applied; null without one): the
+  // savings base (utils/packages.ts), the same as the booking page's and the agent's
+  single: number | null;
   review_count: number;
 };
+
+// a row as the sql reads it, before its single price is added
+type Row<T> = Omit<T, "single">;
 
 export type PublicPackageItem = PackageConsultant & {
   id: string;
@@ -324,7 +330,6 @@ const consultantColumns = Prisma.sql`
   c."rate",
   c."gender"::text AS gender,
   c."category"::text AS category,
-  c."cost30",
   (
     SELECT COUNT(*)::int
     FROM "reviews" r
@@ -343,6 +348,36 @@ function paging(total: number, page: number) {
   };
 }
 
+/**
+ * rows with their consultant's single 45-minute price (singleSessionPrices: the campaign applied)
+ * @param rows the sql's rows
+ */
+async function withSingle<T extends { cid: number }>(rows: T[]): Promise<(T & { single: number | null })[]> {
+  const prices = await singleSessionPrices([...new Set(rows.map((r) => r.cid))], PACKAGE_SESSION_MINUTES);
+  return rows.map((r) => ({ ...r, single: prices.get(r.cid) ?? null }));
+}
+
+/**
+ * the savings sort, in code: the single price comes with the campaign applied (singleSessionPrices),
+ * which the sql can't read. every matching row is read (a few hundred at most: up to 3 active
+ * packages per consultant), sorted by the lowest savingsRatio (none last), then by the tie key
+ * @param rows every matching row, with its single price
+ * @param ratio a row's ratio (null: none)
+ * @param tie the sql order's last key (a stable page order)
+ */
+function bySavings<T>(rows: T[], ratio: (row: T) => number | null, tie: (row: T) => string | number): T[] {
+  return rows
+    .map((row) => ({ row, r: ratio(row) }))
+    .sort((a, b) => {
+      if (a.r === null || b.r === null) {
+        if (a.r !== b.r) return a.r === null ? 1 : -1;
+      } else if (a.r !== b.r) return a.r - b.r;
+      const [x, y] = [tie(a.row), tie(b.row)];
+      return x < y ? -1 : x > y ? 1 : 0;
+    })
+    .map(({ row }) => row);
+}
+
 // one row per package
 export async function getPublicPackages(
   f: PublicPackagesFilters,
@@ -350,27 +385,43 @@ export async function getPublicPackages(
   try {
     const from = publicPackagesWhere(f);
 
-    // savings: package price over the same sessions at the 30-minute price (lower = more saved)
-    const order = {
-      recommended: Prisma.sql`c."sort_key" ASC, p."count" ASC`,
-      price_asc: Prisma.sql`p."cost" ASC`,
-      price_desc: Prisma.sql`p."cost" DESC`,
-      per_session: Prisma.sql`p."cost"::float / p."count" ASC`,
-      savings: Prisma.sql`p."cost"::float / NULLIF(c."cost30" * p."count", 0) ASC NULLS LAST`,
-      rating: Prisma.sql`c."rate" DESC NULLS LAST, p."cost" ASC`,
-    }[f.sort];
-
     const [{ count }] = await prisma.$queryRaw<{ count: number }[]>`
       SELECT COUNT(*)::int AS count ${from}
     `;
     const { pages, page, offset } = paging(count, f.page);
 
-    const items = await prisma.$queryRaw<PublicPackageItem[]>`
-      SELECT p."id", p."count", p."cost", ${consultantColumns}
-      ${from}
-      ORDER BY ${order}, p."id" ASC
-      LIMIT ${PUBLIC_PACKAGES_PAGE_SIZE} OFFSET ${offset}
-    `;
+    // savings: the package's price over the same sessions at the single 45-minute price
+    // (packageSavings' rule), sorted in code
+    if (f.sort === "savings") {
+      const all = await withSingle(
+        await prisma.$queryRaw<Row<PublicPackageItem>[]>`
+          SELECT p."id", p."count", p."cost", ${consultantColumns}
+          ${from}
+        `,
+      );
+      const items = bySavings(all, (r) => savingsRatio(r.single, r.count, r.cost), (r) => r.id).slice(
+        offset,
+        offset + PUBLIC_PACKAGES_PAGE_SIZE,
+      );
+      return { items, total: count, pages, page };
+    }
+
+    const order = {
+      recommended: Prisma.sql`c."sort_key" ASC, p."count" ASC`,
+      price_asc: Prisma.sql`p."cost" ASC`,
+      price_desc: Prisma.sql`p."cost" DESC`,
+      per_session: Prisma.sql`p."cost"::float / p."count" ASC`,
+      rating: Prisma.sql`c."rate" DESC NULLS LAST, p."cost" ASC`,
+    }[f.sort];
+
+    const items = await withSingle(
+      await prisma.$queryRaw<Row<PublicPackageItem>[]>`
+        SELECT p."id", p."count", p."cost", ${consultantColumns}
+        ${from}
+        ORDER BY ${order}, p."id" ASC
+        LIMIT ${PUBLIC_PACKAGES_PAGE_SIZE} OFFSET ${offset}
+      `,
+    );
 
     return { items, total: count, pages, page };
   } catch (error) {
@@ -386,22 +437,12 @@ export async function getPublicPackageConsultants(
   try {
     const from = publicPackagesWhere(f);
 
-    // each consultant ranks by their best matching package
-    const order = {
-      recommended: Prisma.sql`c."sort_key" ASC`,
-      price_asc: Prisma.sql`MIN(p."cost") ASC`,
-      price_desc: Prisma.sql`MAX(p."cost") DESC`,
-      per_session: Prisma.sql`MIN(p."cost"::float / p."count") ASC`,
-      savings: Prisma.sql`MIN(p."cost"::float / NULLIF(c."cost30" * p."count", 0)) ASC NULLS LAST`,
-      rating: Prisma.sql`c."rate" DESC NULLS LAST, MIN(p."cost") ASC`,
-    }[f.sort];
-
     const [{ count }] = await prisma.$queryRaw<{ count: number }[]>`
       SELECT COUNT(DISTINCT c."cid")::int AS count ${from}
     `;
     const { pages, page, offset } = paging(count, f.page);
 
-    const items = await prisma.$queryRaw<PublicPackageConsultantItem[]>`
+    const select = Prisma.sql`
       SELECT
         ${consultantColumns},
         json_agg(
@@ -410,9 +451,37 @@ export async function getPublicPackageConsultants(
         ) AS packages
       ${from}
       GROUP BY c."id"
-      ORDER BY ${order}, c."cid" ASC
-      LIMIT ${PUBLIC_PACKAGES_PAGE_SIZE} OFFSET ${offset}
     `;
+
+    // savings: each consultant by their best matching package's savingsRatio, sorted in code
+    if (f.sort === "savings") {
+      const all = await withSingle(await prisma.$queryRaw<Row<PublicPackageConsultantItem>[]>`${select}`);
+      const best = (r: (typeof all)[number]) => {
+        const ratios = r.packages
+          .map((p) => savingsRatio(r.single, p.count, p.cost))
+          .filter((x): x is number => x !== null);
+        return ratios.length > 0 ? Math.min(...ratios) : null;
+      };
+      const items = bySavings(all, best, (r) => r.cid).slice(offset, offset + PUBLIC_PACKAGES_PAGE_SIZE);
+      return { items, total: count, pages, page };
+    }
+
+    // each consultant ranks by their best matching package
+    const order = {
+      recommended: Prisma.sql`c."sort_key" ASC`,
+      price_asc: Prisma.sql`MIN(p."cost") ASC`,
+      price_desc: Prisma.sql`MAX(p."cost") DESC`,
+      per_session: Prisma.sql`MIN(p."cost"::float / p."count") ASC`,
+      rating: Prisma.sql`c."rate" DESC NULLS LAST, MIN(p."cost") ASC`,
+    }[f.sort];
+
+    const items = await withSingle(
+      await prisma.$queryRaw<Row<PublicPackageConsultantItem>[]>`
+        ${select}
+        ORDER BY ${order}, c."cid" ASC
+        LIMIT ${PUBLIC_PACKAGES_PAGE_SIZE} OFFSET ${offset}
+      `,
+    );
 
     return { items, total: count, pages, page };
   } catch (error) {

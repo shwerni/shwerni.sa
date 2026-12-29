@@ -209,7 +209,8 @@ export default function ReservationForm({
   return (
     <div id="reserve" className="space-y-3">
       {/* Packages */}
-      <Packages costs={original ?? cost} packages={packages} form={form} />
+      {/* the saving is against one 45-minute session's price now: the campaign applied (cost) */}
+      <Packages costs={cost} packages={packages} form={form} />
       {/* reserve section */}
       <div className="w-fit mx-auto flex items-center gap-2 px-5 py-1.5 rounded-full bg-theme-25 border border-blue-100">
         <CalendarDays className="text-theme w-5" />

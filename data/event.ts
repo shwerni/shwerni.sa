@@ -1,8 +1,9 @@
 import { getConsultantCost } from "./consultant";
-import prisma from "@/lib/database/db";
+import prisma, { prismaAll } from "@/lib/database/db";
 import { Placement } from "@/lib/generated/prisma/enums";
 import { timeZone } from "@/utils/date";
 import { applyRule } from "@/utils/event";
+import { readCosts } from "@/utils/pricing";
 import { cacheLife, cacheTag } from "next/cache";
 import { connection } from "next/server";
 
@@ -78,6 +79,61 @@ export const getCampaignFor = async (placement: Placement) => {
   });
 };
 
+/**
+ * one length's single-session price (sar before tax) for many platform consultants, the campaign
+ * applied: resolveConsultantPricing's rule (readCosts, then the active discount when it covers the
+ * length) in two queries, for lists that price many consultants at once (the /packages savings).
+ * platform consultants only: a center's discount never matches them, as in getActiveDiscountFor. a
+ * consultant without a price for that length is left out
+ * @param cids the consultants
+ * @param minutes the length (PACKAGE_SESSION_MINUTES for the package savings)
+ */
+export const singleSessionPrices = async (cids: number[], minutes: number): Promise<Map<number, number>> => {
+  const prices = new Map<number, number>();
+  if (cids.length === 0) return prices;
+  const { iso: now } = timeZone();
+
+  const [rows, links] = await Promise.all([
+    prismaAll.consultant.findMany({
+      where: { cid: { in: cids } },
+      select: { cid: true, cost30: true, cost45: true, cost60: true, costs: true },
+    }),
+    prisma.discountConsultant.findMany({
+      where: {
+        ...activeLinkWhere(now),
+        consultantId: { in: cids },
+        // getActiveDiscountFor's platform branch (null matches null)
+        AND: [{ consultant: { centerId: null }, discount: { centerId: null } }],
+      },
+      include: { discount: true },
+      orderBy: { discountId: "desc" },
+    }),
+  ]);
+
+  // each consultant's latest active discount, as getActiveDiscountFor's findFirst
+  const rules = new Map<number, (typeof links)[number]["discount"]>();
+  for (const link of links) if (!rules.has(link.consultantId)) rules.set(link.consultantId, link.discount);
+
+  for (const row of rows) {
+    const price = readCosts(row)[String(minutes)];
+    if (typeof price !== "number") continue;
+    const rule = rules.get(row.cid);
+    prices.set(row.cid, rule && rule.durations.includes(minutes) ? applyRule(price, rule) : price);
+  }
+  return prices;
+};
+
+// a consultant's discount link that applies now: the link and the discount on, inside its dates
+// (getActiveDiscountFor and singleSessionPrices share it)
+const activeLinkWhere = (now: Date) => ({
+  status: true,
+  discount: {
+    status: true,
+    startDate: { lte: now },
+    endDate: { gte: now },
+  },
+});
+
 // data/discounts.ts
 const getActiveDiscountFor = async (cid: number) => {
   try {
@@ -86,12 +142,7 @@ const getActiveDiscountFor = async (cid: number) => {
     const link = await prisma.discountConsultant.findFirst({
       where: {
         consultantId: cid,
-        status: true,
-        discount: {
-          status: true,
-          startDate: { lte: now },
-          endDate: { gte: now },
-        },
+        ...activeLinkWhere(now),
         // centers spec §8: discount.centerId must equal the consultant's centerId (null matches null)
         OR: [
           { consultant: { centerId: null }, discount: { centerId: null } },
