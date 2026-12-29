@@ -10512,3 +10512,32 @@ Four commits, one confirming build at the end.
   - a confirm that failed after PAID;
   - the reschedule guard (client refused, consultant and normal orders unchanged).
 - The related booking, notice and pricing tests: 78/78. tsc and the build (before the opening change) passed; the manifest check prints the 4 expected files.
+
+## 2026-12-30 · Initiative «طمأنينة»: consultant message and the test booking
+
+**Files changed:** `lib/notifications/tamanina.ts`, `tests/initiative/tamanina.test.ts`, `docs/progress.md`.
+
+**The consultant message** (initiative orders only):
+- It's now `program_session_confirm` (en_us), not `order_new_owner`. Its fields:
+  - the consultant's name;
+  - «جلسة مجانية - مبادرة طمأنينة (30 دقيقة)»;
+  - the client's name;
+  - the order number, 1, 1;
+  - the same date line.
+- Its button is `meeting-url:<mid>`. `getMeetingUrl(mid, from)` sees that the sender's phone belongs to the order's consultant (`getUserByPhone` gives his userId). It answers with `consultantMeetingUrl(mid)`, his own link without a participant token, and he logs in. Only the client's phone gets the client link with the participant token.
+- Checked: for cid 383 and 270, `consultant.phone` is the phone of their own user account.
+- Normal orders still send `order_new_owner`, through the unchanged `notifyNewOrder` path.
+
+**The approved test booking #24798** (local dev, fake clock 17:00, cid 383, 21:30, client «تجربة»):
+- All the checks passed: an order at 0 that is PAID and Daftra-skipped, a Meet room, no finance or ledger entries, and the slot taken in both lists.
+- The new consultant message was sent once, as a preview to Ziad's number only. WhatsApp accepted it.
+  - Pressing its button from that number gives the client link, because that number is the test order's client phone.
+- Canceled with the system's `cancelOrderByOid`: payment CANCELED, no refund, no message to anyone. Its info notes that it was the approved test.
+  - Orders without a gateway pid can't go through `updateOrderStatus`, and the refund path sends messages.
+- Checked after the cancel:
+  - 21:30 for 383 is free on the initiative page and in normal booking (`checkMeetingTimeConflict` false, `isBookableSlot` true);
+  - the phone has 0 active initiative orders.
+
+**Verified:** `tests/initiative/*.test.ts` 25/25, tsc, eslint on the changed files.
+
+**Open:** none. The build isn't rerun for this change (one `build:local` before the push).

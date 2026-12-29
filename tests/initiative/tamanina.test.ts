@@ -24,7 +24,7 @@ const world = {
   orders: [] as OrderRow[],
   free: [] as { cid: number; date: string; time: string; duration: string }[],
   paidCalls: [] as { oid: number; options: any }[],
-  whatsapp: [] as { to: string; template: string; text: unknown[] }[],
+  whatsapp: [] as { to: string; template: string; text: unknown[]; quickReply: string[]; language: string }[],
   telegram: 0,
   paid: "paid" as "paid" | "failed" | "claimed-then-failed" | "throws",
 };
@@ -171,8 +171,8 @@ stubModule("@/data/order/reserveation", {
   },
 });
 stubModule("@/lib/api/whatsapp", {
-  sendWhatsappTemplate: async (to: string, template: string, params: any) => {
-    world.whatsapp.push({ to, template, text: params.text });
+  sendWhatsappTemplate: async (to: string, template: string, params: any, language = "ar") => {
+    world.whatsapp.push({ to, template, text: params.text, quickReply: params.quick_reply, language });
     return { ok: true };
   },
 });
@@ -425,17 +425,32 @@ describe("bookTamanina", () => {
     assert.deepEqual(world.paidCalls, [{ oid: 500, options: { daftra: false, notifications: false } }]);
     assert.equal(order.payment, "PAID");
 
-    // the consultant's order_new_owner and the client's program_session_confirm; never order_new_client
+    // program_session_confirm to the consultant and to the client; never order_new_owner or
+    // order_new_client (normal orders keep those: notificationNewOrder, untouched)
     assert.deepEqual(
-      world.whatsapp.map((w) => [w.to, w.template]),
+      world.whatsapp.map((w) => [w.to, w.template, w.language]),
       [
-        ["966522222222", "order_new_owner"],
-        ["966500000001", "program_session_confirm"],
+        ["966522222222", "program_session_confirm", "en_us"],
+        ["966500000001", "program_session_confirm", "en_us"],
       ],
     );
-    const client = world.whatsapp[1].text;
-    assert.equal(client[1], "جلسة مبادرة طمأنينة");
-    assert.ok(!client.some((v) => v === 0 || v === "0" || v === "0.00"));
+    const label = "الجلسة يوم الأربعاء الموافق 2026-12-30 الساعة 07:30 مساءً";
+    // consultant: his name, the service, the client's name, the order, 1 of 1, the date line
+    assert.deepEqual(world.whatsapp[0].text, [
+      "مستشار",
+      "جلسة مجانية - مبادرة طمأنينة (30 دقيقة)",
+      "سارة",
+      500,
+      1,
+      1,
+      label,
+    ]);
+    // client: their name, the session, the consultant, the order, 1 of 1, the date line
+    assert.deepEqual(world.whatsapp[1].text, ["سارة", "جلسة مبادرة طمأنينة", "مستشار", 500, 1, 1, label]);
+    // both buttons: meeting-url of this meeting (getMeetingUrl gives each sender their own link)
+    assert.deepEqual(world.whatsapp[0].quickReply, ["meeting-url:t0"]);
+    assert.deepEqual(world.whatsapp[1].quickReply, ["meeting-url:t0"]);
+    for (const w of world.whatsapp) assert.ok(!w.text.some((v) => v === 0 || v === "0" || v === "0.00"));
     assert.equal(world.telegram, 1);
   });
 });
