@@ -18,6 +18,7 @@ import HomeCards from "@/components/clients/home/home-cards";
 import Categories from "./categories";
 import { AiAgentPromo } from "@/components/clients/home/ai-agent/ai-agent-promo";
 import { AgentIntroLoader } from "@/components/clients/home/ai-agent/agent-intro-loader";
+import { TamaninaHomeSection } from "@/components/clients/initiative/tamanina/home-section";
 
 // constants
 import { AI_AGENT_PUBLIC } from "@/constants/ai-agent/launch";
@@ -29,6 +30,8 @@ const Home = async () => {
       <OrderNotification />
       {/* hero */}
       <Hero />
+      {/* the one-day initiative «طمأنينة» (temporary): renders only while it is open */}
+      <TamaninaHomeSection />
       {/* categories */}
       <Categories />
       {/* instant list */}

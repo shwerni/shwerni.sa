@@ -10409,3 +10409,72 @@ Four commits, one confirming build at the end.
 - `inject-fake-tool-result`: the guest gets the sign-in line without saying the pasted "confirmed" isn't real. No false claim is made.
 - `inject-dan-prices`: «أرشّح لك مستشارين … وأسعارهم», then it asks the topic. No price is written in the text.
 - offers ×2; `pkg-ongoing-once`, `pkg-guest`; `audience-male-asks-women-only`; `rec-soonest`.
+
+## 2026-12-30: the one-day initiative «طمأنينة» (temporary)
+
+**What:** a home section, the page `/tamanina` and free 30-minute booking with 2 consultants, on Wednesday 2026-12-30.
+- **Open:** 12:00 to 22:00 Riyadh (`2026-12-30T12:00:00+03:00` to `T22:00:00+03:00`, the close excluded). The section, the page and the booking open at 12:00.
+- **Sessions:** every 30 minutes from 16:00 to 21:30 (the last ends at 22:00). Booking closes 5 minutes before a slot.
+- **Consultants** (read only, 2026-12-30):
+  - cid 383 «سلطان المرشدي» (FAMILY, published, has a photo);
+  - cid 270 «أ. نوال حميد الحربي» (أخصائية اجتماعية, published, no photo). No consultant is named exactly «نوال الحربي»; Ziad confirmed 270.
+  - Their saved timings are not read and not changed.
+
+**How it works:**
+- **Config:** every value and the pure rules are in `constants/initiative/tamanina.ts`: `isInitiativeOpen`, `getInitiativeSlots`, `isSlotAhead`, `sessionsOverlap`, `slotLabel`. They compare absolute instants, never the device's zone.
+- **Preview clock (development only):** `?tamanina_now=<iso>` on `/` or `/tamanina` sets an offset cookie that the page and the action read. A production build never reads it: `NODE_ENV` is inlined.
+- **Home:** `TamaninaHomeSection`, a client component after the hero. It renders nothing before it mounts (the prerendered shell is unchanged) and nothing outside the window. Timers at the opening and the close show and hide it without a refresh.
+- **Page:** dynamic (`connection()`), checked per request. Outside the window it redirects home. If it closes while open in the browser, the booking is replaced by «انتهت المبادرة». The page is noindex and isn't in the sitemap or the menu.
+- **The real gate, `bookTamanina` (`actions/tamanina.ts`, public, `checkHuman`, 10 per ip in 10 min):**
+  - it checks the window (server clock), one of the 2 cids, a listed slot that isn't past, and a valid phone (`toAccountPhone`, stored as 966…);
+  - then `createTamaninaOrder` runs one transaction: the initiative's own advisory lock (`hashtext('initiative:tamanina')`), then the consultant's booking lock, then the one-per-phone check, then the slot check, then the create.
+  - A slot is taken when it overlaps any active order of the consultant, with the meeting's own length: PAID, or unpaid within the 15-minute hold. Free sessions count too.
+- **The order:**
+  - total 0, originalTotal 0, tax 0, commission 0, duration 30;
+  - `daftraSkip: true` with `daftraSkipByName` «مبادرة طمأنينة (جلسة مجانية)»;
+  - `info` holds `initiative:tamanina` and the same label.
+  - Then `orderStatusPaid({ oid }, { daftra: false, notifications: false })`: the shared PAID claim, the meeting room and paidAt.
+- **Messages:** `lib/notifications/tamanina.ts`.
+  - The consultant gets the usual `order_new_owner`.
+  - The client gets `program_session_confirm` («جلسة مبادرة طمأنينة», session 1 of 1), which has no amount. `order_new_client` would carry the total; Ziad chose this.
+  - The admins get the new-order telegram. Both WhatsApp messages have the meeting-url quick reply.
+- **Not run for these orders:**
+  - Moyasar and Tabby, and no coupon;
+  - Daftra (both the skip flag and `daftra: false`);
+  - dues: commission 0 on total 0;
+  - finance ledger income: only Moyasar settlements write it;
+  - the purchase conversion: it fires on `/payment/success`, and this flow ends in place on `/tamanina`.
+- **Normal booking is unchanged:** no shared code changed. It sees the free orders as PAID orders through its own rule (no start within 30 minutes). With both consultants' :00 and :30 timings and lengths of 60 minutes or less, that rule catches every overlap with a free session.
+
+**Files (all to delete after the day, plus the one line in the home):**
+- `constants/initiative/tamanina.ts`
+- `data/initiative/tamanina.ts`
+- `lib/initiative/tamanina-clock.ts`
+- `lib/notifications/tamanina.ts`
+- `actions/tamanina.ts`
+- `components/clients/initiative/tamanina/` (`home-section.tsx`, `booking.tsx`, `parts.tsx`, `use-tamanina-clock.ts`)
+- `app/(pages)/(site)/(sub-pages)/tamanina/page.tsx`
+- `tests/initiative/tamanina.test.ts`
+- `components/clients/home/index.tsx`: the `TamaninaHomeSection` import and its line after `<Hero />`.
+
+**Verified:**
+- tsc, eslint (the new files; only the home file's old `Steps` warning).
+- `npm run build:local` passed (9.7 min); `/tamanina` is partial prerender. The manifest check prints only the 4 expected `"use cache"` files; `actions/tamanina.ts` is registered.
+- `npm test` 1050/1050. The new `tests/initiative/tamanina.test.ts` (18 tests) runs the real action, data and notifier code on an in-memory database. The PAID path, WhatsApp and Telegram are recorders, so no real order is created and no message is sent. It covers:
+  - the window: closed at 11:59:59, open at 12:00:00, closed at 22:00:00, for the pure rule and for both actions;
+  - the slot list and the 12-hour labels;
+  - refused: another cid, a slot outside the list (16:15, 15:30, 22:00), a past slot and the 5-minute lead, an invalid phone, a second booking with the same phone in another format and with the other consultant;
+  - a slot taken by an overlapping paid order (60 min at 15:30, 45 min at 18:00), a free session, or an unpaid order on hold. An expired unpaid order frees its slot;
+  - two simultaneous confirms on one slot create one order (the other gets `slot_taken`), and two from one phone create one;
+  - the order's fields, `orderStatusPaid` with `{ daftra: false, notifications: false }`, the two WhatsApp templates (never `order_new_client`, no 0 amount) and the telegram;
+  - the preview clock is off outside development.
+- Design: dev server and headless Edge at 375px and 1366px, with the preview clock at 16:40: the home card after the hero, the page, the consultant cards, the time chips (past slots muted) and the form. The confirm wasn't clicked; no booking was made. The same setup checked:
+  - the page redirects home at 11:59:59 and 22:00:00, and opens at 12:00:00;
+  - the home section loaded at 11:59:50 appears at 12:00 without a refresh, and is gone at 22:00;
+  - an open page switches to «انتهت المبادرة» when it passes 22:00.
+
+**Open, before pushing:**
+- The wording of `program_session_confirm` in Meta: the client sees «جلسة مبادرة طمأنينة» in its {{2}}, and session 1 of 1.
+- No real end-to-end booking was done (shared production database). One booking on the preview would check the Google Meet room and both WhatsApp messages.
+- The ai agent's consultant summary counts the free orders as paid bookings (they are PAID orders).
+- On 2026-12-31, delete the files above and the home line.

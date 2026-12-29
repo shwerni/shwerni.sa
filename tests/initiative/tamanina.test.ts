@@ -1,0 +1,371 @@
+/* eslint-disable @typescript-eslint/no-require-imports, @typescript-eslint/no-explicit-any */
+// the one-day initiative «طمأنينة» (temporary): the window, the slots, and the real booking action
+// (actions/tamanina.ts → data/initiative/tamanina.ts → lib/notifications/tamanina.ts) on an
+// in-memory database. the PAID path, whatsapp and telegram are recorders: no real order, no message
+import { beforeEach, describe, test } from "node:test";
+import assert from "node:assert/strict";
+
+// ---------------------------------------------------------------------------------------------
+// the world (reset before each test)
+// ---------------------------------------------------------------------------------------------
+type OrderRow = {
+  oid: number;
+  cid: number;
+  phone: string;
+  info: string[];
+  payment: string;
+  createdAt: Date;
+  meeting: { mid: string; date: string; time: string; duration: string };
+  data?: any;
+};
+
+const world = {
+  now: new Date("2026-12-30T12:00:00+03:00"),
+  orders: [] as OrderRow[],
+  free: [] as { cid: number; date: string; time: string; duration: string }[],
+  paidCalls: [] as { oid: number; options: any }[],
+  whatsapp: [] as { to: string; template: string; text: unknown[] }[],
+  telegram: 0,
+};
+
+const reset = () => {
+  world.now = new Date("2026-12-30T12:00:00+03:00");
+  world.orders = [];
+  world.free = [];
+  world.paidCalls = [];
+  world.whatsapp = [];
+  world.telegram = 0;
+};
+
+// an order that holds its slot, read from the where the code builds (PAID, or unpaid after `gt`)
+const active = (o: OrderRow, or: any[]) =>
+  or.some((rule) =>
+    rule.payment?.payment === o.payment ||
+    (rule.payment?.payment?.in?.includes(o.payment) && o.createdAt > rule.created_at.gt),
+  );
+
+const paidOrder = (cid: number, time: string, duration: string, phone = "966511111111"): OrderRow => ({
+  oid: 100 + world.orders.length,
+  cid,
+  phone,
+  info: [],
+  payment: "PAID",
+  createdAt: new Date(),
+  meeting: { mid: `m${world.orders.length}`, date: "2026-12-30", time, duration },
+});
+
+// ---------------------------------------------------------------------------------------------
+// stand-ins
+// ---------------------------------------------------------------------------------------------
+// the initiative's advisory lock: one transaction at a time, as pg_advisory_xact_lock does
+let lockTail: Promise<void> = Promise.resolve();
+
+const store = {
+  meeting: {
+    findMany: async ({ where }: any) =>
+      world.orders
+        .filter(
+          (o) =>
+            o.meeting.date === where.date &&
+            o.cid === where.orders.consultantId &&
+            active(o, where.orders.OR),
+        )
+        .map((o) => ({ time: o.meeting.time, duration: o.meeting.duration })),
+  },
+  freeSession: {
+    findMany: async ({ where }: any) =>
+      world.free.filter((f) => f.cid === where.consultantId && f.date === where.date),
+  },
+  order: {
+    count: async ({ where }: any) =>
+      world.orders.filter(
+        (o) => o.phone === where.phone && o.info.includes(where.info.has) && active(o, where.OR),
+      ).length,
+    create: async ({ data }: any) => {
+      // a little wait, so a concurrent confirm would interleave without the lock
+      await new Promise((r) => setTimeout(r, 5));
+      const row: OrderRow = {
+        oid: 500 + world.orders.length,
+        cid: data.consultantId,
+        phone: data.phone,
+        info: data.info,
+        payment: data.payment.create.payment,
+        createdAt: new Date(),
+        meeting: { mid: `t${world.orders.length}`, ...data.meeting.create },
+        data,
+      };
+      world.orders.push(row);
+      return { oid: row.oid, meeting: [{ ...row.meeting, session: 1 }] };
+    },
+    findUnique: async ({ where }: any) => {
+      const o = world.orders.find((x) => x.oid === where.oid)!;
+      return {
+        oid: o.oid,
+        name: o.data.name,
+        phone: o.phone,
+        payment: { total: 0 },
+        meeting: [{ ...o.meeting, session: 1, participants: [] }],
+        consultant: { userId: null, name: "مستشار", phone: "966522222222" },
+      };
+    },
+  },
+};
+
+const db: any = {
+  ...store,
+  consultant: {
+    findFirst: async ({ where }: any) => ({ name: `consultant-${where.cid}` }),
+    findMany: async () => [],
+  },
+  $transaction: async (fn: (tx: any) => unknown) => {
+    let release!: () => void;
+    let locked = false;
+    const tx = {
+      ...store,
+      $executeRaw: async () => {
+        if (locked) return;
+        locked = true;
+        const before = lockTail;
+        lockTail = new Promise<void>((r) => (release = r));
+        await before;
+      },
+    };
+    try {
+      return await fn(tx);
+    } finally {
+      if (locked) release();
+    }
+  },
+};
+
+stubModule("@/lib/database/db", { __esModule: true, default: db, prismaAll: db });
+stubModule("@/lib/initiative/tamanina-clock", { tamaninaNow: async () => world.now });
+stubModule("@/lib/bot-protection", { checkHuman: async () => true });
+stubModule("@/lib/rate-limit", { getClientIp: async () => "127.0.0.1", rateLimit: async () => true });
+stubModule("@/lib/auth/server", { userServer: async () => null, roleServer: async () => null });
+stubModule("next/navigation", { unstable_rethrow: () => undefined, redirect: () => undefined });
+stubModule("@/data/booking/lock", { lockConsultantBookings: async () => undefined });
+stubModule("@/data/meeting-log", { logBookedMeeting: async () => undefined });
+stubModule("@/data/order/reserveation", {
+  orderStatusPaid: async (key: { oid: number }, options: any) => {
+    world.paidCalls.push({ oid: key.oid, options });
+    const o = world.orders.find((x) => x.oid === key.oid)!;
+    o.payment = "PAID";
+    return "paid";
+  },
+});
+stubModule("@/lib/api/whatsapp", {
+  sendWhatsappTemplate: async (to: string, template: string, params: any) => {
+    world.whatsapp.push({ to, template, text: params.text });
+    return { ok: true };
+  },
+});
+stubModule("@/lib/api/telegram/telegram", {
+  newOrdertelegram: async () => {
+    world.telegram++;
+  },
+  telegramAdmin: async () => undefined,
+});
+
+const {
+  TAMANINA,
+  isInitiativeOpen,
+  getInitiativeSlots,
+  sessionsOverlap,
+  slotLabel,
+  devOffsetFromNow,
+  devOffsetFromCookie,
+} = require("@/constants/initiative/tamanina");
+const { bookTamanina, getTamaninaSlots } = require("@/actions/tamanina");
+
+const riyadh = (hhmmss: string) => new Date(`2026-12-30T${hhmmss}+03:00`);
+const book = (over: Partial<{ cid: number; time: string; name: string; phone: string }> = {}) =>
+  bookTamanina({ cid: 383, time: "16:00", name: "سارة", phone: "+966500000001", ...over });
+
+beforeEach(reset);
+
+// ---------------------------------------------------------------------------------------------
+// the window and the slots (pure: the home section, the page and the action all use them)
+// ---------------------------------------------------------------------------------------------
+describe("window", () => {
+  test("closed at 11:59:59, open at 12:00:00, closed at 22:00:00 riyadh", () => {
+    assert.equal(isInitiativeOpen(riyadh("11:59:59")), false);
+    assert.equal(isInitiativeOpen(riyadh("12:00:00")), true);
+    assert.equal(isInitiativeOpen(riyadh("21:59:59")), true);
+    assert.equal(isInitiativeOpen(riyadh("22:00:00")), false);
+  });
+
+  test("absolute instants: the same moment written in utc gives the same answer", () => {
+    assert.equal(isInitiativeOpen(new Date("2026-12-30T08:59:59Z")), false);
+    assert.equal(isInitiativeOpen(new Date("2026-12-30T09:00:00Z")), true);
+    assert.equal(isInitiativeOpen(new Date("2026-12-30T19:00:00Z")), false);
+  });
+
+  test("slots every 30 minutes from 16:00 to 21:30, the last ending at 22:00", () => {
+    const slots = getInitiativeSlots();
+    assert.deepEqual(
+      slots.map((s: any) => s.time),
+      ["16:00", "16:30", "17:00", "17:30", "18:00", "18:30", "19:00", "19:30", "20:00", "20:30", "21:00", "21:30"],
+    );
+    assert.equal(slots.at(-1).startsAt.getTime() + 30 * 60_000, TAMANINA.closesAt.getTime());
+  });
+
+  test("overlap: a 60-minute order at 15:30 overlaps 16:00, one at 15:00 doesn't", () => {
+    assert.equal(sessionsOverlap(riyadh("16:00:00"), 30, riyadh("15:30:00"), 60), true);
+    assert.equal(sessionsOverlap(riyadh("16:00:00"), 30, riyadh("15:00:00"), 60), false);
+  });
+
+  test("12-hour labels with م", () => {
+    assert.equal(slotLabel("16:00"), "4:00 م");
+    assert.equal(slotLabel("21:30"), "9:30 م");
+  });
+
+  test("the preview clock is off outside development (tests run as production would)", () => {
+    const previous = process.env.NODE_ENV;
+    (process.env as any).NODE_ENV = "production";
+    try {
+      assert.equal(devOffsetFromNow("2026-12-30T16:00:00+03:00", Date.now()), 0);
+      assert.equal(devOffsetFromCookie("3600000"), 0);
+    } finally {
+      (process.env as any).NODE_ENV = previous;
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// the action: the real gate
+// ---------------------------------------------------------------------------------------------
+describe("bookTamanina", () => {
+  test("closed at 11:59:59 and at 22:00:00, open at 12:00:00", async () => {
+    world.now = riyadh("11:59:59");
+    assert.deepEqual(await book(), { ok: false, error: "closed" });
+    world.now = riyadh("22:00:00");
+    assert.deepEqual(await book({ time: "21:30" }), { ok: false, error: "closed" });
+    world.now = riyadh("12:00:00");
+    assert.equal((await book()).ok, true);
+  });
+
+  test("the slots action is closed outside the window too", async () => {
+    world.now = riyadh("11:59:59");
+    assert.deepEqual(await getTamaninaSlots({}), { ok: false, error: "closed" });
+    world.now = riyadh("12:00:00");
+    assert.equal((await getTamaninaSlots({})).ok, true);
+  });
+
+  test("another consultant is refused", async () => {
+    assert.deepEqual(await book({ cid: 39 }), { ok: false, error: "invalid_consultant" });
+    assert.equal(world.orders.length, 0);
+  });
+
+  test("a slot outside the list is refused", async () => {
+    assert.deepEqual(await book({ time: "16:15" }), { ok: false, error: "invalid_slot" });
+    assert.deepEqual(await book({ time: "22:00" }), { ok: false, error: "invalid_slot" });
+    assert.deepEqual(await book({ time: "15:30" }), { ok: false, error: "invalid_slot" });
+  });
+
+  test("a past slot (or under the 5-minute lead) is refused", async () => {
+    world.now = riyadh("16:56:00");
+    assert.deepEqual(await book({ time: "17:00" }), { ok: false, error: "past_slot" });
+    assert.deepEqual(await book({ time: "16:30" }), { ok: false, error: "past_slot" });
+    world.now = riyadh("16:55:00");
+    assert.equal((await book({ time: "17:00" })).ok, true);
+  });
+
+  test("an invalid phone is refused (the account phone rule: saudi mobiles, or another country's)", async () => {
+    assert.deepEqual(await book({ phone: "0612345678" }), { ok: false, error: "invalid_phone" });
+    assert.deepEqual(await book({ phone: "966123456789" }), { ok: false, error: "invalid_phone" });
+    assert.equal(world.orders.length, 0);
+  });
+
+  test("one free session per phone, across both consultants and phone formats", async () => {
+    assert.equal((await book({ cid: 383, phone: "+966500000001" })).ok, true);
+    assert.deepEqual(await book({ cid: 270, time: "18:00", phone: "0500000001" }), {
+      ok: false,
+      error: "phone_used",
+    });
+    assert.equal(world.orders.length, 1);
+  });
+
+  test("a slot overlapping any active order of the consultant is taken", async () => {
+    world.orders.push(paidOrder(383, "15:30", "60")); // a paid 60-minute order: 15:30-16:30
+    world.orders.push(paidOrder(383, "18:00", "45")); // 18:00-18:45: 18:00 and 18:30 taken
+    world.free.push({ cid: 383, date: "2026-12-30", time: "20:00", duration: "30" });
+
+    assert.deepEqual(await book({ time: "16:00" }), { ok: false, error: "slot_taken" });
+    assert.deepEqual(await book({ time: "18:30", phone: "+966500000002" }), { ok: false, error: "slot_taken" });
+    assert.deepEqual(await book({ time: "20:00", phone: "+966500000003" }), { ok: false, error: "slot_taken" });
+    assert.equal((await book({ time: "16:30", phone: "+966500000004" })).ok, true);
+    // the other consultant is free at 16:00
+    assert.equal((await book({ cid: 270, time: "16:00", phone: "+966500000005" })).ok, true);
+  });
+
+  test("an unpaid order on hold takes the slot; an expired one doesn't", async () => {
+    world.orders.push({ ...paidOrder(383, "16:00", "30"), payment: "NEW" });
+    world.orders.push({
+      ...paidOrder(383, "17:00", "30"),
+      payment: "NEW",
+      createdAt: new Date(Date.now() - 16 * 60_000),
+    });
+    assert.deepEqual(await book({ time: "16:00" }), { ok: false, error: "slot_taken" });
+    assert.equal((await book({ time: "17:00" })).ok, true);
+  });
+
+  test("two simultaneous confirms on one slot create one order", async () => {
+    const [a, b] = await Promise.all([
+      book({ phone: "+966500000011" }),
+      book({ phone: "+966500000012" }),
+    ]);
+    const results = [a, b];
+    assert.equal(results.filter((r: any) => r.ok).length, 1);
+    assert.deepEqual(results.find((r: any) => !r.ok), { ok: false, error: "slot_taken" });
+    assert.equal(world.orders.filter((o) => o.meeting.time === "16:00").length, 1);
+  });
+
+  test("two simultaneous confirms from one phone create one order", async () => {
+    const results = await Promise.all([
+      book({ cid: 383, time: "16:00" }),
+      book({ cid: 270, time: "17:00" }),
+    ]);
+    assert.equal(results.filter((r: any) => r.ok).length, 1);
+    assert.deepEqual(results.find((r: any) => !r.ok), { ok: false, error: "phone_used" });
+    assert.equal(world.orders.length, 1);
+  });
+
+  test("the free order: price 0, 30 minutes, marked, no daftra, own messages without an amount", async () => {
+    const result = await book({ time: "19:30" });
+    assert.deepEqual(result, { ok: true, data: { oid: 500, cid: 383, time: "19:30" } });
+
+    const order = world.orders[0];
+    assert.equal(order.phone, "966500000001");
+    assert.deepEqual(order.data.payment.create, {
+      total: 0,
+      originalTotal: 0,
+      commission: 0,
+      tax: 0,
+      payment: "NEW",
+    });
+    assert.equal(order.data.meeting.create.duration, "30");
+    assert.equal(order.data.meeting.create.date, "2026-12-30");
+    assert.equal(order.data.daftraSkip, true);
+    assert.equal(order.data.daftraSkipByName, "مبادرة طمأنينة (جلسة مجانية)");
+    assert.ok(order.info.includes("initiative:tamanina"));
+    assert.equal(order.data.author, "temp");
+
+    // the shared PAID path, without daftra and without its new-order messages
+    assert.deepEqual(world.paidCalls, [{ oid: 500, options: { daftra: false, notifications: false } }]);
+    assert.equal(order.payment, "PAID");
+
+    // the consultant's order_new_owner and the client's program_session_confirm; never order_new_client
+    assert.deepEqual(
+      world.whatsapp.map((w) => [w.to, w.template]),
+      [
+        ["966522222222", "order_new_owner"],
+        ["966500000001", "program_session_confirm"],
+      ],
+    );
+    const client = world.whatsapp[1].text;
+    assert.equal(client[1], "جلسة مبادرة طمأنينة");
+    assert.ok(!client.some((v) => v === 0 || v === "0" || v === "0.00"));
+    assert.equal(world.telegram, 1);
+  });
+});
