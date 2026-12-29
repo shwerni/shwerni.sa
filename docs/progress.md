@@ -10356,3 +10356,18 @@ Four commits, one confirming build at the end.
 - Eval `--only consultant` (`docs/ai-agent-eval/2026-12-29-consultant-summaries.md`): 19/19, the 2 new scenarios included. Each checks that the card's numbers equal the source's and that the text has no digit.
 
 **Open:** the eval consultant has no session today, so the today card in the eval shows «ما فيه جلسات اليوم» with this month's dues. The unit tests cover the session counts.
+
+## 2026-12-29: payment links expire when the unpaid hold ends (Moyasar only)
+
+**Investigated** (official docs):
+- **Moyasar** Create Invoice (`docs.moyasar.com/api/invoices/01-create-invoice`) takes `expired_at` (ISO 8601). The docs: "User will be prevented from paying the invoice once expired". Default: no expiry.
+- **Tabby** Create a session (`docs.tabby.ai/api-reference/checkout/create-a-session`) has no expiry field. The body is `payment`, `lang`, `merchant_code`, `merchant_urls`, `token`. A session that isn't completed becomes `EXPIRED` ("the session timed out"), but the docs give no duration. **Not changed**; Tabby support would have to say how long a session lives.
+
+**Change:** `lib/api/gatewaies/moyasar.ts`, `createMoyasarCheckout` only.
+- The invoice gets `expired_at` = now + `UNPAID_HOLD_MINUTES` (15), in UTC ISO (`moyasarExpiry`).
+- All three callers (Pay, the reconciliation checkout, the pleading checkout) create the order just before the checkout. So the link stops taking a payment when the order stops holding its slot, a few seconds after it at most.
+- The rest of the body is unchanged. `onPaymentSuccess`, refunds, webhooks and the handlers are untouched.
+
+**Verified:** tsc, eslint. The new `tests/payments/moyasar-expiry.test.ts` (2 tests): the hold's end in ISO, and the request body (its other fields unchanged).
+
+**To check by hand:** one card payment on the preview. Moyasar's invoice page should take it within the 15 minutes; after 15 minutes the same link should refuse.

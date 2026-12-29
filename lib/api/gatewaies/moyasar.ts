@@ -4,6 +4,7 @@ import { updateMoyasarPid } from "@/data/gatewaies/moyasar";
 
 // contants
 import { mainRoute } from "@/constants/links";
+import { UNPAID_HOLD_MINUTES } from "@/constants/booking";
 
 // utils
 import { zencryption } from "@/utils/admin/encryption";
@@ -59,6 +60,15 @@ const moayasar = (path: string, options: RequestInit = {}) =>
     },
   });
 
+/**
+ * when a new checkout's invoice stops taking payments: the unpaid hold's end. every caller creates
+ * the order just before its checkout, and the order holds its slot for UNPAID_HOLD_MINUTES from
+ * then (freeSlotWhere); after it the slot may go to someone else, so the link must not take a payment
+ * (moyasar: "user will be prevented from paying the invoice once expired")
+ * @param now the checkout's time
+ */
+export const moyasarExpiry = (now: number = Date.now()) => new Date(now + UNPAID_HOLD_MINUTES * 60_000).toISOString();
+
 // create new checkout
 export const createMoyasarCheckout = async (oid: number, total: number) => {
   // encrypted oid
@@ -75,6 +85,8 @@ export const createMoyasarCheckout = async (oid: number, total: number) => {
     back_url: `${mainRoute}payment/failed?id=${zid}`,
     // back_url:  `${mainRoute}payment/cancel?id=${zid}`,
     // back_url: `${mainRoute}pay/${zid}`,
+    // the link stops taking payments when the order's unpaid hold ends
+    expired_at: moyasarExpiry(),
   });
 
   // create checkout
