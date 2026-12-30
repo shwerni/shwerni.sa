@@ -29,6 +29,7 @@ export default function Terms({ consultant }: { consultant?: boolean }) {
       <div>
         {/* title */}
         <Title
+          as="h1"
           title="الشروط و الاحكام"
           subTitle={`الشروط و الاحكام الخاصة ${
             consultant ? "بالمستشارين" : "بالعملاء"

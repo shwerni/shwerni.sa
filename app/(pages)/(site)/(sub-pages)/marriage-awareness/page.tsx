@@ -46,7 +46,7 @@ export const metadata: Metadata = {
 
 export default async function Page() {
   // redirect
-  redirect("/sacles");
+  redirect("/scales");
 
   // // auth
   // const session = await auth();

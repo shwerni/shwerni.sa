@@ -8,6 +8,7 @@ import {
   ArticleState,
   ConsultantState,
   ProgramState,
+  QuestionState,
 } from "@/lib/generated/prisma/enums";
 
 // sitemap rows, one query per sitemap type (app/sitemaps/*). each list matches its page's
@@ -59,6 +60,24 @@ export async function siteMapPrograms() {
       where: { status: ProgramState.PUBLISHED },
       select: { prid: true, updated_at: true },
       orderBy: { prid: "asc" },
+    });
+  } catch {
+    return [];
+  }
+}
+
+// questions: the same rule as /questions/[qid] (getQuestionByQid + its published check):
+// published, and not answered by a center consultant (questions without a consultant stay)
+export async function siteMapQuestions() {
+  try {
+    return await prisma.question.findMany({
+      where: {
+        status: QuestionState.PUBLISHED,
+        NOT: { consultant: { is: { centerId: { not: null } } } },
+      },
+      // answered_at: when the answer was written (the table has no updated_at)
+      select: { qid: true, answered_at: true },
+      orderBy: { qid: "asc" },
     });
   } catch {
     return [];

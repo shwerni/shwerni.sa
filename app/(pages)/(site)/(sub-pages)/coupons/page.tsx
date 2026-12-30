@@ -26,10 +26,13 @@ const searchParamsCache = createSearchParamsCache({
   search: parseAsString.withDefault(""),
 });
 
+// one description for the page, open graph and twitter
+const description =
+  "تصفح كوبونات الخصم المتاحة على منصة شاورني وابحث فيها، واعرف نسبة كل خصم والمستشار الذي يشمله، ثم انسخ الكود واستخدمه عند حجز جلستك.";
+
 export const metadata: Metadata = {
   title: "كوبونات الخصم",
-  description:
-    "تصفح كوبونات الخصم المتاحة على منصة شاورني واحصل على خصومات حصرية على جلسات الاستشارة النفسية والأسرية",
+  description,
 
   keywords: [
     "كوبون خصم شاورني",
@@ -57,8 +60,7 @@ export const metadata: Metadata = {
     siteName: "شاورني",
     locale: "ar_SA",
     title: "كوبونات الخصم | شاورني",
-    description:
-      "تصفح كوبونات الخصم المتاحة على منصة شاورني واحصل على خصومات حصرية على جلسات الاستشارة النفسية والأسرية",
+    description,
     images: [
       {
         url: `${mainRoute}meta/packages.png`,
@@ -75,8 +77,7 @@ export const metadata: Metadata = {
     site: "@shwernisa",
     creator: "@shwernisa",
     title: "كوبونات الخصم | شاورني",
-    description:
-      "تصفح كوبونات الخصم المتاحة على منصة شاورني واحصل على خصومات حصرية على جلسات الاستشارة النفسية والأسرية",
+    description,
     images: [
       {
         url: `${mainRoute}meta/packages.png`,

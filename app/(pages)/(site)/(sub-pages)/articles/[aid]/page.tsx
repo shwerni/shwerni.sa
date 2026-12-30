@@ -20,6 +20,7 @@ import { cacheLife, cacheTag } from "next/cache";
 import { JsonLd } from "@/components/seo/json-ld";
 import { breadcrumbList } from "@/components/seo/breadcrumbs";
 import { organizationId, websiteId } from "@/components/seo/site-json-ld";
+import { describe, missingPageMetadata } from "@/components/seo/page-metadata";
 
 // constants
 import { mainRoute } from "@/constants/links";
@@ -59,23 +60,14 @@ const getProcessedArticle = async (aid: number) => {
     side,
     plainText,
     // meta description and json-ld description: the start of the article, cut at a word
-    description: describe(plainText),
+    description: describe(plainText, 160),
     // the last content change, or the publish date while updated_at is still null
     modifiedAt: article.updated_at ?? article.created_at,
   };
 };
 
-// the first 160 characters, cut at a word boundary
-function describe(text: string, max = 160) {
-  const clean = text.replace(/\s+/g, " ").trim();
-  if (clean.length <= max) return clean;
-  const cut = clean.slice(0, max);
-  const space = cut.lastIndexOf(" ");
-  return `${(space > max * 0.6 ? cut.slice(0, space) : cut).trimEnd()}…`;
-}
-
 // meta data seo: extends defaultMetaApi (root layout); the title template adds "| شاورني".
-// a missing article (404) gets no metadata
+// a missing article (404) is noindex
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   // aid
   const { aid } = await params;
@@ -85,7 +77,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const result = await getProcessedArticle(aidN);
 
   // validate
-  if (!result) return {};
+  if (!result) return missingPageMetadata;
 
   const { article, description, modifiedAt } = result;
   const writer = article.consultant?.name ?? "مستشارين شاورني";

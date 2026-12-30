@@ -21,11 +21,24 @@ import FreeSessions from "@/components/clients/freesessions/list";
 import Navigation from "@/components/clients/freesessions/navigation";
 import { getFreeSessionConsultants } from "@/data/freesession";
 
-// meta data seo
+// seo
+import { pageMetadata } from "@/components/seo/page-metadata";
+
+// meta data seo (pageMetadata: canonical, open graph and twitter on the site defaults). the
+// page offers the session on the first friday of each month only
 export const metadata: Metadata = {
-  title: "شاورني - الجلسات المجانية | Free Sessions - Shwerni",
-  description:
-    "احجز جلسة مجانية مع مستشار الآن عبر شاورني. Free session booking with a consultant via Shwerni.",
+  ...pageMetadata({
+    title: "جلسة تعريفية مجانية مع مستشار",
+    description:
+      "جرّب شاورني مجانًا بجلسة تعريفية مع أحد المستشارين دون أي التزام مالي، وتصلك إجابة مكتوبة على استفسارك. متاحة يوم الجمعة الأول من كل شهر.",
+    path: "freesessions",
+    image: {
+      url: `${mainRoute}other/freesession.png`,
+      alt: "الجلسة التعريفية المجانية في شاورني",
+      width: 1200,
+      height: 630,
+    },
+  }),
   keywords: [
     "جلسة مجانية",
     "استشارة مجانية",
@@ -40,40 +53,6 @@ export const metadata: Metadata = {
     "therapy",
     "mental health",
   ],
-  openGraph: {
-    title: "شاورني - الجلسات المجانية | Free Sessions - Shwerni",
-    type: "website",
-    url: `${mainRoute}/freesession`,
-    siteName: "Shwerni.sa",
-    description:
-      "احجز جلسة مجانية مع مستشار الآن عبر شاورني. Free session booking with a consultant via Shwerni.",
-    images: [
-      {
-        url: `${mainRoute}other/freesession.png`,
-        alt: "Shwerni Free Sessions - الجلسات المجانية",
-        type: "image/jpg",
-        width: 1200,
-        height: 630,
-      },
-    ],
-  },
-  twitter: {
-    card: "summary_large_image",
-    title: "شاورني - الجلسات المجانية | Free Sessions - Shwerni",
-    description:
-      "احجز جلسة مجانية مع مستشار الآن عبر شاورني. Free session booking with a consultant via Shwerni.",
-    creator: "@shwernisa",
-    images: [
-      {
-        url: `${mainRoute}other/freesession.png`,
-        alt: "Shwerni Free Sessions - الجلسات المجانية",
-        type: "image/jpg",
-        width: 1200,
-        height: 630,
-      },
-    ],
-  },
-  icons: `${mainRoute}favicon.ico`,
 };
 
 type FilterParams = {

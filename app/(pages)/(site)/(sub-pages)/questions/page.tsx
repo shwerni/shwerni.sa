@@ -11,12 +11,16 @@ import CardSkeleton from "@/components/clients/shared/card-skeleton";
 // prisma data
 import { getAllPublishedQuestion } from "@/data/question";
 
-export const metadata: Metadata = {
-  // the root template adds " | شاورني"
-  title: "سؤال وجواب",
+// seo
+import { pageMetadata } from "@/components/seo/page-metadata";
+
+// meta data seo (pageMetadata: canonical, open graph and twitter on the site defaults)
+export const metadata: Metadata = pageMetadata({
+  title: "أسئلة وإجابات نفسية وأسرية من مستشارين مختصين",
   description:
-    "تصفح أسئلة المستخدمين وإجابات المختصين في مجالات الأسرة والنفس والقانون والتنمية الشخصية.",
-};
+    "تصفح أسئلة المستخدمين وإجابات المستشارين المختصين في شاورني في مجالات الأسرة والصحة النفسية والتنمية الشخصية، واقرأ كل إجابة كاملة.",
+  path: "questions",
+});
 
 // cached; the dashboard can refresh it through /api/revalidate with the "questions" tag
 async function getCachedQuestions() {

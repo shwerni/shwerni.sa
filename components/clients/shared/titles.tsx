@@ -8,12 +8,15 @@ interface Props {
   title: string;
   subTitle: string;
   variant?: "light" | "dark";
+  // the title's tag: h1 where it is the page's main heading (same look either way)
+  as?: "h1" | "h2";
 }
 
 const Title: React.FC<Props> = ({
   title,
   subTitle,
   variant = "dark",
+  as: Heading = "h2",
 }: Props) => {
   return (
     <div className="flex flex-col items-center justify-between gap-1">
@@ -32,14 +35,14 @@ const Title: React.FC<Props> = ({
           width={12} 
           height={12}
         />
-        <h2
+        <Heading
           className={cn(
             "text-xl font-semibold",
             variant === "dark" ? "text-black" : "text-white"
           )}
         >
           {title}
-        </h2>
+        </Heading>
         <Image
           src="/svg/shwerni-logo-l.svg"
           alt="shwerni"

@@ -26,14 +26,15 @@ import { getConsultants } from "@/data/consultant";
 
 // constants
 import { mainRoute } from "@/constants/links";
-import { defaultMetaApi } from "@/constants";
+
+// seo
+import { pageMetadata } from "@/components/seo/page-metadata";
 
 // meta data seo: extends defaultMetaApi (root layout); the title template adds "| شاورني"
-const title = "المستشارون";
+const title = "مستشارون نفسيون وأسريون وقانونيون أونلاين";
 const fullTitle = `${title} | شاورني`;
 const description =
-  "احجز جلساتك مع أخصائيين نفسيين موثوقين عبر شاورني بسرية تامة وأسعار مناسبة. دعم نفسي بجودة عالية في أي وقت ومن أي مكان.";
-const url = `${mainRoute}consultants`;
+  "تصفح مستشاري شاورني في المجالات النفسية والأسرية والقانونية والتنمية الشخصية، وابحث بالاسم أو حسب المجال والجنس، ثم احجز جلستك مع المستشار المناسب لك.";
 const ogImage = {
   url: `${mainRoute}meta/consultants.jpeg`,
   alt: fullTitle,
@@ -42,9 +43,9 @@ const ogImage = {
   height: 1350,
 };
 
+// the same canonical for every search, filter and page combination
 export const metadata: Metadata = {
-  title,
-  description,
+  ...pageMetadata({ title, description, path: "consultants", image: ogImage }),
   keywords: [
     "المستشارون",
     "المستشارين",
@@ -62,21 +63,6 @@ export const metadata: Metadata = {
     "خبير نفسي",
     "استشارة فورية",
   ],
-  // the same canonical for every search, filter and page combination
-  alternates: { canonical: url },
-  openGraph: {
-    ...defaultMetaApi.openGraph,
-    title: fullTitle,
-    description,
-    url,
-    images: [ogImage],
-  },
-  twitter: {
-    ...defaultMetaApi.twitter,
-    title: fullTitle,
-    description,
-    images: [ogImage],
-  },
 };
 
 // filter data type — trimmed to active filters only

@@ -12,30 +12,31 @@ import { getConsultant } from "@/data/consultant";
 import { getQuestionByQid } from "@/data/question";
 import { QuestionState } from "@/lib/generated/prisma/enums";
 
+// seo
+import { describe, missingPageMetadata, pageMetadata } from "@/components/seo/page-metadata";
+
 interface Props {
   params: Promise<{ qid: string }>;
 }
 
+// meta data seo: the question itself. the same rule as the page: missing or not published is
+// noindex (the page calls notFound())
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { qid } = await params;
-  const question = await getQuestionByQid(Number(qid));
+  const qidN = Number(qid);
+  const question = await getQuestionByQid(qidN);
 
-  if (!question) return { title: "سؤال غير موجود" };
+  if (!question || question.status !== QuestionState.PUBLISHED) return missingPageMetadata;
 
-  const title = question.title ?? question.question.slice(0, 80);
-  const description = question.answer
-    ? question.answer.slice(0, 155)
-    : question.question.slice(0, 155);
+  const asked = question.question.replace(/\s+/g, " ").trim();
+  const title = question.title?.trim() || describe(asked, 70);
+  // the question; a short one is followed by the start of the answer
+  const description =
+    asked.length >= 110 || !question.answer?.trim()
+      ? describe(asked)
+      : describe(`${asked} الإجابة: ${question.answer}`);
 
-  return {
-    title: `${title} | سؤال وجواب`,
-    description,
-    openGraph: {
-      title,
-      description,
-      type: "article",
-    },
-  };
+  return pageMetadata({ title, description, path: `questions/${qidN}`, type: "article" });
 }
 
 export default async function QuestionPage({ params }: Props) {

@@ -8,11 +8,14 @@ const ogImage = `${siteUrl}meta/shwerni.jpeg`;
 
 // ── Listing page metadata ────────────────────────────────────────────────────
 
+// one description for the page, open graph and twitter
+const listDescription =
+  "مقاييس نفسية وأسرية من شاورني لقياس القلق والاكتئاب والضغط النفسي وتقدير الذات والتوافق الزواجي والعلاقات الأسرية. أجب عن الأسئلة واكتشف نتيجتك فورًا.";
+
 export const scalesListMetadata: Metadata = {
   metadataBase: new URL(siteUrl),
   title: "المقاييس النفسية والأسرية",
-  description:
-    "اكتشف نفسك من خلال مقاييس نفسية وأسرية موثوقة — قياس القلق، التوافق الزواجي، الاكتئاب، والمزيد.",
+  description: listDescription,
   keywords: [
     "مقاييس نفسية",
     "مقياس القلق",
@@ -35,8 +38,7 @@ export const scalesListMetadata: Metadata = {
     siteName,
     locale: "ar_SA",
     title: `المقاييس النفسية والأسرية | ${siteName}`,
-    description:
-      "اكتشف نفسك من خلال مقاييس نفسية وأسرية موثوقة — قياس القلق، التوافق الزواجي، الاكتئاب، والمزيد.",
+    description: listDescription,
     images: [{ url: ogImage, alt: siteName, width: 1200, height: 630 }],
   },
   twitter: {
@@ -44,8 +46,7 @@ export const scalesListMetadata: Metadata = {
     site: siteHandle,
     creator: siteHandle,
     title: `المقاييس النفسية والأسرية | ${siteName}`,
-    description:
-      "اكتشف نفسك من خلال مقاييس نفسية وأسرية موثوقة.",
+    description: listDescription,
     images: [{ url: ogImage, alt: siteName, width: 1200, height: 630 }],
   },
   robots: { index: true, follow: true },

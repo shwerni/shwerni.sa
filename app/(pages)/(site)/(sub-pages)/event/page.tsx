@@ -25,15 +25,13 @@ import { NoActiveEvents } from "@/components/clients/sub-pages/event/no-event";
 export async function generateMetadata(): Promise<Metadata> {
   const campaign = await getCampaignFor("EVENT_PAGE");
 
-  const fallbackTitle = "شاورني - العروض والخصومات | ترقب أحدث العروض الحصرية";
+  // the root title template adds "| شاورني" once, so the page's own title has no brand
+  const fallbackTitle = "العروض والخصومات";
   const fallbackDesc =
     "صفحة العروض الحصرية من منصة شاورني. ترقب أحدث العروض والخصومات على جلسات الاستشارة النفسية والأسرية والمهنية بأسعار مميزة.";
 
-  const title = campaign?.title
-    ? `شاورني - ${campaign.title}`
-    : campaign?.emptyTitle
-      ? `شاورني - ${campaign.emptyTitle}`
-      : fallbackTitle;
+  const title = campaign?.title || campaign?.emptyTitle || fallbackTitle;
+  const fullTitle = `${title} | شاورني`;
 
   const description =
     campaign?.description ??
@@ -69,17 +67,17 @@ export async function generateMetadata(): Promise<Metadata> {
     alternates: { canonical: url },
     robots: campaign ? undefined : { index: false, follow: true },
     openGraph: {
-      title,
+      title: fullTitle,
       description,
       type: "website",
       url,
-      siteName: "شاورني - العروض الحصرية",
+      siteName: "شاورني",
       locale: "ar_SA",
       images: [og],
     },
     twitter: {
       card: "summary_large_image",
-      title,
+      title: fullTitle,
       description,
       creator: "@shwernisa",
       images: [og],

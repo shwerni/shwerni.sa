@@ -10,6 +10,8 @@ interface Props {
   header: string;
   title: string;
   description: string;
+  // the notice's tag: h1 where it is the page's only heading (same look either way)
+  headingAs?: "h1" | "h4";
 }
 
 export const WeekdayAr: Record<keyof typeof Weekday, string> = {
@@ -22,7 +24,7 @@ export const WeekdayAr: Record<keyof typeof Weekday, string> = {
   SATURDAY: "السبت",
 };
 
-const UnavailableService = ({ header, description, title, day }: Props) => {
+const UnavailableService = ({ header, description, title, day, headingAs: Heading = "h4" }: Props) => {
   return (
     <div className="flex flex-col items-center gap-y-4 px-2">
       <Image
@@ -31,9 +33,9 @@ const UnavailableService = ({ header, description, title, day }: Props) => {
         width={300}
         height={300}
       />
-      <h4 className="text-center text-xl text-gray-600 font-medium">
+      <Heading className="text-center text-xl text-gray-600 font-medium">
         نعتذر، ميزة ال{title} غير متوفرة حالياً.
-      </h4>
+      </Heading>
       <p className="text-center text-base text-gray-600 font-medium">
         يمكنك الاستفادة منها يوم {WeekdayAr[day]} الأول من كل شهر.
       </p>

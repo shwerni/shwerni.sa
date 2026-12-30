@@ -48,7 +48,7 @@ export default async function MarriageAwarenessSlimCard() {
 
             {/* CTA */}
             <Link
-              href="/marriage-awareness"
+              href="/scales"
               className="inline-flex items-center gap-2 mt-2 bg-theme hover:bg-[#07365d] text-white px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all w-fit"
             >
               ابدأ الآن

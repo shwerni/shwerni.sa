@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 
 // components
 import { buildScaleMetadata } from "../metadata";
+import { missingPageMetadata } from "@/components/seo/page-metadata";
 import ScaleAssessment from "@/components/clients/sub-pages/scales/sacle";
 
 // prisma data
@@ -20,7 +21,7 @@ export async function generateMetadata({
   params: Promise<{ slug: string }>;
 }): Promise<Metadata> {
   const scale = await getScaleBySlug((await params).slug);
-  if (!scale) return {};
+  if (!scale) return missingPageMetadata;
   return buildScaleMetadata({
     title: scale.title,
     subtitle: scale.subtitle,

@@ -77,9 +77,9 @@ const ConsultantProfile: React.FC<Props> = ({
         {/* name & category & rate */}
         <div className="flex flex-col items-center sm:items-start gap-3 sm:gap-1.5">
           {/* name */}
-          <h2 className="text-theme-700 font-semibold text-3xl sm:text-4xl">
+          <h1 className="text-theme-700 font-semibold text-3xl sm:text-4xl">
             {consultant.name}
-          </h2>
+          </h1>
           {/* category & rate */}
           <div className="flex items-center gap-2 sm:gap-1.5">
             {/* category */}

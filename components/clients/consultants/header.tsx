@@ -12,9 +12,9 @@ const ConsultantsHeader = () => {
     >
       {/* content */}
       <div className="flex flex-col items-center gap-5 lg:gap-8 text-center lg:text-right mx-auto">
-        <h3 className="max-w-72 lg:max-w-3xl text-[#1F2A37] text-2xl lg:leading-16 lg:text-5xl font-semibold">
+        <h1 className="max-w-72 lg:max-w-3xl text-[#1F2A37] text-2xl lg:leading-16 lg:text-5xl font-semibold">
           نخبة من المستشارين المؤهلين لخدمتك باحترافية
-        </h3>
+        </h1>
         <p className="max-w-md lg:max-w-3xl text-white text-sm lg:leading-10 lg:text-lg font-medium">
           فريق من المستشارين المتخصصين الذين يفهمون احتياجاتك بعمق، ويقدمون لك
           الدعم النفسي، الأسري، والمهني باحترافية عالية، مع ضمان سرية تامة

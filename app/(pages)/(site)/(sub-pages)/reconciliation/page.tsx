@@ -36,12 +36,16 @@ import {
   CircleAlert,
 } from "lucide-react";
 
-// meta data seo: extends defaultMetaApi (root layout); the title template adds "| شاورني"
-export const metadata: Metadata = {
+// seo
+import { pageMetadata } from "@/components/seo/page-metadata";
+
+// meta data seo (pageMetadata: canonical, open graph and twitter on the site defaults)
+export const metadata: Metadata = pageMetadata({
   title: "بيننا: جلسات الصلح",
   description:
-    "جلسات إصلاح وإرشاد يديرها مختصون لمساعدة الأزواج والعائلات والمتخاصمين على الوصول لحل عادل وهادئ.",
-};
+    "بيننا من شاورني: جلسات صلح وإرشاد يديرها مختصون لمساعدة الأزواج والعائلات والمتخاصمين على إعادة الحوار والوصول إلى حل عادل وهادئ.",
+  path: "reconciliation",
+});
 
 // the booking: the consultant, price and share come from the finance settings at request time
 // (connection(): never baked into the build), with the consultant's open weekdays

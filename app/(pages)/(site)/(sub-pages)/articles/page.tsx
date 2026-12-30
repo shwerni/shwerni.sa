@@ -16,42 +16,25 @@ import { CollectionJsonLd } from "@/components/seo/collection-json-ld";
 import { getArticles } from "@/data/article";
 import { getSpecialties } from "@/data/specialties";
 
+// seo
+import { pageMetadata } from "@/components/seo/page-metadata";
+
 // constants
-import { defaultMetaApi } from "@/constants";
 import { mainRoute } from "@/constants/links";
 
-// meta data seo: extends defaultMetaApi (root layout); the title template adds "| شاورني"
+// meta data seo (pageMetadata: canonical, open graph and twitter on the site defaults). the
+// same canonical for every search, order and page combination
 const title = "مدونة المستشارين";
 const fullTitle = `${title} | شاورني`;
-const description = "مدونة شاورني — مقالات المستشارين";
-const url = `${mainRoute}articles`;
-const ogImage = {
-  url: `${mainRoute}meta/articles.png`,
-  alt: fullTitle,
-  type: "image/png",
-  width: 1200,
-  height: 630,
-};
+const description =
+  "مدونة شاورني: مقالات في الصحة النفسية والعلاقات الأسرية والزوجية وتطوير الذات، مع نصائح وأدوات عملية تساعدك على اتخاذ قرارات أوضح في حياتك.";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = pageMetadata({
   title,
   description,
-  // the same canonical for every search, order and page combination
-  alternates: { canonical: url },
-  openGraph: {
-    ...defaultMetaApi.openGraph,
-    title: fullTitle,
-    description,
-    url,
-    images: [ogImage],
-  },
-  twitter: {
-    ...defaultMetaApi.twitter,
-    title: fullTitle,
-    description,
-    images: [ogImage],
-  },
-};
+  path: "articles",
+  image: { url: `${mainRoute}meta/articles.png`, alt: fullTitle, type: "image/png", width: 1200, height: 630 },
+});
 
 // type
 // filter data
@@ -92,9 +75,9 @@ export default async function Page({ searchParams }: Props) {
           className="absolute top-10 right-2"
         />
         {/* content */}
-        <h3 className="text-theme-700 text-3xl text-center font-semibold">
+        <h1 className="text-theme-700 text-3xl text-center font-semibold">
           مدونة شاورني – أفكار ومعرفة تلامس حياتك
-        </h3>
+        </h1>
         <p className="text-gray-800 text-base text-center max-w-xl mx-auto">
           اكتشف مقالات ثرية كتبها مستشارون متخصصون في مجالات الأسرة، النفس،
           والعمل. نشاركك تجارب وأدوات تساعدك على تطوير ذاتك واتخاذ قرارات أوضح

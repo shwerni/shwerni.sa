@@ -30,6 +30,7 @@ import {
 import { JsonLd } from "@/components/seo/json-ld";
 import { breadcrumbList } from "@/components/seo/breadcrumbs";
 import { organizationId } from "@/components/seo/site-json-ld";
+import { missingPageMetadata } from "@/components/seo/page-metadata";
 
 // utils
 import { findCategory } from "@/utils";
@@ -72,7 +73,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const cidN = Number(cid);
   const consultant = await getCachedConsultant(cidN);
 
-  if (!isConsultantVisible(consultant)) return {};
+  if (!isConsultantVisible(consultant)) return missingPageMetadata;
 
   const { fullName, specialty, image, url } = consultantSeo(consultant, cidN);
   const title = specialty ? `${fullName} — ${specialty}` : fullName;

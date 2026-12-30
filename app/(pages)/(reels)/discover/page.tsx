@@ -10,6 +10,9 @@ import { getFinanceConfig } from "@/data/admin/settings/finance";
 import { userServer } from "@/lib/auth/server";
 import { mainRoute } from "@/constants/links";
 
+// seo
+import { pageMetadata } from "@/components/seo/page-metadata";
+
 const ogImage = {
   url: `${mainRoute}meta/discover.jpeg`,
   alt: "اكتشف المستشارين حسب وقتك | شاورني",
@@ -18,10 +21,15 @@ const ogImage = {
   height: 630,
 };
 
+// the helper keeps open graph and twitter in step with the page (site_name "شاورني", full canonical)
 export const metadata: Metadata = {
-  title: "اكتشف المستشارين حسب وقتك",
-  description:
-    "استخدم ميزة الاكتشاف الجديدة لحجز جلستك الاستشارية بناءً على وقتك المفضل. اختر التاريخ والوقت وشاهد المستشارين المتاحين فوراً بكل سهولة.",
+  ...pageMetadata({
+    title: "اكتشف المستشارين حسب وقتك",
+    description:
+      "استخدم ميزة الاكتشاف الجديدة لحجز جلستك الاستشارية بناءً على وقتك المفضل. اختر التاريخ والوقت وشاهد المستشارين المتاحين فوراً بكل سهولة.",
+    path: "discover",
+    image: ogImage,
+  }),
 
   keywords: [
     "حجز استشارة حسب الوقت",
@@ -32,30 +40,6 @@ export const metadata: Metadata = {
     "Find a consultant by time",
     "Schedule session shwerni",
   ],
-
-  alternates: {
-    canonical: "/discover",
-  },
-
-  openGraph: {
-    title: "اكتشف المستشارين حسب وقتك | شاورني",
-    description:
-      "ميزة جديدة تتيح لك اختيار المستشار الأنسب بناءً على جدولك الزمني المفضل.",
-    url: `${mainRoute}discover`,
-    siteName: "شاورني | Shwerni",
-    locale: "ar_SA",
-    type: "website",
-    images: [ogImage],
-  },
-
-  twitter: {
-    card: "summary_large_image",
-    title: "اكتشف المستشارين حسب وقتك | شاورني",
-    description:
-      "احجز جلستك القادمة بكل سهولة. اختر الوقت، تصفح المستشارين، وابدأ جلستك.",
-    creator: "@shwernisa",
-    images: [ogImage],
-  },
 };
 
 const Page = async () => {

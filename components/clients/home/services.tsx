@@ -75,7 +75,7 @@ export default function Services() {
     {
       label: "مقياس الاستعداد الواعي للزواج",
       desc: "اختبارات علمية دقيقة لتقييم حالتك النفسية والزوجية.",
-      link: "/marriage-awareness",
+      link: "/scales",
       icon: RiDiamondRingFill,
       status: false,
     },

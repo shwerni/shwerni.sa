@@ -20,24 +20,16 @@ import { PageJsonLd } from "@/components/seo/page-json-ld";
 // React & Next
 import type { Metadata } from "next";
 
-// constants
-import { defaultMetaApi } from "@/constants";
-import { mainRoute } from "@/constants/links";
+// seo
+import { pageMetadata } from "@/components/seo/page-metadata";
 
 // meta data seo: extends defaultMetaApi (root layout); the title template adds "| شاورني"
 const title = "تواصل معنا";
 const fullTitle = `${title} | شاورني`;
 const description =
-  "الأسئلة الشائعة وطرق التواصل مع شاورني: واتساب والهاتف والبريد الإلكتروني";
-const url = `${mainRoute}contact-us`;
+  "تواصل مع فريق شاورني عبر واتساب أو الهاتف أو البريد الإلكتروني، واقرأ إجابات الأسئلة الشائعة عن اختيار المختص وطلب الاستشارة وتكلفتها وخيارات الدفع.";
 
-export const metadata: Metadata = {
-  title,
-  description,
-  alternates: { canonical: url },
-  openGraph: { ...defaultMetaApi.openGraph, title: fullTitle, description, url },
-  twitter: { ...defaultMetaApi.twitter, title: fullTitle, description },
-};
+export const metadata: Metadata = pageMetadata({ title, description, path: "contact-us" });
 
 const Page = () => {
   return (
@@ -83,9 +75,9 @@ const Page = () => {
       {/* contact */}
       <div className="py-6 space-y-8">
         <div className="flex flex-col items-center gap-5">
-          <h3 className="text-theme-700 text-xl sm:text-2xl font-semibold">
+          <h1 className="text-theme-700 text-xl sm:text-2xl font-semibold">
             تواصل معنا
-          </h3>
+          </h1>
           <h5 className="text-sm text-gray-500 font-medium">
             يمكنك التواصل معنا دوماً لأي استفسار على مدى 24/7
           </h5>

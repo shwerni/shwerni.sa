@@ -14,6 +14,9 @@ import { getProgramInfo } from "@/data/programs";
 // prisma types
 import { ProgramState } from "@/lib/generated/prisma/enums";
 
+// seo
+import { describe, missingPageMetadata } from "@/components/seo/page-metadata";
+
 // constants
 import { mainRoute } from "@/constants/links";
 import { defaultMetaApi } from "@/constants";
@@ -29,7 +32,7 @@ const getProgramMetaData = async (prid: number) => {
 };
 
 // meta data seo: extends defaultMetaApi (root layout); the title template adds "| شاورني".
-// a program the page hides (missing or not published: 404) gets no metadata
+// a program the page hides (missing or not published: 404) is noindex
 export async function generateMetadata({
   params,
 }: {
@@ -39,12 +42,13 @@ export async function generateMetadata({
   const pridN = Number(prid);
   const program = await getProgramMetaData(pridN);
 
-  if (!program || program.status !== ProgramState.PUBLISHED) return {};
+  if (!program || program.status !== ProgramState.PUBLISHED) return missingPageMetadata;
 
   const title = `برنامج ${program.title}`;
-  const description =
-    program.description ||
-    "برنامج استشاري مميز مقدم من خلال منصة شاورني لمساعدتك في تطوير ذاتك وتحقيق أهدافك.";
+  // the start of the program's description, cut at a word (descriptions run to 500 characters)
+  const description = program.description?.trim()
+    ? describe(program.description)
+    : "برنامج استشاري مميز مقدم من خلال منصة شاورني لمساعدتك في تطوير ذاتك وتحقيق أهدافك.";
   const image =
     program.image && program.image.trim().length > 0
       ? program.image

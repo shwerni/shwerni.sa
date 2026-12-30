@@ -5,14 +5,26 @@ import { Metadata } from "next";
 import Instant from "@/components/clients/instant";
 import { ConsultantOfMonthProvider } from "@/components/clients/shared/consultant-of-month-provider";
 
+// seo
+import { pageMetadata } from "@/components/seo/page-metadata";
+
 // constants
 import { mainRoute } from "@/constants/links";
 
-// meta data seo
+// meta data seo (pageMetadata: canonical, open graph and twitter on the site defaults)
 export const metadata: Metadata = {
-  title: "شاورني - حجز فوري",
-  description:
-    "حجز استشارة نفسية فورية مع مختصين معتمدين عبر شاورني. احجز الآن بسرية تامة وابدأ رحلة التوازن النفسي في دقائق من أي مكان.",
+  ...pageMetadata({
+    title: "استشارة فورية مع المستشارين المتاحين الآن",
+    description:
+      "اختر من المستشارين المتاحين الآن في شاورني واحجز جلستك فورًا دون موعد مسبق، لتحصل على الدعم والاستشارة في اللحظة التي تحتاجها.",
+    path: "instant",
+    image: {
+      url: `${mainRoute}other/instant.jpeg`,
+      alt: "الاستشارة الفورية في شاورني",
+      width: 1200,
+      height: 630,
+    },
+  }),
   keywords: [
     "المستشارون",
     "المستشارين",
@@ -26,40 +38,6 @@ export const metadata: Metadata = {
     "علاج نفسي",
     "therapy",
   ],
-  openGraph: {
-    title: "shwerni instant - شاورني حجز فوري",
-    type: "website",
-    url: `${mainRoute}/instant`,
-    siteName: "شاورني",
-    description:
-      "حجز استشارة نفسية فورية مع مختصين معتمدين عبر شاورني. احجز الآن بسرية تامة وابدأ رحلة التوازن النفسي في دقائق من أي مكان.",
-    images: [
-      {
-        url: `${mainRoute}other/instant.jpeg`,
-        alt: "shwerni",
-        type: "image/jpg",
-        width: 1200,
-        height: 630,
-      },
-    ],
-  },
-  twitter: {
-    card: "summary_large_image",
-    title: "شاورني - حجز فوري",
-    description:
-      "حجز استشارة نفسية فورية مع مختصين معتمدين عبر شاورني. احجز الآن بسرية تامة وابدأ رحلة التوازن النفسي في دقائق من أي مكان.",
-    creator: "@shwernisa",
-    images: [
-      {
-        url: `${mainRoute}other/instant.jpeg`,
-        alt: "shwerni",
-        type: "image/jpg",
-        width: 1200,
-        height: 630,
-      },
-    ],
-  },
-  icons: `${mainRoute}favicon.ico`,
 };
 
 const Page = async () => {

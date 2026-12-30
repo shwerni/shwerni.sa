@@ -57,9 +57,9 @@ export default function QuestionContent({ question }: Props) {
         </header>
 
         {/* --- QUESTION TITLE --- */}
-        <h2 className="text-2xl md:text-3xl font-bold text-gray-800 leading-tight mb-6">
+        <h1 className="text-2xl md:text-3xl font-bold text-gray-800 leading-tight mb-6">
           {question.title}
-        </h2>
+        </h1>
 
         {/* --- QUESTION AUTHOR --- */}
         <div className="flex items-center gap-3">

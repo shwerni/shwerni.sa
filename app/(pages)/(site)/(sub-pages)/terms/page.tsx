@@ -5,24 +5,17 @@ import { Metadata } from "next";
 import Terms from "@/components/clients/terms";
 import { PageJsonLd } from "@/components/seo/page-json-ld";
 
-// constants
-import { defaultMetaApi } from "@/constants";
-import { mainRoute } from "@/constants/links";
+// seo
+import { pageMetadata } from "@/components/seo/page-metadata";
 
 // meta data seo: extends defaultMetaApi (root layout); the title template adds "| شاورني".
 // /privacy redirects here (next.config.ts), so this page is also the privacy policy
 const title = "الشروط والأحكام";
 const fullTitle = `${title} | شاورني`;
-const description = "الشروط والأحكام وسياسة الخصوصية لمنصة شاورني";
-const url = `${mainRoute}terms`;
+const description =
+  "شروط وأحكام استخدام منصة شاورني للمستفيدين، وسياسة الاسترجاع عند إلغاء الجلسة أو تعذّرها، وشروط استخدام مساعد شاورني، وتسري عند تصفح المنصة والتسجيل فيها.";
 
-export const metadata: Metadata = {
-  title,
-  description,
-  alternates: { canonical: url },
-  openGraph: { ...defaultMetaApi.openGraph, title: fullTitle, description, url },
-  twitter: { ...defaultMetaApi.twitter, title: fullTitle, description },
-};
+export const metadata: Metadata = pageMetadata({ title, description, path: "terms" });
 
 // page
 export default async function Page() {

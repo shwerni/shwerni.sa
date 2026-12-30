@@ -18,6 +18,7 @@ export const sitemapTypes = [
   "articles",
   "programs",
   "scales",
+  "questions",
   ...(CENTERS_ENABLED ? (["centers"] as const) : []),
 ] as const;
 
