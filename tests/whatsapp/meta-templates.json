@@ -1,0 +1,15 @@
+{
+  "_source": "GET /490361330837946/message_templates on 2026-12-30: each template's language, header, body variables and buttons (a url button's variables). refresh it when a template changes in meta",
+  "package_next_session_v2": { "language": "ar", "header": { "format": "TEXT", "variables": 0 }, "body": 5, "buttons": [{ "type": "URL", "variables": 1 }] },
+  "session_chat_notify_v2": { "language": "ar", "header": { "format": "TEXT", "variables": 0 }, "body": 2, "buttons": [{ "type": "URL", "variables": 1 }] },
+  "rescheduling_confirmed_v2": { "language": "ar", "header": { "format": "TEXT", "variables": 0 }, "body": 3, "buttons": [] },
+  "order_new_gift_confirm_v2": { "language": "ar", "header": { "format": "TEXT", "variables": 0 }, "body": 6, "buttons": [] },
+  "freesession_new_client_v2": { "language": "ar", "header": { "format": "TEXT", "variables": 0 }, "body": 5, "buttons": [{ "type": "URL", "variables": 1 }, { "type": "URL", "variables": 0 }] },
+  "order_invoice_v2": { "language": "ar", "header": { "format": "DOCUMENT", "variables": 0 }, "body": 1, "buttons": [] },
+  "scale_reminder_v2": { "language": "ar", "header": { "format": "TEXT", "variables": 0 }, "body": 2, "buttons": [{ "type": "URL", "variables": 1 }] },
+  "pleading_request_received_v2": { "language": "ar", "header": null, "body": 3, "buttons": [{ "type": "URL", "variables": 1 }] },
+  "pleading_quoted_v2": { "language": "ar", "header": null, "body": 5, "buttons": [{ "type": "URL", "variables": 1 }] },
+  "pleading_chat_notify_v2": { "language": "ar", "header": null, "body": 3, "buttons": [{ "type": "URL", "variables": 1 }] },
+  "scale_result_v2": { "language": "ar", "header": { "format": "TEXT", "variables": 0 }, "body": 4, "buttons": [{ "type": "URL", "variables": 1 }] },
+  "order_new_gift": { "language": "en_US", "header": { "format": "TEXT", "variables": 0 }, "body": 7, "buttons": [{ "type": "QUICK_REPLY", "variables": 0 }] }
+}

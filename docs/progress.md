@@ -10679,3 +10679,30 @@ Four commits, one confirming build at the end.
 **Verified:** `tsc --noEmit` 0 errors. The SQL isn't applied.
 
 **Open questions:** the deploy waits for `package_next_session_v2` to be APPROVED, then the push, B, and the deploy.
+
+## 2026-12-30 · The client templates on _v2, and the data bugs in their values
+
+**Files changed:** `lib/notifications/site.ts`, `lib/notifications/mobile/notify/chat.ts`, `lib/daftra/invoice-pdf.ts`, `tests/whatsapp/template-params.test.ts` (new), `tests/whatsapp/meta-templates.json` (new), `tests/mobile/notification-push.test.ts`, `tests/mobile/session-notices.test.ts`, `docs/progress.md`.
+
+- **Switched to _v2 (all ar), with the same values unless noted:**
+  - `session_chat_notify`, `rescheduling_confirmed` (both sides), `order_new_gift_confirm`, `order_invoice`, `scale_result`;
+  - `freesession_new_client` (it was en_us);
+  - `scale_reminder`: 2 body values, the name and the consultant, with no bare path;
+  - `pleading_request_received`, `pleading_quoted`, `pleading_chat_notify`: before, these two sent `ar` to `en` templates.
+- **The data bugs:**
+  - `session_chat_notify_v2` {{1}} is now the sender's name, both ways (`chat.ts`).
+  - `pleading_chat_notify_v2` was already right ({{1}} the receiver, {{2}} the sender, both ways).
+  - `order_new_gift` (protected; only its values changed): {{1}} is the payer (`order.guest.name`) and {{2}} the recipient (`order.name`). {{6}} is `order.sessionCount`, not the session number. Its template, language, button and payload are unchanged.
+  - `order_new_gift_confirm_v2` was already right: {{1}} the payer, {{2}} and {{6}} the recipient, {{4}} the consultant.
+- **Untouched:** the protected templates (except the gift values), the webhook, the review flow, `new_confirm`, `security_otp` and the «الإجمالي» values.
+- **The check against meta.** `tests/whatsapp/meta-templates.json` is a snapshot of meta's definitions (language, header, body variables, url buttons with a variable), read on 2026-12-30. `template-params.test.ts` runs the real senders and compares every send with it. It needs a refresh when a template changes.
+
+**Verified:**
+- `template-params` 5/5; the chat's two new cases (no app token: the whatsapp names the sender, both ways);
+- the tests that load the changed senders 245/245;
+- eslint clean on the changed files; `npm run build:local` passed (tsc included); the manifest check prints the 4 expected files.
+- No whatsapp was sent and nothing changed in meta.
+
+**Open questions:** 7 of the _v2 templates were still PENDING at the check. A send to a PENDING template is refused, so the deploy waits for their approval:
+- `package_next_session_v2`, `session_chat_notify_v2`, `order_new_gift_confirm_v2`, `scale_reminder_v2`;
+- the three pleading ones.

@@ -119,8 +119,9 @@ export const notificationNewOrder = async (
       // scale url
       const scale = encryptionDigitsToUrl(order.oid);
 
-      await sendWhatsappTemplate(order.phone, "scale_reminder", {
-        text: [order.name, coname, `/scales/orders/${scale}`],
+      // the name and the consultant; the scale's link is the button only
+      await sendWhatsappTemplate(order.phone, "scale_reminder_v2", {
+        text: [order.name, coname],
         url: [scale],
       });
     }
@@ -156,26 +157,28 @@ export const notificationNewOrder = async (
       });
       // the client side: the gifted client and the payer
       if (!to.client) return;
-      // send to the client gifted to (the one will take the session)
+      // send to the client gifted to (the one will take the session). order.name is that client,
+      // order.guest the one who paid: {{1}} gifted it to {{2}}; {{6}} is the number of sessions
       await sendWhatsappTemplate(
         order.phone,
         "order_new_gift",
         {
           text: [
-            order.name,
             order.guest.name,
+            order.name,
             order.oid,
             coname,
             meeting[0].duration,
-            meeting[0].session,
+            order.sessionCount,
             label,
           ],
           quick_reply: [`meeting-url:${meeting[0].mid}`],
         },
         "en_us",
       );
-      // confirm payment to the client who paid
-      await sendWhatsappTemplate(order.guest.phone, "order_new_gift_confirm", {
+      // confirm payment to the client who paid: {{1}} the payer, {{2}} and {{6}} the client gifted
+      // to, {{4}} the consultant
+      await sendWhatsappTemplate(order.guest.phone, "order_new_gift_confirm_v2", {
         text: [
           order.guest.name,
           order.name,
@@ -241,18 +244,13 @@ export const notificationNewFreeSession = async (
       // quick_reply: [`meeting-url:${meeting[0].mid}`],
       url: [zid],
     });
-    // client
-    await sendWhatsappTemplate(
-      session.phone,
-      "freesession_new_client",
-      {
-        text: [session.name, session.fid, coname, session.duration, label],
-        // later edit template to match quick reply
-        // quick_reply: [`meeting-url:${meeting[0].mid}`],
-        url: [zid],
-      },
-      "en_us",
-    );
+    // client (ar; its first button opens /freesessions/{zid})
+    await sendWhatsappTemplate(session.phone, "freesession_new_client_v2", {
+      text: [session.name, session.fid, coname, session.duration, label],
+      // later edit template to match quick reply
+      // quick_reply: [`meeting-url:${meeting[0].mid}`],
+      url: [zid],
+    });
   });
 };
 
@@ -382,7 +380,7 @@ export const notificationScaleReminder = async (
   const scale = encryptionDigitsToUrl(oid);
 
   // send
-  await sendWhatsappTemplate(phone, "scale_result", {
+  await sendWhatsappTemplate(phone, "scale_result_v2", {
     text: [consultant, name, oid, `/scales/results/${scale}`],
     url: [scale],
   });
@@ -415,16 +413,16 @@ export const notificationConfirmRescheduling = async (
   const label = meetingSentence(meeting.date, meeting.time);
 
   // send to client
-  await sendWhatsappTemplate(order.phone, "rescheduling_confirmed", {
+  await sendWhatsappTemplate(order.phone, "rescheduling_confirmed_v2", {
     text: [order.name, order.oid, label],
   });
   // send to consultant
-  await sendWhatsappTemplate(order.consultant.phone, "rescheduling_confirmed", {
+  await sendWhatsappTemplate(order.consultant.phone, "rescheduling_confirmed_v2", {
     text: [order.consultant.name, order.oid, label],
   });
 };
 
-// notify user of chat message
+// notify user of chat message: receiver is the phone it goes to, sender the name of who wrote it
 export const notificationNewChatMessage = async (
   receiver: string,
   sender: string,
@@ -433,7 +431,7 @@ export const notificationNewChatMessage = async (
   url: string,
 ) => {
   // send to receiver
-  await sendWhatsappTemplate(receiver, "session_chat_notify", {
+  await sendWhatsappTemplate(receiver, "session_chat_notify_v2", {
     text: [sender, `${session} - #${oid} `],
     url: [url],
   });
@@ -493,7 +491,7 @@ export const notificationPleadingRequestReceived = (
   consultantName: string,
   token: string,
 ) =>
-  sendPleadingTemplate("pleading_request_received", plid, phone, {
+  sendPleadingTemplate("pleading_request_received_v2", plid, phone, {
     text: [clientName, plid, consultantName],
     url: [`pleading/q/${token}`],
   });
@@ -508,13 +506,14 @@ export const notificationPleadingQuoted = (
   expiresOn: string,
   token: string,
 ) =>
-  sendPleadingTemplate("pleading_quoted", plid, phone, {
+  sendPleadingTemplate("pleading_quoted_v2", plid, phone, {
     text: [clientName, consultantName, plid, totalWithTax, expiresOn],
     url: [`pleading/q/${token}`],
   });
 
-// either side: the first case chat message of the day from the other side. path is
-// "pleading/q/<token>" for the client or "dashboard/pleadings/<plid>" for the consultant
+// either side: the first case chat message of the day from the other side ({{1}} the receiver,
+// {{2}} the sender). path is "pleading/q/<token>" for the client or "dashboard/pleadings/<plid>"
+// for the consultant
 export const notificationPleadingChatMessage = (
   phone: string,
   receiverName: string,
@@ -522,7 +521,7 @@ export const notificationPleadingChatMessage = (
   plid: number,
   path: string,
 ) =>
-  sendPleadingTemplate("pleading_chat_notify", plid, phone, {
+  sendPleadingTemplate("pleading_chat_notify_v2", plid, phone, {
     text: [receiverName, senderName, plid],
     url: [path],
   });

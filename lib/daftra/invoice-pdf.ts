@@ -49,7 +49,7 @@ export type InvoicePdfDelivery =
   | { ok: false; reason: "pdf_failed" | "whatsapp_failed" | "error" };
 
 // the invoice pdf to the payer on whatsapp: on a gift order the Guest row's phone, never the
-// beneficiary's Order.phone (lib/daftra/format.ts invoicePayer). template "order_invoice": a
+// beneficiary's Order.phone (lib/daftra/format.ts invoicePayer). template "order_invoice_v2": a
 // document header with the pdf, body {{1}} = oid. sent after the INVOICE is SENT. the pdf is fetched on our server through
 // the hash preview link (lib/daftra/pdf.ts), verified, uploaded to whatsapp and sent by media id:
 // never a daftra link. a pdf that fails the check is never sent (whatsappSentAt stays empty) and
@@ -108,7 +108,7 @@ export async function deliverInvoicePdf(
     );
 
     const sent = media?.ok
-      ? await sendWhatsappTemplate(phoneNumber(payer.phone), "order_invoice", {
+      ? await sendWhatsappTemplate(phoneNumber(payer.phone), "order_invoice_v2", {
           header: { type: "document", id: media.id, filename },
           text: [oid],
         }).catch(() => null)

@@ -24,6 +24,8 @@ const world = {
   gone: new Set<string>(),
   meetingsFail: false,
   deleted: [] as string[],
+  // users without any app push token (the chat's whatsapp goes to them)
+  noTokens: new Set<string>(),
 };
 
 // a live session far ahead (paid, not done or blocked), as the dispatch's reminder check reads it
@@ -83,7 +85,9 @@ const db: any = {
     findMany: async ({ where }: any) => {
       world.tokenQueries.push(where);
       const ids: string[] = typeof where.userId === "string" ? [where.userId] : where.userId.in;
-      return ids.map((userId) => ({ userId, token: `token-${userId}` }));
+      return ids
+        .filter((userId) => !world.noTokens.has(userId))
+        .map((userId) => ({ userId, token: `token-${userId}` }));
     },
   },
   user: { findMany: async () => ["u1", "u2", "u3"].map((id) => ({ id })) },
@@ -154,6 +158,7 @@ beforeEach(() => {
   world.gone = new Set();
   world.meetingsFail = false;
   world.deleted = [];
+  world.noTokens = new Set();
   console.error = (...args: unknown[]) => world.logs.push(args.map(String).join(" "));
   console.info = (...args: unknown[]) => world.logs.push(args.map(String).join(" "));
 });
@@ -311,6 +316,21 @@ describe("the chat notice", () => {
     assert.equal(world.pushes.length, 0);
     assert.equal(world.whatsapps.length, 0);
     assert.ok(world.logs.some((line) => line.includes("none (messages off")));
+  });
+
+  // the whatsapp's {{1}} is who wrote the message: the receiver's phone, the sender's name
+  test("no app: the consultant's whatsapp names the client who wrote", async () => {
+    world.noTokens.add("owner-1");
+    await notifyChatMessage(notice);
+    assert.equal(world.whatsapps.length, 1);
+    assert.deepEqual(world.whatsapps[0].slice(0, 2), ["9666", "عميل"]);
+  });
+
+  test("no app: the client's whatsapp names the consultant who wrote", async () => {
+    world.noTokens.add("client-1");
+    await notifyChatMessage({ ...notice, sender: "OWNER" });
+    assert.equal(world.whatsapps.length, 1);
+    assert.deepEqual(world.whatsapps[0].slice(0, 2), ["9665", "مستشار"]);
   });
 });
 

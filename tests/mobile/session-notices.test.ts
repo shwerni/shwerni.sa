@@ -242,7 +242,7 @@ describe("the reschedule", () => {
     assert.ok(notices.every((p) => p.body.startsWith("تم تغيير موعد جلستك إلى ")));
     assert.ok(notices.every((p) => !("channelId" in p)));
     // and the whatsapp confirmation, as before
-    assert.deepEqual(world.whatsapps.map((w) => w.template), ["rescheduling_confirmed", "rescheduling_confirmed"]);
+    assert.deepEqual(world.whatsapps.map((w) => w.template), ["rescheduling_confirmed_v2", "rescheduling_confirmed_v2"]);
   });
 
   test("a website order: no app reminders, the push still goes to both", async () => {

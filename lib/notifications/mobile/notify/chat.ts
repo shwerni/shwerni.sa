@@ -58,7 +58,7 @@ const riyadhDayStart = (now: number) => {
 };
 
 /**
- * the website's whatsapp notice to the receiver (template session_chat_notify, its link is
+ * the website's whatsapp notice to the receiver (template session_chat_notify_v2, its link is
  * /chats/{suffix}):
  * - to the client: their own participant token (the link is their access), unchanged
  * - to the consultant: no token (/chats/{mid} sends him to his dashboard chat, behind his login).
@@ -71,9 +71,10 @@ const sendChatWhatsapp = async ({ sender, meeting }: ChatMessageNotice) => {
   const receiverToken = meeting.participants.find((p) => p.role !== sender)?.participant;
   const tokenInLink = toClient || !order.consultant.userId;
 
+  // to the receiver's phone, with the sender's name ({{1}}: who wrote the message)
   await notificationNewChatMessage(
     toClient ? order.phone : order.consultant.phone,
-    toClient ? order.name : order.consultant.name,
+    toClient ? order.consultant.name : order.name,
     meeting.orderId,
     meeting.session,
     tokenInLink ? `${meeting.mid}?participant=${receiverToken || ""}` : meeting.mid,
