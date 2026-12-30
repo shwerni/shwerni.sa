@@ -916,18 +916,6 @@ export async function getPaidPleadingSession(token: string) {
   }
 }
 
-// the post-payment page: is this order a pleading checkout (for the conversion marker)
-export async function isPleadingOrder(oid: number) {
-  try {
-    return !!(await prisma.pleading.findUnique({
-      where: { orderId: oid },
-      select: { id: true },
-    }));
-  } catch {
-    return false;
-  }
-}
-
 // called by onPaymentSuccess (after createNewMeeting) for every paid order. in one transaction,
 // marks the case of this order PAID and moves its whole chat onto the session's meeting, so the
 // session chat continues the same thread. QUOTED or EXPIRED pass (a quote can expire while its

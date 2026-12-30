@@ -9,10 +9,10 @@ import CopyButton from "@/components/shared/copy-button";
 import Section from "@/components/clients/shared/section";
 import { LinkButton } from "@/components/shared/link-button";
 import OrderTable from "@/components/clients/shared/order-table";
+import { PurchaseEvent } from "@/components/clients/marketing/purchase-event";
 
 // prisma data
 import { getReservationByPid } from "@/data/order/reserveation";
-import { isPleadingOrder } from "@/data/pleading";
 import { waitForInstantLanding } from "@/data/instant-payment";
 
 // prisma types
@@ -85,6 +85,8 @@ export default async function Page({ searchParams }: Props) {
       );
     return (
       <Section className="my-5 py-5 px-3 max-w-xl mx-auto">
+        {/* marketing: the gtm purchase event, only once the server finds the order PAID */}
+        <PurchaseEvent oid={order.oid} pid={pid} />
         <div className="flex flex-col items-center gap-3 pt-4 pb-2 text-center">
           <div className="flex h-16 w-16 items-center justify-center rounded-full bg-amber-50">
             <CircleAlert className="h-8 w-8 text-amber-500" />
@@ -115,9 +117,6 @@ export default async function Page({ searchParams }: Props) {
   // redirect to failed
   if (!success) redirect(`payment/failed?id=${payment.pid}`);
 
-  // a pleading (مرافعة) checkout: marked for marketing below
-  const pleading = await isPleadingOrder(order.oid);
-
   // if scale exist
   const scale =
     order.scaleId && !order.scaleResult
@@ -126,17 +125,10 @@ export default async function Page({ searchParams }: Props) {
 
   return (
     <Section className="my-5 py-5 px-3 max-w-xl mx-auto">
-      {/* marketing: the purchase conversion fires here as for every booking (gtm.linkClick on
-          this page); a pleading order also sets the data layer variable order_type = "pleading",
-          so the gtm container can tell it from a normal booking. nothing for other orders */}
-      {pleading && (
-        <script
-          id="pleading-purchase"
-          dangerouslySetInnerHTML={{
-            __html: `window.dataLayer && window.dataLayer.push({ order_type: "pleading" });`,
-          }}
-        />
-      )}
+      {/* marketing: the gtm purchase event, only once the server finds the order PAID, once per
+          order. it carries order_type ("booking", "pleading" or "package"), which a pleading
+          order used to push on its own here */}
+      <PurchaseEvent oid={order.oid} pid={pid} />
       <div className="space-y-6">
         {/* success Header */}
         <div className="flex flex-col items-center gap-3 pt-4 pb-2">

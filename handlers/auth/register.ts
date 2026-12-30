@@ -1,5 +1,6 @@
 import "server-only";
 // React & Next
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
 // prisma tyeps
@@ -13,8 +14,26 @@ import { CheckIsBlocked } from "@/data/blocked";
 // lib
 import { hashWebsitePassword } from "@/lib/auth/password";
 
+// constants
+import { SIGN_UP_COOKIE, SIGN_UP_COOKIE_MAX_AGE } from "@/constants/data-layer";
+
 // utils
 import { withCallbackUrl } from "@/utils/callback-url";
+
+// marketing: the gtm sign_up event, pushed once by the otp page this action redirects to
+// (components/clients/marketing/sign-up-event.tsx). never throws: the sign-up goes on as before
+async function markSignUp() {
+  try {
+    (await cookies()).set(SIGN_UP_COOKIE, "1", {
+      maxAge: SIGN_UP_COOKIE_MAX_AGE,
+      path: "/",
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+    });
+  } catch {
+    // nothing to do
+  }
+}
 
 export const register = async (
   role: UserRole,
@@ -41,8 +60,9 @@ export const register = async (
   if (isBLocked) return { state: false, message: "هذا الحساب محظور" };
 
   try {
-    // if success then push data to database
-    await createUser(role, username, email, phone, hashedPassword);
+    // if success then push data to database (a new account → the sign_up event)
+    if (await createUser(role, username, email, phone, hashedPassword))
+      await markSignUp();
   } catch {
     return {
       state: false,

@@ -10566,3 +10566,30 @@ Four commits, one confirming build at the end.
 - `npm run build:local` passed;
 - the manifest check prints the 4 expected files;
 - the final tags in the page's HTML on the dev server.
+
+## 2026-12-30 · GTM data layer events: purchase and sign_up
+
+**Files changed:** `data/purchase-event.ts` (new), `actions/marketing.ts` (new), `components/clients/marketing/purchase-event.tsx` (new), `components/clients/marketing/sign-up-event.tsx` (new), `constants/data-layer.ts` (new), `utils/data-layer.ts` (new), `app/(pages)/(site)/(sub-pages)/payment/success/page.tsx`, `app/(pages)/(auth)/verify-otp/page.tsx`, `handlers/auth/register.ts`, `data/pleading.ts`, `docs/progress.md`.
+
+- **`purchase` on `/payment/success`.** No Google, Meta, Snap or TikTok code: GTM connects the platforms.
+  - The page finds the order as before (Moyasar `invoice_id`, Tabby `payment_id` → `Payment.pid`). It mounts `PurchaseEvent` with that pid, on the normal success view and on the instant "review" view.
+  - `claimPurchase` (public, `checkHuman`, 60 per 10 minutes per IP) takes only the pid. `claimPurchaseEvent` reads the order on the server:
+    - NEW or PROCESSING → pending, and the page asks again every 2s for ~20s;
+    - any other state but PAID, or a total of 0 → nothing;
+    - PAID → one `updateMany` writes `marketing: purchase event sent` into `orders.info`, only while it's PAID and not marked yet. Only the caller that wrote it gets the event.
+  - The event is `{ ecommerce: null }`, then `event: "purchase"` with `order_type` ("booking", "pleading" or "package") and `ecommerce` (transaction_id = oid, value = `withTax(payment.total)`, SAR, one item: cid or package id, the Arabic category name, the `Categories` value). There is no client data in it.
+  - A `localStorage` key per oid is the first guard. The loop outlives the component, because an order with a scale moves on after 2.5s with `router.replace`.
+  - The phase-5 `order_type: "pleading"` script is folded into the event, and `isPleadingOrder` had no other caller, so it was removed.
+- **`sign_up`.** The only web sign-up is `/register` (`register` → `handlers/auth/register.ts`, USER or OWNER). It ends in a server redirect to `/verify-otp`, so the form never sees a result.
+  - Once `createUser` returns true, the handler sets the cookie `shwerni_sign_up=1` (10 minutes, no user data).
+  - `SignUpEvent` on `/verify-otp` pushes `{ event: "sign_up" }` once and deletes the cookie.
+  - Login and the OTP for an existing account never set it.
+- **Untouched:** payments, webhooks, `updateOrderStatus`, the booking flow and the page's markup.
+
+**Verified:** `tsc --noEmit` 0 errors, eslint clean on the changed files, `npm run build:local` passed, and the manifest check prints the 4 expected files. No test payment was made.
+
+**Open questions**
+
+- **An INSTANT order that is PAID with its room** is redirected by the server to its meeting before anything renders, so it gets no purchase event. Covering it would mean a change on the meeting page or in the redirect.
+- **The container's old conversion** (gtm.linkClick on this page) only sees `order_type` once the purchase event has been pushed. On a refresh it never is.
+- **Mobile app sign-ups** (Better Auth, `app/api/mobile/**`) aren't covered: there is no GTM in the app.

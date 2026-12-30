@@ -4,6 +4,7 @@ import { Metadata } from "next";
 // components
 import VerifyOtp from "@/components/auth/verify-otp";
 import Error404 from "@/components/shared/error-404";
+import { SignUpEvent } from "@/components/clients/marketing/sign-up-event";
 
 // handlers
 import { checkToken } from "@/handlers/auth/verify";
@@ -41,7 +42,13 @@ const Page = async ({ searchParams }: Props) => {
   if (!data.phone) return <Error404 />;
 
   // the form sends the token back; the otp never reaches the browser
-  return <VerifyOtp phone={data.phone} token={token} callbackUrl={callbackUrl} />;
+  // marketing: the gtm sign_up event, only right after the register action created an account
+  return (
+    <>
+      <SignUpEvent />
+      <VerifyOtp phone={data.phone} token={token} callbackUrl={callbackUrl} />
+    </>
+  );
 };
 
 export default Page;
