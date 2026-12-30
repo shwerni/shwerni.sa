@@ -55,6 +55,8 @@ const db: any = {
     },
   },
   participant: { upsert: async () => ({}) },
+  // the meeting page's purchase event (data/purchase-event.ts): no fresh instant order here
+  order: { count: async () => 0 },
 };
 
 stubModule("@/lib/database/db", { __esModule: true, default: db, prismaAll: db });
@@ -282,8 +284,15 @@ describe("the website's meeting page (the link)", () => {
     assert.equal((await open("m1")).type, Error404);
   });
 
+  // the page's elements: the root, or a fragment's children (the purchase event sits next to the
+  // room since ca9700e6)
+  const rendered = (el: any): any[] =>
+    (el?.type === Symbol.for("react.fragment") ? [el.props.children].flat() : [el]).filter(Boolean);
+
   test("a paid order still opens", async () => {
     meeting("m1", "PAID");
-    assert.equal((await open("m1")).type, Meetings);
+    const types = rendered(await open("m1")).map((e) => e.type);
+    assert.ok(types.includes(Meetings));
+    assert.ok(!types.includes(Error404));
   });
 });
