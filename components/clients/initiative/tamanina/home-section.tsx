@@ -13,14 +13,21 @@ import {
 import { useTamaninaClock } from "@/components/clients/initiative/tamanina/use-tamanina-clock";
 
 // constants
-import { TAMANINA, isInitiativeOpen } from "@/constants/initiative/tamanina";
+import {
+  TAMANINA,
+  isInitiativeOpen,
+  isInitiativeVisible,
+} from "@/constants/initiative/tamanina";
 
 // the home page's «طمأنينة» card, after the hero: nothing before it mounts (the prerendered shell
-// stays as it is) and nothing outside the window; it appears and goes on time, without a refresh.
-// temporary
+// stays as it is), shown from visibleFrom until the close; it appears, changes its button at the
+// opening and goes on time, without a refresh. no database read: the clock only. temporary
 export function TamaninaHomeSection() {
   const now = useTamaninaClock(30_000);
-  if (!now || !isInitiativeOpen(now)) return null;
+  if (!now || !isInitiativeVisible(now)) return null;
+
+  // before 16:00 the page only introduces the initiative; booking opens at 16:00
+  const open = isInitiativeOpen(now);
 
   return (
     <Section className="mx-auto max-w-5xl">
@@ -39,13 +46,20 @@ export function TamaninaHomeSection() {
         {/* consultants and the button */}
         <div className="flex flex-col gap-4 md:items-end">
           <TamaninaAvatars />
-          <LinkButton
-            href={TAMANINA.route}
-            variant="primary"
-            className="h-11 w-full rounded-xl px-6 text-sm focus-visible:ring-2 focus-visible:ring-theme/40 focus-visible:ring-offset-2 md:w-auto"
-          >
-            احجز جلستك المجانية
-          </LinkButton>
+          <div className="flex flex-col gap-1.5 md:items-end">
+            <LinkButton
+              href={TAMANINA.route}
+              variant="primary"
+              className="h-11 w-full rounded-xl px-6 text-sm focus-visible:ring-2 focus-visible:ring-theme/40 focus-visible:ring-offset-2 md:w-auto"
+            >
+              {open ? "احجز جلستك المجانية" : "تعرّف على المبادرة"}
+            </LinkButton>
+            {!open && (
+              <p className="text-center text-xs text-gray-500 md:text-right">
+                يفتح الحجز الساعة 4:00 م
+              </p>
+            )}
+          </div>
         </div>
       </div>
     </Section>

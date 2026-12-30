@@ -11,7 +11,9 @@ export const TAMANINA = {
   route: "/tamanina",
   // the day, as meetings store it (riyadh calendar day)
   date: "2026-12-30",
-  // the section, page and booking open at 16:00 and close at 22:00 (absolute instants, +03:00)
+  // the home section shows from visibleFrom (the page shows at any time, in one of its states)
+  visibleFrom: new Date("2026-12-30T12:00:00+03:00"),
+  // booking opens at 16:00 and closes at 22:00 (absolute instants, +03:00)
   opensAt: new Date("2026-12-30T16:00:00+03:00"),
   // the sessions: from 16:00 to the end of the last one at the close. a slot that can't be booked
   // at any moment of the window (it starts before opensAt + leadMinutes: 16:00) isn't listed
@@ -65,6 +67,54 @@ const MINUTE = 60_000;
 export function isInitiativeOpen(now: Date): boolean {
   const t = now.getTime();
   return t >= TAMANINA.opensAt.getTime() && t < TAMANINA.closesAt.getTime();
+}
+
+/**
+ * true while the home section shows: from visibleFrom until the close (excluded)
+ * @param now the current instant
+ */
+export function isInitiativeVisible(now: Date): boolean {
+  const t = now.getTime();
+  return t >= TAMANINA.visibleFrom.getTime() && t < TAMANINA.closesAt.getTime();
+}
+
+// the page's state: before the opening, booking, every time taken (both consultants), after the
+// close
+export type TamaninaPageState = "soon" | "open" | "full" | "ended";
+
+/**
+ * the page's state at this instant. "full" when neither consultant has a slot that is free and
+ * still ahead by the lead time
+ * @param now the current instant
+ * @param availability each consultant's slots, as the server read them
+ */
+export function tamaninaPageState(
+  now: Date,
+  availability: readonly { slots: readonly { time: string; available: boolean }[] }[],
+): TamaninaPageState {
+  const t = now.getTime();
+  if (t < TAMANINA.opensAt.getTime()) return "soon";
+  if (t >= TAMANINA.closesAt.getTime()) return "ended";
+  const anyOpen = availability.some((c) =>
+    c.slots.some((s) => {
+      const slot = findInitiativeSlot(s.time);
+      return !!slot && s.available && isSlotAhead(slot, now);
+    }),
+  );
+  return anyOpen ? "open" : "full";
+}
+
+/**
+ * what the booking part shows: a booking just made (this page, this visit) stays on screen
+ * whatever the state became after it (its own slot was the last one, or 22:00 passed)
+ * @param state the page's state now
+ * @param booked true once this visitor's booking succeeded
+ */
+export function tamaninaView(
+  state: TamaninaPageState,
+  booked: boolean,
+): TamaninaPageState | "success" {
+  return booked ? "success" : state;
 }
 
 export type TamaninaSlot = {
@@ -147,6 +197,10 @@ export function slotLabel(time: string): string {
 // a production build both helpers below always give 0 and the fake clock can't be used
 export const TAMANINA_DEV_PARAM = "tamanina_now";
 export const TAMANINA_DEV_COOKIE = "tamanina_now_offset";
+
+// in development, /tamanina?tamanina_full=1 previews the "full" state: the page shows every slot
+// taken and never reads the real ones. no order is created; a production build ignores it
+export const TAMANINA_DEV_FULL_PARAM = "tamanina_full";
 
 /**
  * the preview offset (ms) from a fake iso "now", or 0 outside development or when it doesn't parse

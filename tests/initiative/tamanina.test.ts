@@ -191,6 +191,9 @@ const {
   slotLabel,
   devOffsetFromNow,
   devOffsetFromCookie,
+  isInitiativeVisible,
+  tamaninaPageState,
+  tamaninaView,
 } = require("@/constants/initiative/tamanina");
 const { bookTamanina, getTamaninaSlots } = require("@/actions/tamanina");
 
@@ -252,10 +255,83 @@ describe("window", () => {
 });
 
 // ---------------------------------------------------------------------------------------------
+// the page's four states and the home section (pure: what the browser shows on its clock)
+// ---------------------------------------------------------------------------------------------
+describe("page states", () => {
+  // both consultants with these slots free (every other slot taken)
+  const withFree = (...free: string[]) =>
+    TAMANINA.consultants.map((c: any) => ({
+      cid: c.cid,
+      slots: getInitiativeSlots().map((s: any) => ({ time: s.time, available: free.includes(s.time) })),
+    }));
+
+  test("the home section shows from visibleFrom until the close (excluded)", () => {
+    assert.equal(isInitiativeVisible(new Date(TAMANINA.visibleFrom.getTime() - 1)), false);
+    assert.equal(isInitiativeVisible(TAMANINA.visibleFrom), true);
+    assert.equal(isInitiativeVisible(riyadh("15:00:00")), true);
+    assert.equal(isInitiativeVisible(riyadh("21:59:59")), true);
+    assert.equal(isInitiativeVisible(riyadh("22:00:00")), false);
+    assert.ok(TAMANINA.visibleFrom < TAMANINA.opensAt);
+  });
+
+  test("1. before 16:00: soon (the slots don't matter)", () => {
+    assert.equal(tamaninaPageState(riyadh("15:00:00"), withFree("16:30")), "soon");
+    assert.equal(tamaninaPageState(riyadh("15:59:59"), []), "soon");
+  });
+
+  test("2. 16:00 to 22:00 with a free time ahead: open", () => {
+    assert.equal(tamaninaPageState(riyadh("16:00:00"), withFree("16:30")), "open");
+    assert.equal(tamaninaPageState(riyadh("16:10:00"), withFree("21:30")), "open");
+    assert.equal(tamaninaPageState(riyadh("21:25:00"), withFree("21:30")), "open");
+  });
+
+  test("3. no free time ahead for both consultants: full (taken, or only past ones left)", () => {
+    assert.equal(tamaninaPageState(riyadh("16:10:00"), withFree()), "full");
+    // 21:30 is free but under the 5-minute lead
+    assert.equal(tamaninaPageState(riyadh("21:25:01"), withFree("21:30")), "full");
+    // one consultant with a free time keeps the page open
+    const one = withFree();
+    one[1].slots[3].available = true;
+    assert.equal(tamaninaPageState(riyadh("16:10:00"), one), "open");
+  });
+
+  test("4. from 22:00: ended (the slots don't matter)", () => {
+    assert.equal(tamaninaPageState(riyadh("22:00:00"), withFree("21:30")), "ended");
+    assert.equal(tamaninaPageState(riyadh("22:05:00"), []), "ended");
+  });
+
+  test("a booking just made shows its success in every state", () => {
+    for (const state of ["soon", "open", "full", "ended"]) {
+      assert.equal(tamaninaView(state, true), "success");
+      assert.equal(tamaninaView(state, false), state);
+    }
+  });
+
+  test("the last slot booked: the page is full, the visitor who booked it keeps the success", async () => {
+    world.now = riyadh("16:00:00");
+    // every slot taken except سلطان المرشدي at 21:30
+    for (const c of TAMANINA.consultants)
+      for (const s of getInitiativeSlots())
+        if (!(c.cid === 383 && s.time === "21:30"))
+          world.orders.push(paidOrder(c.cid, s.time, "30", `96651${String(world.orders.length).padStart(7, "0")}`));
+    const before = await getTamaninaSlots({});
+    assert.equal(tamaninaPageState(world.now, before.data), "open");
+
+    assert.equal((await book({ time: "21:30" })).ok, true);
+
+    const after = await getTamaninaSlots({});
+    assert.equal(tamaninaPageState(world.now, after.data), "full");
+    assert.equal(tamaninaView(tamaninaPageState(world.now, after.data), true), "success");
+    // and still after 22:00
+    assert.equal(tamaninaView(tamaninaPageState(riyadh("22:05:00"), after.data), true), "success");
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
 // the action: the real gate
 // ---------------------------------------------------------------------------------------------
 describe("bookTamanina", () => {
-  test("closed at 15:59:59 and at 22:00:00, open at 16:00:00", async () => {
+  test("refuses at 15:59:59, accepts at 16:00:00, refuses at 22:00:00 (the page shows before 16:00, booking doesn't)", async () => {
     world.now = riyadh("12:00:00");
     assert.deepEqual(await book(), { ok: false, error: "closed" });
     world.now = riyadh("15:59:59");

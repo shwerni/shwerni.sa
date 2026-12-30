@@ -35,7 +35,8 @@ function readDevOffset(): number {
 
 /**
  * the current instant, null until mounted (so a prerendered page renders nothing time-based). it
- * moves every interval, and also right at the opening and the close, and when the tab comes back
+ * moves every interval, and also right at the showing, the opening and the close, and when the tab
+ * comes back
  * @param intervalMs how often it moves
  * @param serverNow the server's now when the page rendered (ms): corrects a wrong device clock;
  * without it, the device clock and the development preview cookie
@@ -48,11 +49,11 @@ export function useTamaninaClock(intervalMs: number, serverNow?: number): Date |
     const current = () => Date.now() + offset;
     const tick = () => setNow(new Date(current()));
 
-    // the next opening or close ahead: a timer right at it (timers cap at ~24 days)
+    // the next showing, opening or close ahead: a timer right at it (timers cap at ~24 days)
     let edge: ReturnType<typeof setTimeout> | undefined;
     const armEdge = () => {
       clearTimeout(edge);
-      const next = [TAMANINA.opensAt, TAMANINA.closesAt]
+      const next = [TAMANINA.visibleFrom, TAMANINA.opensAt, TAMANINA.closesAt]
         .map((d) => d.getTime() - current())
         .filter((ms) => ms > 0)
         .sort((a, b) => a - b)[0];

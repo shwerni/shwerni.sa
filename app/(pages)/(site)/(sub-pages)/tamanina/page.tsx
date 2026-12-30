@@ -2,7 +2,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { connection } from "next/server";
-import { redirect } from "next/navigation";
 
 // lib
 import { tamaninaPageNow } from "@/lib/initiative/tamanina-clock";
@@ -31,6 +30,7 @@ import { mainRoute } from "@/constants/links";
 import { categories } from "@/constants/admin";
 import {
   TAMANINA,
+  TAMANINA_DEV_FULL_PARAM,
   TAMANINA_DEV_PARAM,
   isInitiativeOpen,
 } from "@/constants/initiative/tamanina";
@@ -78,21 +78,28 @@ const ITEMS = [
   { label: "نصائح وإرشادات لتحقيق التفوق", Icon: TrendingUp },
 ];
 
-// the page, per request: outside the window it goes home. in development, ?tamanina_now=<iso> (or
-// the preview cookie) moves the clock; a production build ignores both
+// the page, per request, at any time: the booking part shows one of four states (before the
+// opening, booking, every time taken, after the close). the slots are read only while booking is
+// open. in development, ?tamanina_now=<iso> (or the preview cookie) moves the clock and
+// ?tamanina_full=1 previews the full state; a production build ignores both
 async function TamaninaContent({ searchParams }: Props) {
   await connection();
 
-  const fake =
-    process.env.NODE_ENV === "development" ? (await searchParams)[TAMANINA_DEV_PARAM] : null;
+  const dev = process.env.NODE_ENV === "development";
+  const params = dev ? await searchParams : {};
+  const fake = params[TAMANINA_DEV_PARAM];
+  const previewFull = dev && params[TAMANINA_DEV_FULL_PARAM] === "1";
   const { now, devOffset } = await tamaninaPageNow(typeof fake === "string" ? fake : null);
 
-  if (!isInitiativeOpen(now)) redirect("/");
-
-  const [consultants, availability] = await Promise.all([
+  const [consultants, read] = await Promise.all([
     getTamaninaConsultants(),
-    getTamaninaAvailability(now),
+    isInitiativeOpen(now) ? getTamaninaAvailability(now) : Promise.resolve([]),
   ]);
+
+  // the full preview: every slot taken, nothing created
+  const availability = previewFull
+    ? read.map((c) => ({ ...c, slots: c.slots.map((s) => ({ ...s, available: false })) }))
+    : read;
 
   const booking = consultants.map((c) => ({
     cid: c.cid,
@@ -129,14 +136,14 @@ async function TamaninaContent({ searchParams }: Props) {
         ))}
       </ul>
 
-      {/* 3. booking */}
+      {/* 3. booking, in its state (the heading is the booking's own) */}
       <section id="booking" className="space-y-4">
-        <h2 className="text-lg font-bold text-gray-900">احجز جلستك المجانية</h2>
         <TamaninaBooking
           consultants={booking}
           availability={availability}
           serverNow={now.getTime()}
           devOffset={devOffset}
+          previewFull={previewFull}
         />
       </section>
     </div>
