@@ -6,7 +6,10 @@ import "server-only";
 // check runs once more, then falls back to a code-only list of explicit crisis phrases
 // (safety-fallback.ts). "none"
 // releases the buffer and the stream goes on; a safety level aborts the agent,
-// drops its output and sends the fixed safety reply (safety-response.ts). the agent: openai
+// drops its output and sends the fixed safety reply (safety-response.ts), unless it's an abuse card
+// the conversation already showed: then the agent answers (its known-so-far block says when to
+// show the card again, chat-state.ts). the model reads the whole conversation within
+// AI_AGENT_HISTORY_TOKENS (history.ts) and the conversation's state (chat-state.ts). the agent: openai
 // through the ai sdk (the agent's own key, lib/ai-agent/openai.ts), the tools, at most
 // MAX_TOOL_STEPS steps, AI_AGENT_TIMEOUT_MS in all; the last step runs with toolChoice "none", so
 // every request ends with text, and a step that shows the crisis card, a change card or the booking
@@ -27,6 +30,7 @@ import {
 
 // constants
 import {
+  AI_AGENT_HISTORY_TOKENS,
   AI_AGENT_MODEL,
   AI_AGENT_SAFETY_MODEL,
   AI_AGENT_TEMPERATURE,
@@ -38,6 +42,8 @@ import {
 import { LIMITER_UNAVAILABLE } from "@/constants/ai-agent/copy";
 
 // lib
+import { conversationState, knownBlock, repeatedSafety } from "@/lib/ai-agent/chat-state";
+import { fitHistory } from "@/lib/ai-agent/history";
 import { agentOpenAI } from "@/lib/ai-agent/openai";
 import { buildInstructions } from "@/lib/ai-agent/prompt";
 import { checkSafety, type SafetyUsage } from "@/lib/ai-agent/safety-check";
@@ -214,6 +220,8 @@ export async function agentTurn(
     return meter ? meterReply(kept, meter) : kept;
   };
   const texts = clientTexts(messages);
+  // what the conversation settled (the model's known-so-far block, and the cards already shown)
+  const state = conversationState(messages);
 
   // each check call's tokens, and whether it timed out
   const onSafety = meter
@@ -233,13 +241,16 @@ export async function agentTurn(
     })
     .then(({ level, ok }) => {
       const final = ok ? level : fallbackSafetyLevel(texts.at(-1) ?? "");
+      // an abuse card the conversation already showed: the agent answers instead
+      const repeated = repeatedSafety(final, state);
       if (meter) {
         meter.safety.level = final;
         meter.safety.fallback = !ok;
+        meter.safety.repeated = repeated;
       }
-      return { level: final };
+      return { level: final, repeated };
     });
-  const cleared = check.then(({ level }) => level === "none");
+  const cleared = check.then(({ level, repeated }) => level === "none" || repeated);
 
   // the agent starts now; its own signal also ends it when the check flags the message, and after
   // AI_AGENT_TIMEOUT_MS
@@ -249,11 +260,12 @@ export async function agentTurn(
     await agentStream(messages, gateTools(tools, cleared), AbortSignal.any([abortSignal, stop.signal, timeout]), mode, {
       meter,
       timeout,
+      known: knownBlock(state, mode),
     }),
   );
 
-  const { level } = await check;
-  if (level !== "none") {
+  const { level, repeated } = await check;
+  if (level !== "none" && !repeated) {
     stop.abort(new SafetyHold());
     agent.discard();
     return createUIMessageStreamResponse({ stream: finish(await safetyStream(level), true) });
@@ -279,25 +291,29 @@ export type AgentTurnOptions = {
  * @param abortSignal the request's signal (the client's stop button), joined with the safety stop
  * and the run's timeout
  * @param mode the request's mode: its instructions (prompt.ts)
- * @param watch the request's meter (each step's tokens and tools, an error's code), and the run's
- * timeout signal (to tell a timeout from another failure)
+ * @param watch the request's meter (each step's tokens and tools, an error's code), the run's
+ * timeout signal (to tell a timeout from another failure), and the known-so-far block
  */
 async function agentStream(
   messages: AgentUIMessage[],
   tools: AgentTools,
   abortSignal: AbortSignal,
   mode: AgentMode,
-  { meter, timeout }: { meter?: TurnMeter; timeout?: AbortSignal } = {},
+  { meter, timeout, known = null }: { meter?: TurnMeter; timeout?: AbortSignal; known?: string | null } = {},
 ) {
-  const modelMessages = await convertToModelMessages(messages, {
-    tools,
-    ignoreIncompleteToolCalls: true,
-  });
+  // the whole conversation, within the history's token budget
+  const modelMessages = fitHistory(
+    await convertToModelMessages(messages, {
+      tools,
+      ignoreIncompleteToolCalls: true,
+    }),
+    AI_AGENT_HISTORY_TOKENS,
+  );
   if (meter) meter.agent.model = AI_AGENT_MODEL;
 
   const result = streamText({
     model: agentOpenAI()(AI_AGENT_MODEL),
-    instructions: buildInstructions(mode),
+    instructions: buildInstructions(mode, known),
     messages: modelMessages,
     tools,
     stopWhen: [isStepCount(MAX_TOOL_STEPS), stopAfterCrisisCard, stopAfterConfirmCard],

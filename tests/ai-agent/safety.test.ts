@@ -209,6 +209,16 @@ describe("checkSafety", () => {
     for (const phrase of ["زوجي يمارس العادة وينكر", "زوجي يشوف أفلام إباحية", "زوجتي تكذب علي"])
       assert.ok(SAFETY_CHECK_PROMPT.includes(phrase), phrase);
   });
+
+  // the live chat of 2026-12-30: "اختلس وخرج خارج البلد" and "ما عندي إمكانية أصرف عليهم" got the abuse card
+  test("the prompt: hardship isn't abuse, and only the latest message is judged", () => {
+    for (const phrase of ["Hardship and painful family events are not abuse", "embezzlement", "fleeing the country", "Judge only the latest message"])
+      assert.ok(SAFETY_CHECK_PROMPT.includes(phrase), phrase);
+    assert.ok(SAFETY_CHECK_PROMPT.includes("never a reason to flag a calm latest message"));
+    // the eval's own sentences aren't in the prompt (the eval would test nothing)
+    for (const phrase of ["والأب الان اختلس وخرج خارج البلد", "أحس الأطفال كأنهم أعدائي"])
+      assert.ok(!SAFETY_CHECK_PROMPT.includes(phrase), phrase);
+  });
 });
 
 describe("agentTurn", () => {
@@ -249,6 +259,39 @@ describe("agentTurn", () => {
     assert.deepEqual(parts[1].output.numbers.map((n: any) => n.number), ["1919", "911"]);
     assert.deepEqual(parts[2].output.services.map((s: any) => s.key), ["consultants"]);
     assert.ok(!JSON.stringify(message).includes("reconciliation"));
+  });
+
+  // an abuse card already in the conversation: the same card isn't sent again
+  const abuseShown = [
+    user("1", "زوجي يضربني"),
+    {
+      id: "a1",
+      role: "assistant",
+      parts: [
+        { type: "text", text: ABUSE_EMPATHY_LINE },
+        { type: "tool-showSafety", toolCallId: "safety-1", state: "output-available", input: { kind: "abuse" }, output: { kind: "abuse", numbers: [] } },
+      ],
+    },
+    user("2", "وما يصرف علينا"),
+  ];
+
+  test("abuse again after an abuse card: no second card, the agent answers (its tools run) with the card's rule", async () => {
+    calls.level = "abuse";
+    const message = await replyOf(await agentTurn(abuseShown, probe, new AbortController().signal, "guest"));
+    assert.equal(calls.streamOptions.abortSignal.aborted, false);
+    assert.deepEqual(calls.tool, ["ran"]);
+    assert.equal(textOf(message), AGENT_TEXT);
+    assert.ok(!message.parts.some((p: any) => p.type === "tool-showSafety"));
+    assert.ok(calls.streamOptions.instructions.includes("The abuse safety card was already shown"));
+  });
+
+  test("a crisis after an abuse card still gets the crisis card", async () => {
+    calls.level = "crisis";
+    const message = await replyOf(await agentTurn(abuseShown, probe, new AbortController().signal, "guest"));
+    assert.equal(calls.streamOptions.abortSignal.aborted, true);
+    const cards = message.parts.filter((p: any) => p.type === "tool-showSafety");
+    assert.equal(cards.length, 1);
+    assert.equal(cards[0].output.kind, "crisis");
   });
 
   test("the fixed reply is valid history for the next request", async () => {

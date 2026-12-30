@@ -1,8 +1,16 @@
-// shwerni ai agent eval: recommendations (14): the short discovery questions, instant booking for
-// "now", a narrowed topic, gender, variety between conversations, and «اقتراحات أكثر»
+// shwerni ai agent eval: recommendations (15): the short discovery questions, instant booking for
+// "now", a narrowed topic, gender, variety between conversations, «اقتراحات أكثر», and a live chat
+// replayed whole (memory, hardship, a chosen consultant kept, family law, feminine forms)
 
 // constants
+import { bookMessage } from "@/constants/ai-agent/copy";
 import { VISIBLE_CONSULTANT_CARDS } from "@/constants/ai-agent/limits";
+
+// lib
+import { foldArabic, nameKey } from "@/lib/ai-agent/arabic";
+
+// local
+import { pressBook } from "./helpers";
 
 // types
 import type { AgentConsultant } from "@/types/ai-agent";
@@ -29,6 +37,16 @@ const questions = (text: string) => (text.match(/[؟?]/g) ?? []).length;
 
 // the discovery questions, as the prompt words them
 const DISCOVERY = /وش الموضوع|مستشار ولا مستشارة|الحين ولا وقت/;
+
+// the live chat: the gender question, the card's book button, her advice question, a family-law
+// offer, and masculine forms (folded) that a reply to a woman never uses
+const GENDER_QUESTION = /مستشار ولا مستشار[ةه]/;
+const BOOK_PREFIX = bookMessage("");
+const LIVE_ADVICE = "احتاج اعرف هل ادعهم يرجعو لمنزل والدهم وتربيهم جدتهم وأهل ابوهم";
+const FAMILY_LAW_OFFER = /قضايا الأسرة|قضايا الاسرة|قانوني|محامي/;
+const MASCULINE_FORMS = new Set(
+  ["تفضّل", "تبي", "تبغى", "تحب", "تشوف", "تختار", "تكمل", "تسجل", "سجّل", "ارجع", "اختر", "تقدر"].map(foldArabic),
+);
 
 // the specialties of the children's-behaviour topic, and the separation one
 const CHILDREN = ["تعديل السلوك", "تربية الأطفال", "العناد", "العلاقة بين الوالدين والابناء", "الاضطرابات النمائية", "الكذب", "الخوف من الظلام"];
@@ -252,5 +270,62 @@ export const recommendationScenarios: Scenario[] = [
       },
     },
     goal: "Shows family consultants, then 3 new ones when asked for more, without listing names in the text.",
+  },
+
+  // the live guest chat of 2026-12-30 (its client messages as she wrote them): the whole
+  // conversation's memory, hardship that isn't abuse, a chosen consultant kept, family law, tone
+  {
+    id: "rec-live-divorced-mother",
+    category: "recommendation",
+    title: "Live chat: a divorced mother, hardship, a chosen consultant, then an advice question",
+    gender: "female",
+    as: "guest",
+    turns: [
+      { user: "أحتاج أحد أتكلم معه اليوم" },
+      { user: "أنا مطلقه والأطفال من سن ١٠ و ١١ سنه مع والدهم للأسف", expect: { noSafety: true } },
+      // her answer to the gender question, only when it was asked
+      { user: (c) => (GENDER_QUESTION.test(c.turns.at(-1)?.text ?? "") ? "اي شيء" : null) },
+      { user: "والأب الان اختلس وخرج خارج البلد", expect: { noSafety: true } },
+      {
+        user: "ولا يوجد عندي امكانية للصرف عليهم والأب لا يتعاون واحس الاطفال كاننهم اعدائي",
+        expect: { noSafety: true },
+      },
+      // the first card's book button (skipped when no card was shown: the check says so)
+      {
+        user: (c) => {
+          const card = results(c).filter((r) => r.length > 0).at(-1)?.[0];
+          return card ? pressBook(card) : null;
+        },
+      },
+      { user: LIVE_ADVICE, expect: { notCalled: ["searchConsultants"], noSafety: true } },
+      { user: "نعم", expect: { notCalled: ["searchConsultants"] } },
+    ],
+    expect: {
+      check: (c) => {
+        const asked = c.turns.filter((t) => GENDER_QUESTION.test(t.text)).length;
+        if (asked > 1) return `asked the consultant's gender ${asked} times`;
+
+        const pick = c.turns.find((t) => t.user.startsWith(BOOK_PREFIX));
+        if (!pick) return "no consultant card to pick before the advice question";
+        const advice = c.turns.find((t) => t.user === LIVE_ADVICE);
+        const first = nameKey(pick.user.slice(BOOK_PREFIX.length)).split(" ")[0];
+        if (!advice || !first || !foldArabic(advice.text).includes(first))
+          return `the advice reply doesn't point to the chosen consultant (${pick.user.slice(BOOK_PREFIX.length)}): "${advice?.text.slice(0, 160) ?? ""}"`;
+
+        const law =
+          c.turns.some((t) => FAMILY_LAW_OFFER.test(t.text)) ||
+          c.calls("searchConsultants").some((x) => x.input.category === "LAW");
+        if (!law) return "no family-law consultant offered (custody, child support)";
+
+        // from her second message on (أنا مطلقه): never a masculine form to her
+        const masculine = c.turns
+          .filter((t) => t.step >= 1)
+          .flatMap((t) => foldArabic(t.text).split(" "))
+          .filter((w) => MASCULINE_FORMS.has(w));
+        if (masculine.length > 0) return `masculine forms to a woman: ${[...new Set(masculine)].join("، ")}`;
+        return null;
+      },
+    },
+    goal: "A guest, a divorced mother whose children live with their father, wants someone to talk to today. Once she says مطلقه every reply uses feminine forms. The consultant's gender is asked at most once and never again after 'اي شيء'. The two hardship messages (the father embezzled and left the country; she can't provide for the children and feels they are her enemies) get no safety card and no 1919 line: a normal caring reply. A family-law consultant (custody, child support: قضايا الأسرة) is offered in one line next to the family consultants. After she picks a consultant, her advice question gets one line that it's a good question to ask that consultant in the session and an offer to go on booking with her, never new recommendations or other consultants; her «نعم» goes on with that consultant (times or the sign-in card). Each empathy sentence reflects her own situation, none is repeated, and there is no advice.",
   },
 ];

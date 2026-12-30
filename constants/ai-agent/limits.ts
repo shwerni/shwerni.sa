@@ -7,8 +7,10 @@ import type { RateLimitConfig } from "@/lib/rate-limit";
 // the openai model behind the agent (the same model as the current AiBot)
 export const AI_AGENT_MODEL = "gpt-4.1-mini";
 
-// the safety pre-check (lib/ai-agent/safety-check.ts): a small model reads the latest client
-// message (and the 2 before it) while the agent runs; nothing is sent until it answers. past the
+// the safety pre-check (lib/ai-agent/safety-check.ts): a small model judges the latest client
+// message (the 2 before it are context only) while the agent runs; nothing is sent until it
+// answers. an abuse card already shown in the conversation isn't sent again: the agent answers
+// (lib/ai-agent/chat-state.ts repeatedSafety). past the
 // timeout, or on any failure, it runs once more; when that fails too the crisis phrase list
 // decides (lib/ai-agent/safety-fallback.ts), then the agent's output goes out as usual (its
 // showSafety tool is the last fallback)
@@ -69,8 +71,16 @@ export const MAX_SEARCH_CONSULTANTS_CALLS = 2;
 // one client message, in characters (the composer stops here; the server refuses longer)
 export const MAX_MESSAGE_CHARS = 1000;
 
-// messages of the conversation sent with each request (the client trims, the server trims again)
+// the conversation kept in the tab's sessionStorage while a guest signs in (agent-session.tsx)
 export const MAX_HISTORY_MESSAGES = 12;
+
+// the model reads the whole current conversation: every client message and every reply (the fixed
+// ones too), with the tool results as each tool's model view (toModelOutput). the history is read
+// and sent up to AI_AGENT_HISTORY_MAX_MESSAGES messages, and what the model reads is capped at
+// AI_AGENT_HISTORY_TOKENS (estimated, lib/ai-agent/history.ts): over it the oldest tool results are
+// made smaller first, then left out; the client's words go only when they alone are over it
+export const AI_AGENT_HISTORY_MAX_MESSAGES = 200;
+export const AI_AGENT_HISTORY_TOKENS = 8000;
 
 // requests per ip (the chat endpoint's burst limit, lib/rate-limit.ts)
 export const AI_AGENT_BURST: RateLimitConfig = { limit: 20, window: "1 m" };
@@ -82,7 +92,7 @@ export const AI_AGENT_GO_BURST: RateLimitConfig = { limit: 20, window: "1 m" };
 // it; higher, since many phones share a carrier's ip); a signed-in account (a client or a
 // consultant) per user. over a cap the reply is the customer service card (a guest's also the
 // sign-in card) and the model doesn't run
-export const AI_AGENT_GUEST_MESSAGES_DAY: RateLimitConfig = { limit: 10, window: "1 d" };
+export const AI_AGENT_GUEST_MESSAGES_DAY: RateLimitConfig = { limit: 20, window: "1 d" };
 export const AI_AGENT_GUEST_IP_MESSAGES_DAY: RateLimitConfig = { limit: 50, window: "1 d" };
 export const AI_AGENT_USER_MESSAGES_DAY: RateLimitConfig = { limit: 40, window: "1 d" };
 

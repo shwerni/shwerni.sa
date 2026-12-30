@@ -691,6 +691,13 @@ export function createAgentTools(
               ...consultantForModel(output.consultant),
               about: clip(output.consultant.about, 200),
               ...(output.consultant.audience !== GenderPreference.BOTH ? { instruction: AUDIENCE_INSTRUCTION } : {}),
+              // a guest books only after signing in: the same reminder as the search's
+              ...(client?.mode === "guest"
+                ? {
+                    signIn:
+                      'The client is not signed in. If they asked to book with this consultant, also call showSignIn with reason "booking" in this same reply.',
+                  }
+                : {}),
             }
           : { found: false },
       }),

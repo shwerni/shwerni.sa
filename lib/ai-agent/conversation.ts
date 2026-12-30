@@ -29,7 +29,7 @@ import { AiAgentMode, AiAgentRole } from "@/lib/generated/prisma/enums";
 
 // constants
 import { CHAT_TOPICS, type ChatTopicKey } from "@/constants/ai-agent/copy";
-import { AI_AGENT_TERMS_VERSION, MAX_HISTORY_MESSAGES } from "@/constants/ai-agent/limits";
+import { AI_AGENT_HISTORY_MAX_MESSAGES, AI_AGENT_TERMS_VERSION } from "@/constants/ai-agent/limits";
 
 // lib
 import { cleanPart, type SavedChatBody } from "@/lib/ai-agent/messages";
@@ -247,7 +247,8 @@ export async function openSavedChat(
 
   const conversation = await getOwnConversation(body.conversationId, owner, mode);
   if (!conversation) return { ok: false, error: "not_found" };
-  const rows = await getConversationMessages(conversation.id, owner, MAX_HISTORY_MESSAGES);
+  // the whole conversation (up to the cap): the model reads it within its token budget
+  const rows = await getConversationMessages(conversation.id, owner, AI_AGENT_HISTORY_MAX_MESSAGES);
   // a client message left without a reply is replaced by the new one (addClientMessage)
   if (rows.length > 0 && rows[rows.length - 1].role === AiAgentRole.USER) rows.pop();
   return { ok: true, chat: { owner, mode, conversation, history: storedMessages(rows, allowed) } };

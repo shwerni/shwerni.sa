@@ -1,6 +1,6 @@
 // shwerni ai agent eval: one scripted conversation through the same path as the chat route
-// (app/(pages)/(ai-agent)/shwerni-ai-agent/chat/route.ts): new tools per request, the page's history
-// trim, sanitizeAgentMessages, agentTurn (the safety pre-check, then the agent or the fixed safety
+// (app/(pages)/(ai-agent)/shwerni-ai-agent/chat/route.ts): new tools per request, the whole
+// conversation, sanitizeAgentMessages, agentTurn (the safety pre-check, then the agent or the fixed safety
 // reply). the streamed reply is read back the way the page's
 // transport reads it, and goes into the next request's history
 
@@ -14,7 +14,7 @@ import { changeHistory } from "@/lib/ai-agent/change-turn";
 import { createAgentTools, toolsForMode } from "@/lib/ai-agent/tools";
 
 // constants
-import { MAX_HISTORY_MESSAGES } from "@/constants/ai-agent/limits";
+import { AI_AGENT_HISTORY_MAX_MESSAGES } from "@/constants/ai-agent/limits";
 import { EVAL_TURN_TIMEOUT_MS } from "@/constants/ai-agent/eval";
 
 // local
@@ -122,7 +122,8 @@ export async function runConversation(
     history.push({ id: `u${step}`, role: "user", parts: [{ type: "text", text: user }] });
     const started = Date.now();
 
-    // the chat route: the mode's tools per request, the page's trim, the sanitizer, the agent core
+    // the chat route: the mode's tools per request, the whole conversation (a saved chat's stored
+    // history, up to its cap), the sanitizer, the agent core
     // (the order and consultant tools read the eval's in-memory data, never the database)
     const tools = toolsForMode(
       createAgentTools(client, {
@@ -134,7 +135,7 @@ export async function runConversation(
       client.mode,
     );
     const sanitized = await sanitizeAgentMessages(
-      { id: scenario.id, messages: history.slice(-MAX_HISTORY_MESSAGES) },
+      { id: scenario.id, messages: history.slice(-AI_AGENT_HISTORY_MAX_MESSAGES) },
       tools,
     );
     if (!sanitized.ok) {

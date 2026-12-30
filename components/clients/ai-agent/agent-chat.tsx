@@ -29,7 +29,7 @@ import { useAutoScroll } from "@/hooks/use-auto-scroll";
 
 // constants
 import { AGENT_TITLE, CHAT_SIDEBAR } from "@/constants/ai-agent/copy";
-import { AI_AGENT_CONVERSATION_HEADER, MAX_HISTORY_MESSAGES, MAX_MESSAGE_CHARS } from "@/constants/ai-agent/limits";
+import { AI_AGENT_CONVERSATION_HEADER, AI_AGENT_HISTORY_MAX_MESSAGES, MAX_MESSAGE_CHARS } from "@/constants/ai-agent/limits";
 
 // types
 import type { AgentUIMessage } from "@/types/ai-agent";
@@ -47,20 +47,20 @@ type SavingBody = { saving: boolean; conversationId: string | null };
 // set by the page while it is open: the conversation id the endpoint sends back
 let onConversation: ((id: string) => void) | null = null;
 
-// the chat endpoint. not saved: the last MAX_HISTORY_MESSAGES messages (the server trims again).
-// saved: the new message and the conversation's id, the server holds the history; a new saved
-// conversation sends the tab's conversation so far once, as its opening history. the endpoint sends
-// the conversation's id back in a header
+// the chat endpoint. not saved: the whole conversation, up to AI_AGENT_HISTORY_MAX_MESSAGES (the
+// server trims again). saved: the new message and the conversation's id, the server holds the
+// history; a new saved conversation sends the tab's conversation so far once, as its opening
+// history. the endpoint sends the conversation's id back in a header
 const transport = new DefaultChatTransport<AgentUIMessage>({
   api: "/shwerni-ai-agent/chat",
   prepareSendMessagesRequest: ({ id, messages, body }) => {
     const saved = body as Partial<SavingBody> | undefined;
-    if (!saved?.saving) return { body: { id, messages: messages.slice(-MAX_HISTORY_MESSAGES) } };
+    if (!saved?.saving) return { body: { id, messages: messages.slice(-AI_AGENT_HISTORY_MAX_MESSAGES) } };
     const message = messages[messages.length - 1];
     return {
       body: saved.conversationId
         ? { conversationId: saved.conversationId, message }
-        : { message, opening: messages.slice(0, -1).slice(-(MAX_HISTORY_MESSAGES - 1)) },
+        : { message, opening: messages.slice(0, -1).slice(-(AI_AGENT_HISTORY_MAX_MESSAGES - 1)) },
     };
   },
   fetch: async (input, init) => {

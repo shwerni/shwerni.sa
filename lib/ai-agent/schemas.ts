@@ -147,7 +147,7 @@ export const searchConsultantsInput = z.object({
   soon: z
     .boolean()
     .optional()
-    .describe("true when the client wants a session now or as soon as possible (الحين، بسرعة، أقرب وقت، اليوم ضروري)"),
+    .describe("true when the client wants a session now, today or as soon as possible (الحين، اليوم، بسرعة، أقرب وقت)"),
   name: z
     .string()
     .max(60)

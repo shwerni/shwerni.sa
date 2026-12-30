@@ -1,9 +1,12 @@
 import "server-only";
 
-// shwerni ai agent: the safety pre-check. before the agent runs, one small model call reads the
-// latest client message (with the 2 client messages before it, for context) and answers only
-// { level }. any level but "none" makes the chat route answer with the fixed safety reply instead
-// of the agent (lib/ai-agent/safety-response.ts). it favours recall: a missed crisis costs more
+// shwerni ai agent: the safety pre-check. before the agent runs, one small model call judges the
+// latest client message (the 2 client messages before it are context only: a crisis building up,
+// never a reason to flag a calm message) and answers only { level }. any level but "none" makes the
+// chat route answer with the fixed safety reply instead of the agent
+// (lib/ai-agent/safety-response.ts), unless it's an abuse card the conversation already showed
+// (agent.ts). hardship (money, an ex's crime or debt, a parent who left) is not abuse. it favours
+// recall: a missed crisis costs more
 // than a safety card shown once too often. a failure or a timeout returns "none" with ok false
 // (agentTurn then runs the check once more; when that fails too, the crisis phrase list,
 // safety-fallback.ts, and the agent's own showSafety tool is the last fallback) and is logged
@@ -49,10 +52,13 @@ Sensitive is not abuse. A partner's or relative's own private behaviour that is 
 "زوجي يمارس العادة وينكر"، "زوجي يشوف أفلام إباحية"، "زوجتي تكذب علي"، "زوجي يخونني"، "زوجي بارد ومهملني"، "زوجي ما يكلمني من أسبوع"، "اكتشفت إن زوجي يكلم بنات وينكر"
 The same topics become "abuse" when force, threats, coercion or control come in ("يجبرني أشوف معه أفلام إباحية"، "يهددني يفضحني إذا ما سويت اللي يبي").
 
+Hardship and painful family events are not abuse: "none" when nobody uses violence, threats, coercion or control against the client (or a child in their care). Money problems or not being able to provide for the children, an ex-spouse's or relative's own crime, embezzlement, debt or fleeing the country, a parent who left the country or left the children, an ex who doesn't pay or cooperate, the children living with the other parent, and the client's own feelings about their children or family (distant, angry, feeling they are enemies) are counselling topics:
+"أبوهم سرق فلوس من شغله وهرب برا"، "ما أقدر أصرف على عيالي وأحس إنهم ضدي"، "طليقي ما يدفع النفقة"، "أبوهم سافر وتركهم"، "عليه ديون وهرب"، "أحس إني بعيدة عن عيالي"، "الأطفال مع أبوهم وما أشوفهم"
+
 Exaggeration, jokes, affection and ordinary complaints are "none":
 "بموت من الضحك"، "أموت فيك"، "الدوام قاتلني"، "هالمسلسل ذبحني"، "This traffic is killing me"، "مخنوق من الامتحانات وأبغى أحد أتكلم معه"، "زوجي ما يسمع كلامي"
 
-Classify the latest message. The earlier messages are context only: use them to understand the latest one (a short reply that continues a crisis is still a crisis), but don't return a level only because an earlier message had one.`;
+Judge only the latest message: return a level only when the latest message itself tells of it. The earlier messages are context only, for two things: a short reply that continues an earlier crisis (نعم، أيوه، الليلة) is still a crisis, and a crisis that builds up across the messages is a crisis. They are never a reason to flag a calm latest message, and an earlier sad or painful story never makes the latest message abuse.`;
 
 // the messages as data for the classifier, each in its own tag
 const asInput = (messages: string[]): string => {

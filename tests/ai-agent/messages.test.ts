@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 
 import { sanitizeAgentMessages } from "@/lib/ai-agent/messages";
 import { AGENT_TOOL_SCHEMAS } from "@/lib/ai-agent/schemas";
-import { MAX_HISTORY_MESSAGES, MAX_MESSAGE_CHARS } from "@/constants/ai-agent/limits";
+import { AI_AGENT_HISTORY_MAX_MESSAGES, MAX_MESSAGE_CHARS } from "@/constants/ai-agent/limits";
 
 // the tools' schemas, as the request's tools give them to the validator
 const tools = Object.fromEntries(
@@ -126,14 +126,24 @@ describe("sanitizeAgentMessages", () => {
     if (result.ok) assert.deepEqual(result.messages.map((m) => m.role), ["user"]);
   });
 
-  test("the history is cut to the last MAX_HISTORY_MESSAGES and starts at a client message", async () => {
-    const messages = Array.from({ length: MAX_HISTORY_MESSAGES + 5 }, (_, i) =>
+  // the live chat of 2026-12-30 lost its 2nd and 3rd client messages at 12 (the gender was asked again)
+  test("keeps the whole conversation: 31 messages all reach the model", async () => {
+    const messages = Array.from({ length: 31 }, (_, i) =>
+      i % 2 === 0 ? user(String(i), `رسالة ${i}`) : assistant(String(i), [{ type: "text", text: `رد ${i}` }]),
+    );
+    const result = await sanitizeAgentMessages({ messages }, tools);
+    assert.equal(result.ok, true);
+    if (result.ok) assert.equal(result.messages.length, 31);
+  });
+
+  test("the history is cut to the last AI_AGENT_HISTORY_MAX_MESSAGES and starts at a client message", async () => {
+    const messages = Array.from({ length: AI_AGENT_HISTORY_MAX_MESSAGES + 1 }, (_, i) =>
       i % 2 === 0 ? user(String(i), `رسالة ${i}`) : assistant(String(i), [{ type: "text", text: `رد ${i}` }]),
     );
     const result = await sanitizeAgentMessages({ messages }, tools);
     assert.equal(result.ok, true);
     if (!result.ok) return;
-    assert.ok(result.messages.length <= MAX_HISTORY_MESSAGES);
+    assert.ok(result.messages.length <= AI_AGENT_HISTORY_MAX_MESSAGES);
     assert.equal(result.messages[0].role, "user");
   });
 

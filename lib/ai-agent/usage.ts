@@ -21,7 +21,9 @@ export type TurnMeter = {
   firstVisibleMs: number | null;
   totalMs: number | null;
   agent: ModelTokens;
-  safety: ModelTokens & { level: string | null; timedOut: boolean; retried: boolean; fallback: boolean };
+  // repeated: the level is an abuse card the conversation already showed, so the agent answered
+  // (the usage row keeps the level; the outcome is the agent's)
+  safety: ModelTokens & { level: string | null; timedOut: boolean; retried: boolean; fallback: boolean; repeated: boolean };
   steps: number;
   tools: string[];
   // a provider or server failure (the fixed reply was shown): openai_429, openai_5xx, openai_4xx,
@@ -52,7 +54,17 @@ export function newTurnMeter(): TurnMeter {
     firstVisibleMs: null,
     totalMs: null,
     agent: { model: null, input: 0, cached: 0, output: 0 },
-    safety: { model: null, input: 0, cached: 0, output: 0, level: null, timedOut: false, retried: false, fallback: false },
+    safety: {
+      model: null,
+      input: 0,
+      cached: 0,
+      output: 0,
+      level: null,
+      timedOut: false,
+      retried: false,
+      fallback: false,
+      repeated: false,
+    },
     steps: 0,
     tools: [],
     errorCode: null,

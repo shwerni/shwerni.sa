@@ -3,7 +3,8 @@ import "server-only";
 // shwerni ai agent: the conversation the model reads, made safe first. without saved chats the
 // history lives in the browser; with them (a signed-in account's consent) the server loads it and
 // the page sends only the new message (savedChatBody). either way nothing in it is trusted:
-// - the last MAX_HISTORY_MESSAGES only, starting at a client message
+// - the whole conversation, up to the last AI_AGENT_HISTORY_MAX_MESSAGES, starting at a client
+//   message (the model reads it within AI_AGENT_HISTORY_TOKENS: history.ts)
 // - client messages keep their text only; the new one must be text within MAX_MESSAGE_CHARS
 // - assistant messages keep text, step boundaries and completed parts of this request's tools (its
 //   mode's, toolsForMode) whose input and output pass the tool's schemas (unknown keys dropped);
@@ -16,7 +17,7 @@ import { z } from "zod";
 import { safeValidateUIMessages } from "ai";
 
 // constants
-import { MAX_HISTORY_MESSAGES, MAX_MESSAGE_CHARS } from "@/constants/ai-agent/limits";
+import { AI_AGENT_HISTORY_MAX_MESSAGES, MAX_MESSAGE_CHARS } from "@/constants/ai-agent/limits";
 
 // lib
 import { AGENT_TOOL_NAMES, AGENT_TOOL_SCHEMAS, type AgentToolName } from "@/lib/ai-agent/schemas";
@@ -31,9 +32,10 @@ export type SanitizeResult =
 
 const INVALID = { ok: false, error: "invalid_input" } as const;
 
-// the request body: the transport sends { id, messages } (prepareSendMessagesRequest)
+// the request body: the transport sends { id, messages } (prepareSendMessagesRequest); a saved
+// chat's stored history and its new message come the same way
 const bodySchema = z.object({
-  messages: z.array(z.unknown()).min(1).max(MAX_HISTORY_MESSAGES * 4),
+  messages: z.array(z.unknown()).min(1).max(AI_AGENT_HISTORY_MAX_MESSAGES + 1),
 });
 
 const messageSchema = z.object({
@@ -62,7 +64,7 @@ export const conversationIdSchema = z.string().min(1).max(40).regex(/^[a-z0-9]+$
 const savedChatSchema = z.object({
   conversationId: conversationIdSchema.nullable().optional(),
   message: z.unknown(),
-  opening: z.array(z.unknown()).max(MAX_HISTORY_MESSAGES).optional(),
+  opening: z.array(z.unknown()).max(AI_AGENT_HISTORY_MAX_MESSAGES).optional(),
 });
 export type SavedChatBody = { conversationId: string | null; message: unknown; opening: unknown[] };
 
@@ -148,7 +150,7 @@ export async function sanitizeAgentMessages(body: unknown, tools: AgentTools): P
 
   const allowed = new Set(Object.keys(tools));
   const kept: AgentUIMessage[] = [];
-  for (const raw of parsed.data.messages.slice(-MAX_HISTORY_MESSAGES)) {
+  for (const raw of parsed.data.messages.slice(-AI_AGENT_HISTORY_MAX_MESSAGES)) {
     const message = messageSchema.safeParse(raw);
     if (!message.success) continue;
     const parts = message.data.parts

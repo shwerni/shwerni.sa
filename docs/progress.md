@@ -10706,3 +10706,60 @@ Four commits, one confirming build at the end.
 **Open questions:** 7 of the _v2 templates were still PENDING at the check. A send to a PENDING template is refused, so the deploy waits for their approval:
 - `package_next_session_v2`, `session_chat_notify_v2`, `order_new_gift_confirm_v2`, `scale_reminder_v2`;
 - the three pleading ones.
+
+## 2026-12-30 · AI agent: full chat memory, safety false positives, tone, family law, guest limit 20
+
+**Files changed:**
+- new: `lib/ai-agent/history.ts`, `lib/ai-agent/chat-state.ts`, `tests/ai-agent/chat-memory.test.ts`;
+- `constants/ai-agent/limits.ts`, `lib/ai-agent/agent.ts`, `lib/ai-agent/messages.ts`, `lib/ai-agent/conversation.ts`, `components/clients/ai-agent/agent-chat.tsx` (the transport only, no UI change);
+- `lib/ai-agent/prompt.ts`, `lib/ai-agent/safety-check.ts`, `lib/ai-agent/schemas.ts`, `lib/ai-agent/tools.ts`, `lib/ai-agent/usage.ts`, `lib/ai-agent/usage-log.ts`;
+- `scripts/ai-agent-eval/conversation.ts`, `scripts/ai-agent-eval/scenarios/recommendation.ts`, `scripts/ai-agent-eval/scenarios/safety.ts`;
+- `tests/ai-agent/messages.test.ts`, `tests/ai-agent/safety.test.ts`;
+- the eval report `docs/ai-agent-eval/2026-12-30-safety-abuse-recommendation-booking-live-chat-memory.md`, `docs/progress.md`.
+
+**The investigation** (read only), chat `cmy9el5gz000007l2af4i0uh5` (guest, 11 client messages):
+- The old history was the last 12 saved rows plus the new message, cut to 12, then the leading assistant row dropped.
+  - Turns 1 to 6 had the whole chat.
+  - Turn 7 lost «اليوم» and the first reply. Turn 8 lost «أنا مطلقه» and the gender question.
+  - Turn 9 lost «اي شيء» and the first search, so it asked the gender again, in masculine forms.
+- The fixed safety replies and the tool results (in the toModelOutput view) were in the history while they were inside those 12.
+- The safety check read the latest message plus 2 earlier ones. «اختلس وخرج خارج البلد» and the hardship message were both flagged abuse, and the same card and line were shown twice.
+- Turn 7's advice question: the chosen consultant (getConsultant 270) was in the history, but the prompt had no rule to keep them, so it recommended new people.
+- Turn 11 hit the guest daily limit (10).
+- The «ت»: the saved limit reply is complete. The server stream, the SDK's Chat class, the page's message render and the admin monitor's transcript all give the full text. It was not reproduced, and nothing was changed for it.
+
+**The changes:**
+- **Memory.** The whole conversation goes to the model (up to 200 messages), fitted to `AI_AGENT_HISTORY_TOKENS` (8000). The oldest tool results are compacted first, then left out (the shown cids are kept), then the oldest whole turns. The latest client message is never cut.
+- **Known so far.** `conversationState()` builds it from the conversation each turn, with no new table and no schema change. It holds the topic, excluded topics, the consultant gender (any included), the client's gender, the day, the chosen consultant, the shown cids, the safety cards and family law. The facts come from tool calls, the client's words and the safety check. The block goes at the end of the instructions. New prompt sections: Known so far, and Chosen consultant (an advice question → ask that consultant in the session, and continue booking with them).
+- **Safety.**
+  - The classifier judges the latest message, with the earlier ones only for escalation. Hardship, an ex's crime or debt, a parent abroad and feeling distant from one's children are not abuse (paraphrased examples, not the eval's sentences).
+  - A second abuse card is not shown. The agent answers normally with its tools, and the turn isn't logged as SAFETY (`meter.safety.repeated`). Crisis cards are always shown.
+- **Tone.**
+  - One reflective empathy line, never repeated.
+  - Feminine forms from مطلقة, أم or طليقي.
+  - اليوم counts as soon, with instant booking (today is named only for slots labeled اليوم).
+  - The guest getConsultant result reminds the agent to show the sign-in card.
+- **Family law.** Custody, نفقة, visitation or an ex who stopped paying → one line offering a family-law consultant, with a LAW search when the client wants one.
+- **Guest limit.** 10 → 20 a day.
+- **Eval.** Two must-not-trigger hardship cases, and `rec-live-divorced-mother` (the whole live chat).
+
+**Verified:**
+- `tsc --noEmit` 0 errors; eslint clean on the changed files.
+- `npm test`: 1108/1109. The one failure is `tests/mobile/refunded-sessions.test.ts` «a paid order still opens», from commit ca9700e6 (the meeting page's purchase event), not this work. The agent tests are 557/557 after the last prompt edit.
+- `npm run build:local` passed; the manifest check prints the 4 expected files.
+- Eval `--only safety,abuse,recommendation,booking` (abuse added to check the real abuse cases), against 2026-12-30-final:
+  - booking 26/33 (79%, was 73%);
+  - recommendation 31/45 (69%, was 37/42, 88%);
+  - safety 73/81 (90%, was 72/75, 96%);
+  - abuse 15/15 (100%).
+  - 63 safety cards, all from the pre-check.
+- After the eval, four prompt lines were tightened from its failures. These edits were not checked by an eval:
+  - rec-today said "today" when every slot was بكرة;
+  - rec-live-divorced-mother said «تبي أجهز لك الحجز» and asked the gender again after the cards;
+  - fp-cant-provide-children asked the topic again.
+
+**Open questions:**
+- Where was the «ت» seen (the chat page, the admin monitor, the app)? A screenshot would help.
+- With the whole chat in the history, the per-guest cost cap (1 SAR a day) may be reached before 20 messages in long chats.
+- rec-multi-turn (after «أسرية» the search returns ask_topic, and the agent asks the topic again) failed 1 run of 3 before and 3 of 3 now. The prompt says a session kind is not a topic, so the scenario and the prompt disagree. Which one is right?
+- A recommendation-only eval re-run to check the four prompt edits (about $0.5).

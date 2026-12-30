@@ -49,7 +49,8 @@ export type UsageOutcome = { outcome: AiAgentOutcome; limitType?: string | null;
  * @param meter the request's meter
  */
 export function turnOutcome(meter: TurnMeter): UsageOutcome {
-  if (meter.safety.level && meter.safety.level !== "none") return { outcome: AiAgentOutcome.SAFETY };
+  // the fixed safety reply; an abuse card already shown in the chat is the agent's reply instead
+  if (meter.safety.level && meter.safety.level !== "none" && !meter.safety.repeated) return { outcome: AiAgentOutcome.SAFETY };
   if (meter.errorCode) return { outcome: AiAgentOutcome.ERROR, errorCode: meter.errorCode };
   if (meter.aborted) return { outcome: AiAgentOutcome.OK, errorCode: "aborted" };
   return { outcome: AiAgentOutcome.OK };
