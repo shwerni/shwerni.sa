@@ -359,6 +359,9 @@ export const agentConsultant = z.object({
     .nullable(),
   discountLabel: z.string().max(120).nullable(),
   nextSlot: slot.nullable(),
+  // the next free time is today (riyadh): the only consultants the agent may call free today (cards
+  // saved before it have none)
+  hasSlotToday: z.boolean().optional(),
   profileUrl: z.string().regex(/^\/consultants\/\d+$/),
   // the card's why line, built by code from the matched specialty and the next free time (a search's
   // cards; cards saved before it have none)
@@ -498,6 +501,8 @@ export const getAvailableTimesOutput = z.object({
   // not_found: not a bookable consultant; outside_window: the day isn't in the next 7 days;
   // no_times: nothing free that day
   note: z.enum(["not_found", "outside_window", "no_times"]).nullable(),
+  // the asked day is today: whether it still has a free time (left out for another day)
+  hasSlotToday: z.boolean().optional(),
   // the length and method the signed-in client already wrote in this chat (givenChoices)
   given: z
     .object({

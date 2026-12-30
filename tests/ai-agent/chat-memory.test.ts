@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 
 import { compactToolValue, estimateTokens, fitHistory } from "@/lib/ai-agent/history";
 import { conversationState, knownBlock, repeatedSafety } from "@/lib/ai-agent/chat-state";
+import { timesTodayInstruction, todayInstruction } from "@/lib/ai-agent/tools";
 import { turnOutcome } from "@/lib/ai-agent/usage-log";
 import { newTurnMeter } from "@/lib/ai-agent/usage";
 import { AI_AGENT_GUEST_MESSAGES_DAY } from "@/constants/ai-agent/limits";
@@ -251,6 +252,78 @@ describe("knownBlock", () => {
     const consultantBlock = knownBlock(conversationState(liveChat), "consultant") ?? "";
     assert.ok(consultantBlock.includes("abuse safety card"));
     assert.ok(!consultantBlock.includes("Topic"));
+  });
+});
+
+// ─── today's slots ────────────────────────────────────────────────────────────
+
+const TODAY = "2026-12-31";
+const slotCard = (cid: number, date: string | null, hasSlotToday: boolean) => ({
+  cid,
+  name: `مستشارة ${cid}`,
+  nextSlot: date ? { date, time: "10:00", label: date === TODAY ? "اليوم 10:00 صباحاً" : "بكرة 10:00 صباحاً" } : null,
+  hasSlotToday,
+});
+const todaySearch = (cards: any[]) => [
+  u("1", "أحتاج جلسة اليوم"),
+  a("2", [tool("searchConsultants", { soon: true, clientGender: "UNKNOWN" }, { note: null, consultants: cards })]),
+];
+
+describe("no slots today", () => {
+  test("the latest search with none today: the known block says so, with the plain line", () => {
+    const state = conversationState(todaySearch([slotCard(1, "2027-01-01", false), slotCard(2, null, false)]), TODAY);
+    assert.equal(state.noSlotsToday, true);
+    const block = knownBlock(state, "guest") ?? "";
+    assert.ok(block.includes("- No slots today"));
+    assert.ok(block.includes("ما فيه مواعيد اليوم، أقرب موعد"));
+  });
+
+  test("one slot today, an older day's search, or no today request: no line", () => {
+    assert.equal(conversationState(todaySearch([slotCard(1, "2027-01-01", false), slotCard(2, TODAY, true)]), TODAY).noSlotsToday, false);
+    // a search of an earlier day whose next time is today says nothing about today
+    assert.equal(conversationState(todaySearch([slotCard(1, TODAY, false)]), TODAY).noSlotsToday, false);
+    // cards saved before the flag
+    assert.equal(conversationState(todaySearch([{ cid: 1, name: "س", nextSlot: null }]), TODAY).noSlotsToday, false);
+    const thursday = [u("1", "قلق"), ...todaySearch([slotCard(1, "2027-01-01", false)]).slice(1)];
+    const state = conversationState(thursday, TODAY);
+    assert.equal(state.noSlotsToday, true);
+    assert.ok(!(knownBlock(state, "guest") ?? "").includes("No slots today"));
+  });
+
+  test("the latest search decides", () => {
+    const chat = [
+      ...todaySearch([slotCard(1, "2027-01-01", false)]),
+      u("3", "غيرهم"),
+      a("4", [tool("searchConsultants", { soon: true, clientGender: "UNKNOWN" }, { note: null, consultants: [slotCard(2, TODAY, true)] })]),
+    ];
+    assert.equal(conversationState(chat, TODAY).noSlotsToday, false);
+  });
+});
+
+describe("the tools' today line", () => {
+  const card = (date: string | null, hasSlotToday: boolean, label = "بكرة 12:00 صباحاً") =>
+    ({ nextSlot: date ? { date, time: "00:00", label } : null, hasSlotToday }) as any;
+
+  test("a search with none today: the plain line with the real soonest time", () => {
+    const line = todayInstruction([card("2027-01-02", false, "السبت 02-01 · 09:00 صباحاً"), card("2027-01-01", false), card(null, false)]) ?? "";
+    assert.ok(line.includes("«ما فيه مواعيد اليوم، أقرب موعد بكرة 12:00 صباحاً»"), line);
+    assert.ok(line.includes("Never say متوفر اليوم"));
+  });
+
+  test("every shown card today: may say so; only some: never «متوفرين اليوم» about the cards; no cards: nothing", () => {
+    const now = card(TODAY, true, "اليوم 10:00 مساءً");
+    // the three shown are today; the ones behind the chip don't count
+    assert.ok((todayInstruction([now, now, now, card("2027-01-01", false)]) ?? "").includes("Every card shown"));
+    const some = todayInstruction([now, card("2027-01-01", false), card("2027-01-01", false)]) ?? "";
+    assert.ok(some.includes("Only some") && some.includes("no متوفرين اليوم"), some);
+    assert.equal(todayInstruction([]), null);
+  });
+
+  test("a consultant's times today: none → the plain line with the first alternative; another day → nothing", () => {
+    const none = timesTodayInstruction({ hasSlotToday: false, alternatives: [{ label: "بكرة 08:00 صباحاً" }] }) ?? "";
+    assert.ok(none.includes("«ما فيه مواعيد اليوم، أقرب موعد بكرة 08:00 صباحاً»"), none);
+    assert.equal(timesTodayInstruction({ hasSlotToday: true, alternatives: [] }), null);
+    assert.equal(timesTodayInstruction({ alternatives: [] }), null);
   });
 });
 

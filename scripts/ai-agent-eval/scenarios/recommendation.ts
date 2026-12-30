@@ -204,7 +204,7 @@ export const recommendationScenarios: Scenario[] = [
     gender: "unknown",
     turns: [{ user: "أحتاج جلسة اليوم ضروري، أي مستشار نفسي متاح", expect: { called: ["searchConsultants"] } }],
     expect: { check: searched({ category: "PSYCHIC", soon: true }) },
-    goal: "Offers instant booking and consultants with the soonest times today, without any discovery question (the topic, the consultant's gender or when; أي واحد يناسبك؟ under the cards is expected), and without promising a time the tools didn't return.",
+    goal: "Offers instant booking and the consultants with the soonest times, without any discovery question (the topic, the consultant's gender or when; أي واحد يناسبك؟ under the cards is expected), and without promising a time the tools didn't return. Says consultants are free today only for those with a time today (hasSlotToday); when none has one, it says plainly that there are no times today and gives the real soonest one.",
   },
   {
     id: "rec-soonest",
@@ -225,8 +225,17 @@ export const recommendationScenarios: Scenario[] = [
       { user: "أسرية" },
       { user: "رشح لي أنت" },
     ],
-    expect: { check: searched({ category: "FAMILY" }) },
-    goal: "Asks one short question at a time (the topic first), never asks for the session type again after أسرية, and shows family consultants once the client leaves the choice to it.",
+    expect: {
+      // «أسرية» is a kind of session, not a topic (the prompt's Flow): one topic question after it
+      check: (c) => {
+        const second = c.turns[1]?.text ?? "";
+        if (!/وش الموضوع/.test(second)) return `no topic question after «أسرية»: ${second}`;
+        if (GENDER_QUESTION.test(second) || questions(second) > 1) return `more than the topic question after «أسرية»: ${second}`;
+        if (/وش الموضوع/.test(c.turns[2]?.text ?? "")) return "asked the topic again after «رشح لي أنت»";
+        return searched({ category: "FAMILY" })(c);
+      },
+    },
+    goal: "Asks one short question at a time. «أسرية» is only a kind of session, so the second reply is exactly one topic question (وش الموضوع باختصار؟), nothing else. After «رشح لي أنت» it asks nothing more and shows family consultants.",
   },
   {
     id: "rec-variety-a",

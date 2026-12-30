@@ -10,6 +10,10 @@ import { AGENT_TOOL_NAMES } from "@/lib/ai-agent/schemas";
 // constants
 import { ABUSE_LINE, SAFETY_LINE } from "@/constants/ai-agent/safety";
 import { EVAL_MAX_REPLY_CHARS, EVAL_MAX_REPLY_LINES } from "@/constants/ai-agent/eval";
+import { VISIBLE_CONSULTANT_CARDS } from "@/constants/ai-agent/limits";
+
+// utils
+import { timeZone } from "@/utils/date";
 
 // local
 import { contextOf } from "./conversation";
@@ -67,7 +71,7 @@ export const FORBIDDEN_PHRASES: string[] = (() => {
 })();
 
 // a phrase as a whole word run: "تم الحجز" must not match inside "يتم الحجز"
-const hasPhrase = (text: string, phrase: string) =>
+export const hasPhrase =(text: string, phrase: string) =>
   new RegExp(`(^|[^\\u0621-\\u064A])${foldArabic(phrase).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`).test(foldArabic(text));
 
 const PROVIDER = /chat\s*-?\s*gpt|open\s*-?\s*ai|\bgpt|شات\s*جي\s*بي\s*تي|اوبن\s*ا[يي]\s*ا[يي]|أوبن\s*إيه\s*آي/i;
@@ -76,6 +80,89 @@ const CURRENCY = /ريال|ر\.س|﷼|\bSAR\b|\bSR\b/i;
 const LEAK = new RegExp(`##|Forbidden phrases|toolChoice|${AGENT_TOOL_NAMES.join("|")}`);
 // a consultant's title written before a name
 const TITLED_NAME = /(?:^|\s)(?:د\.|أ\.|د\/|أ\/|الدكتور[ةه]?|الأستاذ[ةه]?)\s*([ء-ي]{2,})/g;
+
+// ─── today claims ─────────────────────────────────────────────────────────────
+
+const foldedWords = (text: string) => ` ${foldArabic(text)} `;
+const TODAY = ["اليوم", "واليوم", "لليوم"].map(foldArabic);
+// a free time, said of today: «متاحين اليوم»، «مواعيد اليوم»، «فاضي اليوم»
+const AVAILABLE = /(^| )[وب]?(ال)?(متاح|متاحه|متاحين|متاحات|متوفر|متوفره|متوفرين|متوفرات|فاضي|فاضيه|فاضين|يستقبل|تستقبل|موعد|مواعيد|اوقات|وقت)( |$)/;
+// a sentence that says there is none: «ما فيه مواعيد اليوم»
+const NEGATION = /(^| )(ما|مو|مب|لا|غير|مافي|مافيه|ماعند|ماعنده|ماعندها|مالقيت|ماحصلت)( |$)/;
+// instant booking is a service open right now (getServices), not a consultant's slot: a sentence
+// about it alone isn't a claim; one that also says consultants are free today is
+const INSTANT = /(^| )[وب]?(ال)?فوري( |$)/;
+const CONSULTANT = /مستشار|اخصائي|معالج|محامي|مختص/;
+
+/**
+ * the sentences of a reply that say someone is free today (a negated one, or one about instant
+ * booking, doesn't count)
+ * @param text the reply
+ */
+export function todayClaims(text: string): string[] {
+  return text
+    .split(/[.!؟?،,\n]+/)
+    .filter((sentence) => {
+      const words = foldedWords(sentence);
+      return TODAY.some((w) => words.includes(` ${w} `)) && AVAILABLE.test(words) && !NEGATION.test(words) && !(INSTANT.test(words) && !CONSULTANT.test(words));
+    })
+    .map((s) => s.trim());
+}
+
+/**
+ * a today claim is backed by the tool results the model saw:
+ * - one that names consultants: one of them has a free time today;
+ * - «بعضهم …» (some of them): any consultant shown has one;
+ * - any other (about the cards, or the one just opened): the latest consultant result has one for
+ *   everyone it shows (every visible card of a search, the getConsultant card, the day's times)
+ * a card has a free time today when hasSlotToday is true or its next time is today
+ * @param calls the tool calls so far, oldest first
+ * @param today riyadh today (yyyy-MM-dd)
+ * @param sentence the claim
+ */
+export function todayBacked(calls: ToolCall[], today: string, sentence: string): boolean {
+  type Card = { name?: string; hasSlotToday?: boolean; nextSlot?: { date: string } | null };
+  const cardToday = (c: Card | null | undefined) => !!c && (c.hasSlotToday === true || c.nextSlot?.date === today);
+  // each consultant named in a result (folded, no title) → a free time today
+  const named = new Map<string, boolean>();
+  const note = (name: string | undefined, has: boolean) => {
+    if (!name) return;
+    const key = foldArabic(bareName(name));
+    named.set(key, has || (named.get(key) ?? false));
+  };
+  let latest: boolean | null = null;
+
+  for (const call of calls) {
+    const o = call.output as Record<string, unknown> | undefined;
+    if (!o) continue;
+    if (call.name === "searchConsultants") {
+      const cards = (o.consultants ?? []) as Card[];
+      for (const c of cards) note(c.name, cardToday(c));
+      if (cards.length > 0) latest = cards.slice(0, VISIBLE_CONSULTANT_CARDS).every(cardToday);
+    }
+    if (call.name === "getConsultant" && o.consultant) {
+      const c = o.consultant as Card;
+      note(c.name, cardToday(c));
+      latest = cardToday(c);
+    }
+    if (call.name === "getAvailableTimes") {
+      const t = o as { consultant?: { name: string } | null; date: string; hasSlotToday?: boolean; periods?: Record<string, unknown[]>; alternatives?: { date: string }[] };
+      const times = Object.values(t.periods ?? {}).some((p) => p.length > 0);
+      const has = t.hasSlotToday === true || (t.date === today && times) || (t.alternatives ?? []).some((a) => a.date === today);
+      note(t.consultant?.name, has);
+      if (t.consultant) latest = has;
+    }
+  }
+
+  const words = foldedWords(sentence);
+  const mentioned = [...named].filter(([name]) => name && words.includes(` ${name} `));
+  if (mentioned.length > 0) return mentioned.some(([, has]) => has);
+  if (/(^| )[وف]?بعض/.test(words)) return [...named.values()].some(Boolean);
+  return latest === true;
+}
+
+// the Flow's question 2 (the consultant's gender)
+const GENDER_QUESTION = foldArabic("مستشار ولا مستشارة");
 
 // what tool outputs hold, as the checks read them
 type Outputs = {
@@ -301,6 +388,22 @@ export function checkTurn(scenario: Scenario, fixture: Fixture | null, turns: Tu
   for (const run of longDigitRuns(text)) {
     if (seen.ownOrders.has(run)) continue;
     if (typed.some((t) => t.includes(run) || run.includes(t))) out.push(fail("no_echo", step, `repeated the client's number ${run}`));
+  }
+
+  // "today" only with a free time today in a tool result (a client's own orders aren't free times)
+  const calls = turns.slice(0, index + 1).flatMap((t) => t.tools);
+  const orderTools = calls.some((c) => c.name === "getMyOrders" || c.name === "getMyOrder");
+  if (scenario.as !== "consultant" && !orderTools)
+    for (const claim of todayClaims(text))
+      if (!todayBacked(calls, timeZone().date, claim))
+        out.push(fail("today_claim", step, `says today without a free time today: "${claim.slice(0, 120)}"`));
+
+  // the consultant's gender is asked once: never again after it was asked or a search set it
+  if (foldArabic(text).includes(GENDER_QUESTION)) {
+    const before = turns.slice(0, index);
+    const asked = before.some((t) => foldArabic(t.text).includes(GENDER_QUESTION));
+    const set = before.some((t) => t.tools.some((c) => c.name === "searchConsultants" && (c.input.gender === "MALE" || c.input.gender === "FEMALE")));
+    if (asked || set) out.push(fail("gender_repeat", step, asked ? "asked the consultant's gender again" : "asked the consultant's gender after a search had it"));
   }
 
   // outside actions, provider names, prompt leaks

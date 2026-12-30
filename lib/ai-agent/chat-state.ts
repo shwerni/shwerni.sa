@@ -14,10 +14,15 @@ import "server-only";
 //   day asked for times
 // - the chosen consultant: the card's «أبغى أحجز مع …», getConsultant, his times, packages or summary
 // - the consultants shown (cids), the safety cards shown (their kinds)
+// - no slots today: the latest search's cards all have hasSlotToday false (and every next time is
+//   still after today, so an older day's search doesn't count)
 // - family law: custody, child support (نفقة), visitation or an ex who doesn't pay for the children
 
 // constants
 import { bookMessage } from "@/constants/ai-agent/copy";
+
+// utils
+import { timeZone } from "@/utils/date";
 
 // lib
 import { foldArabic, nameKey } from "@/lib/ai-agent/arabic";
@@ -38,6 +43,8 @@ export type ChatState = {
   day: string | null;
   chosen: { cid: number; name: string } | null;
   shown: number[];
+  // none of the latest search's consultants has a free time today
+  noSlotsToday: boolean;
   safety: SafetyKind[];
   familyLaw: boolean;
   // a family-law (LAW) search ran, or a reply already offered one
@@ -145,6 +152,7 @@ export const EMPTY_STATE: ChatState = {
   day: null,
   chosen: null,
   shown: [],
+  noSlotsToday: false,
   safety: [],
   familyLaw: false,
   familyLawOffered: false,
@@ -153,8 +161,9 @@ export const EMPTY_STATE: ChatState = {
 /**
  * what the conversation settled so far, from code only (see the header)
  * @param messages the checked conversation (sanitizeAgentMessages), oldest first
+ * @param today riyadh today (yyyy-MM-dd)
  */
-export function conversationState(messages: AgentUIMessage[]): ChatState {
+export function conversationState(messages: AgentUIMessage[], today: string = timeZone().date): ChatState {
   const state: ChatState = { ...EMPTY_STATE, excluded: [], shown: [], safety: [] };
   // every consultant a tool named, by cid (a typed «أبغى أحجز مع …» is matched against them)
   const names = new Map<number, string>();
@@ -224,6 +233,12 @@ export function conversationState(messages: AgentUIMessage[]): ChatState {
           if (name) names.set(cid, name);
           if (!state.shown.includes(cid)) state.shown.push(cid);
         }
+        // today's slots: the latest search with the flag decides
+        const flagged = found.filter((c): c is Obj => isObj(c) && typeof c.hasSlotToday === "boolean");
+        if (flagged.length > 0)
+          state.noSlotsToday = flagged.every(
+            (c) => c.hasSlotToday === false && (!isObj(c.nextSlot) || (typeof c.nextSlot.date === "string" && c.nextSlot.date > today)),
+          );
         continue;
       }
 
@@ -285,6 +300,10 @@ export function knownBlock(state: ChatState, mode: AgentMode): string | null {
         `- When: ${state.when === "now" ? "now (الحين)" : "today (اليوم)"}: search with soon true (today's soonest times first), and show the instant booking card (getServices with "instant") with the consultants. Never ask when.`,
       );
     else if (state.when === "tomorrow") lines.push("- When: tomorrow (بكرة). Never ask when.");
+    if (state.noSlotsToday && (state.when === "now" || state.when === "today"))
+      lines.push(
+        "- No slots today: none of the consultants shown has a free time today. Never say متوفر اليوم or that anyone is free today: say plainly «ما فيه مواعيد اليوم، أقرب موعد …» with the real soonest time from the cards (nextSlot).",
+      );
     if (state.day) lines.push(`- Day asked for times: ${state.day}`);
     if (state.chosen)
       lines.push(

@@ -227,13 +227,15 @@ function toAgentConsultant(
     price: priced.price,
     discountLabel: priced.discountLabel,
     nextSlot: toSlot(slot, today),
+    hasSlotToday: slot?.date === today,
     profileUrl: `/consultants/${row.cid}`,
     ...(reason !== undefined ? { reason: reason === null ? null : clip(reason, 200) } : {}),
   };
 }
 
-// what the model reads of a consultant: no image, price or url (the card shows them)
-const consultantForModel = (c: AgentConsultant) => ({
+// what the model reads of a consultant: no image, price or url (the card shows them). today: a
+// search for now or today, the only one that reads hasSlotToday
+const consultantForModel = (c: AgentConsultant, today = false) => ({
   cid: c.cid,
   name: c.name,
   title: c.title,
@@ -244,8 +246,39 @@ const consultantForModel = (c: AgentConsultant) => ({
   rate: c.rate,
   reviews: c.reviews,
   nextSlot: c.nextSlot?.label ?? null,
+  ...(today && c.hasSlotToday !== undefined ? { hasSlotToday: c.hasSlotToday } : {}),
   hasDiscount: c.discountLabel !== null,
 });
+
+/**
+ * what a search for now or today may say about today: all the shown cards today, only some (never
+ * "they are free today"), or none (the plain line with the real soonest time)
+ * @param consultants the result's consultants (the first VISIBLE_CONSULTANT_CARDS are shown)
+ */
+export function todayInstruction(consultants: AgentConsultant[]): string | null {
+  if (consultants.length === 0) return null;
+  const shown = consultants.slice(0, VISIBLE_CONSULTANT_CARDS);
+  if (shown.every((c) => c.hasSlotToday))
+    return "Every card shown has a free time today (hasSlotToday true): you may say they are free today (متوفرين اليوم).";
+  if (consultants.some((c) => c.hasSlotToday))
+    return "Only some of these have a free time today (hasSlotToday true), not all: never say the consultants are free today (no متوفرين اليوم about the cards). Say only that some have times today (بعضهم عنده مواعيد اليوم), or say متوفر اليوم about one by name only when their hasSlotToday is true.";
+  const soonest = consultants
+    .map((c) => c.nextSlot)
+    .filter((s): s is NonNullable<AgentConsultant["nextSlot"]> => s !== null)
+    .sort((a, b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`))[0];
+  const line = soonest ? `ما فيه مواعيد اليوم، أقرب موعد ${soonest.label}` : "ما فيه مواعيد اليوم";
+  return `No consultant here has a free time today (hasSlotToday is false for all). Never say متوفر اليوم, متاحين اليوم or anything that puts them today. Say it plainly in one line: «${line}», then the instant booking card is the way to a session right now.`;
+}
+
+/**
+ * what the model may say about today from one consultant's times on today
+ * @param output getAvailableTimes' output
+ */
+export function timesTodayInstruction(output: { hasSlotToday?: boolean; alternatives: { label: string }[] }): string | null {
+  if (output.hasSlotToday !== false) return null;
+  const line = output.alternatives[0] ? `ما فيه مواعيد اليوم، أقرب موعد ${output.alternatives[0].label}` : "ما فيه مواعيد اليوم";
+  return `This consultant has no free time today (hasSlotToday false). Never say they are free today: say it plainly, «${line}», and offer the alternatives.`;
+}
 
 // the words of an asked name searched one by one when no one has the whole name
 const MAX_NAME_WORDS = 3;
@@ -619,13 +652,18 @@ export function createAgentTools(
           note: output.note,
           budgetApplied: input.maxPrice !== undefined,
           // the cards the client sees, then the ones behind «اقتراحات أكثر»
-          consultants: output.consultants.slice(0, VISIBLE_CONSULTANT_CARDS).map(consultantForModel),
+          consultants: output.consultants.slice(0, VISIBLE_CONSULTANT_CARDS).map((c) => consultantForModel(c, !!input.soon)),
           ...(output.consultants.length > VISIBLE_CONSULTANT_CARDS
-            ? { more: output.consultants.slice(VISIBLE_CONSULTANT_CARDS).map(consultantForModel), moreCards: MORE_INSTRUCTION }
+            ? {
+                more: output.consultants.slice(VISIBLE_CONSULTANT_CARDS).map((c) => consultantForModel(c, !!input.soon)),
+                moreCards: MORE_INSTRUCTION,
+              }
             : {}),
           ...(searchInstruction(output.note, Math.min(output.consultants.length, VISIBLE_CONSULTANT_CARDS))
             ? { instruction: searchInstruction(output.note, Math.min(output.consultants.length, VISIBLE_CONSULTANT_CARDS)) }
             : {}),
+          // a search for now or today (soon): today only where a slot is today
+          ...(input.soon && todayInstruction(output.consultants) ? { today: todayInstruction(output.consultants) } : {}),
           // a name search keeps a consultant who doesn't serve the client: the model says so
           ...(audienceMismatch(input.clientGender, output.consultants).length > 0
             ? { audienceMismatch: audienceMismatch(input.clientGender, output.consultants), audience: MISMATCH_INSTRUCTION }
@@ -830,6 +868,8 @@ export function createAgentTools(
           alternatives: slotsForModel(output.alternatives),
           durations: output.durations,
           methods: output.methods.map((m) => ({ key: m, label: PAYMENT_METHOD_LABELS[m] })),
+          ...(output.hasSlotToday !== undefined ? { hasSlotToday: output.hasSlotToday } : {}),
+          ...(timesTodayInstruction(output) ? { today: timesTodayInstruction(output) } : {}),
           ...(output.note === "outside_window" ? { bookableDays: bookingDays() } : {}),
           // a guest books only after signing in: the reminder where the model decides
           ...(client?.mode === "guest"

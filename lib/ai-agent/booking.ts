@@ -194,6 +194,8 @@ export async function agentAvailableTimes(input: TimesInput): Promise<TimesOutpu
     requested,
     alternatives,
     note: all.length === 0 ? "no_times" : null,
+    // only a day that is today says whether today has a free time
+    ...(input.date === timeZone().date ? { hasSlotToday: all.length > 0 } : {}),
   };
 }
 
