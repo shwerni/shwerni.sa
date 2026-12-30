@@ -120,8 +120,8 @@ const SessionPick = ({ order, program, session, remaining }: Props) => {
       {/* prepaid */}
       <p className="max-w-3xl w-11/12 mx-auto p-4 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-700 text-center text-base font-semibold">
         {program
-          ? "هذه الجلسة مدفوعة ضمن برنامجك، اختر الموعد فقط ولن تدفع أي مبلغ"
-          : "هذه الجلسة مدفوعة ضمن باقتك، اختر الموعد فقط ولن تدفع أي مبلغ"}
+          ? "هذي الجلسة مدفوعة من ضمن برنامجك، بس اختر الموعد وما راح تدفع شي."
+          : "هذي الجلسة مدفوعة من ضمن باقتك، بس اختر الموعد وما راح تدفع شي."}
       </p>
       {/* the session */}
       <div className="max-w-3xl w-11/12 p-5 mx-auto border border-border/40 rounded-xl shadow-sm">

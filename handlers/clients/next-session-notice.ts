@@ -24,7 +24,7 @@ export const NEXT_SESSION_MAX_PER_RUN = 25;
 export type NextSessionNoticeRun = { sent: number; failed: number; retry: number };
 
 /**
- * the package next-session notices (package_next_session_v1), from the reschedule cron: one per
+ * the package next-session notices (package_next_session_v2), from the reschedule cron: one per
  * completed session, whichever way it was marked done. each is claimed first (one run only, even
  * when two overlap), and the claim is kept, so a session reset and marked done again isn't
  * notified twice. a refusal is logged and retried for NEXT_SESSION_RETRY_MS. never throws

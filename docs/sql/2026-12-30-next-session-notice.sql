@@ -8,7 +8,7 @@
 --      a session marked done between B and the deploy is notified at launch (it's a new one)
 --   3. only then deploy the code that uses the column: once the generated client knows it, every
 --      meeting query without a `select` reads it, and fails until it exists
---   4. and only once package_next_session_v1 is APPROVED in meta: a refused send is retried for
+--   4. and only once package_next_session_v2 is APPROVED in meta: a refused send is retried for
 --      2 hours after the session was marked done, then given up
 
 -- ---------- A. what `prisma db push` runs (for review; don't run it by hand) ----------

@@ -290,7 +290,7 @@ export const notificationPackageNextSession = (
   remaining: number,
   next: number,
 ) =>
-  sendWhatsappTemplate(phone, "package_next_session_v1", {
+  sendWhatsappTemplate(phone, "package_next_session_v2", {
     text: [name, completed, consultant, oid, remaining],
     url: [`${encryptionDigitsToUrl(oid)}?session=${next}`],
   });

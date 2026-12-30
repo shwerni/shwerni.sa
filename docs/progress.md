@@ -10660,3 +10660,22 @@ Four commits, one confirming build at the end.
 **Verified:** `tsc --noEmit` 0 errors.
 
 **Open questions:** the rest of "Changes to step 2" and the full `pleading_quoted_v2` text weren't in this session.
+
+## 2026-12-30 · Ten client templates in Saudi dialect; the next-session flow on v2
+
+**Files changed:** `lib/notifications/site.ts`, `handlers/clients/next-session-notice.ts`, `components/clients/sub-pages/sessions/sessions.tsx`, `lib/api/whatsapp/logic.ts`, `prisma/models/reservation.prisma` (a comment), `docs/sql/2026-12-30-next-session-notice.sql` (a comment), `docs/progress.md`.
+
+- **Meta (WABA 490361330837946), ten new templates.** All are ar + UTILITY with Ziad's text and the footer «شاورني · shwerni.sa». Meta accepted all ten as PENDING and UTILITY:
+  - `package_next_session_v2`, `session_chat_notify_v2`, `rescheduling_confirmed_v2`, `order_new_gift_confirm_v2`, `freesession_new_client_v2`;
+  - `order_invoice_v2`, whose document sample is a blank one-page PDF built in the script and uploaded through the app's resumable upload;
+  - `scale_reminder_v2`, `pleading_request_received_v2`, `pleading_quoted_v2`, `pleading_chat_notify_v2`.
+  - No existing template was changed, and nothing was sent.
+- **The code.** Only the next-session flow moves:
+  - the cron sends `package_next_session_v2` (same fields and link as v1);
+  - the prepaid line: «هذي الجلسة مدفوعة من ضمن باقتك، بس اختر الموعد وما راح تدفع شي.» (with «برنامجك» for a program);
+  - the meeting-link line: «باقي جلسات باقتك مدفوعة، وبنرسل لك رابط اختيار الموعد بعد كل جلسة.»
+  - The other nine v2 templates aren't used by the code yet.
+
+**Verified:** `tsc --noEmit` 0 errors. The SQL isn't applied.
+
+**Open questions:** the deploy waits for `package_next_session_v2` to be APPROVED, then the push, B, and the deploy.
