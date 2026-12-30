@@ -10643,3 +10643,20 @@ Four commits, one confirming build at the end.
 - **Order of the launch:** `prisma db push`, then B, then the deploy. Before the column exists, every meeting query without a `select` fails.
 - **`tests/mobile/refunded-sessions.test.ts` › "a paid order still opens"** fails since ca9700e: the meeting page returns a fragment (with `PurchaseEvent`), and the test expects `Meetings`.
 - **App package orders** get the whatsapp too (there's no next-session flow in the app; the link is the website's). None in the last 60 days.
+
+## 2026-12-30 · /sessions link messages: Ziad's wording; the schema diff
+
+**Files changed:** `components/clients/sub-pages/sessions/session-notice.tsx`, `docs/progress.md`.
+
+- **The link messages, Ziad's wording:**
+  - invalid or unpaid: «ما قدرنا نفتح رابط الجلسة» / «الرابط غير صحيح أو الطلب ما اندفع. تواصل معنا على الواتساب ونساعدك.», button «تواصل معنا على الواتساب»;
+  - all booked: «كل جلساتك محجوزة» / «حجزت كل جلسات طلبك (N من N)، وما باقي جلسات ثانية.»;
+  - booked: «الجلسة رقم X محجوزة من قبل» / «موعدها: …»;
+  - skipped: «ما تقدر تحجز الجلسة رقم X الحين» / «الجلسة الجاية لك هي رقم Y، احجزها أول.»;
+  - the button «احجز الجلسة رقم Y», and «برنامجك» on a program's prepaid line, unchanged.
+- **`prisma migrate diff`** (read-only, `--from-config-datasource --to-schema prisma/`): the live database differs from the schema only by `ALTER TABLE "meetings" ADD COLUMN "nextSessionNoticeAt" TIMESTAMP(3);`. So `prisma db push` would change nothing else. Nothing was applied.
+- **`pleading_quoted_v2`** isn't in meta (read-only check). It wasn't created here.
+
+**Verified:** `tsc --noEmit` 0 errors.
+
+**Open questions:** the rest of "Changes to step 2" and the full `pleading_quoted_v2` text weren't in this session.

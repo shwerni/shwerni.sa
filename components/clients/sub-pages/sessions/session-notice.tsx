@@ -25,7 +25,7 @@ export function SessionLinkNotice(props: Props) {
   // the button: the next session to book, or whatsapp support
   const action =
     props.kind === "invalid"
-      ? { href: SUPPORT_WHATSAPP, label: "تواصل مع الدعم عبر واتساب", external: true }
+      ? { href: SUPPORT_WHATSAPP, label: "تواصل معنا على الواتساب", external: true }
       : (props.kind === "booked" || props.kind === "skipped") && props.next && props.nextLink
         ? { href: props.nextLink, label: `احجز الجلسة رقم ${props.next}`, external: false }
         : null;
@@ -56,23 +56,23 @@ function noticeText(props: Props): { title: string; text: string } {
   switch (props.kind) {
     case "invalid":
       return {
-        title: "تعذّر فتح رابط الجلسة",
-        text: "الرابط غير صحيح أو الطلب غير مدفوع. تواصل معنا عبر واتساب وسنساعدك.",
+        title: "ما قدرنا نفتح رابط الجلسة",
+        text: "الرابط غير صحيح أو الطلب ما اندفع. تواصل معنا على الواتساب ونساعدك.",
       };
     case "complete":
       return {
-        title: "تم حجز جميع الجلسات",
-        text: `جميع جلسات طلبك محجوزة (${props.sessionCount} من ${props.sessionCount})، ولا توجد جلسة أخرى لحجزها.`,
+        title: "كل جلساتك محجوزة",
+        text: `حجزت كل جلسات طلبك (${props.sessionCount} من ${props.sessionCount})، وما باقي جلسات ثانية.`,
       };
     case "booked":
       return {
-        title: `الجلسة رقم ${props.session} محجوزة بالفعل`,
+        title: `الجلسة رقم ${props.session} محجوزة من قبل`,
         text: `موعدها: ${props.label}`,
       };
     case "skipped":
       return {
-        title: `لا يمكن حجز الجلسة رقم ${props.session} الآن`,
-        text: `الجلسة التالية في طلبك هي الجلسة رقم ${props.next}، احجزها أولًا.`,
+        title: `ما تقدر تحجز الجلسة رقم ${props.session} الحين`,
+        text: `الجلسة الجاية لك هي رقم ${props.next}، احجزها أول.`,
       };
   }
 }
