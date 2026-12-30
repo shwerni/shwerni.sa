@@ -6,7 +6,6 @@ import { notFound, redirect } from "next/navigation";
 
 // components
 import { AgentChat } from "@/components/clients/ai-agent/agent-chat";
-import { AgentVisitMark } from "@/components/clients/ai-agent/agent-visit-mark";
 
 // lib
 import { sessionUser } from "@/lib/auth/guards";
@@ -55,8 +54,6 @@ interface Props {
 export default function ShwerniAiAgentPage({ searchParams }: Props) {
   return (
     <>
-      {/* opened: the home page's promo never shows again on this device */}
-      <AgentVisitMark />
       <Suspense fallback={null}>
         <PreviewGate searchParams={searchParams} />
       </Suspense>
