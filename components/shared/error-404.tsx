@@ -1,4 +1,5 @@
 // React & Next
+import Link from "next/link";
 import Image from "next/image";
 
 // components
@@ -22,8 +23,8 @@ const Error404 = () => {
         <h3 className="text-theme-700 text-3xl text-center font-medium">
           يبدو أن هناك خطأ...
         </h3>
-        <Button variant="primary" size="lg" className="w-full">
-          العودة للصفحة الرئيسة
+        <Button asChild variant="primary" size="lg" className="w-full">
+          <Link href="/">العودة للصفحة الرئيسة</Link>
         </Button>
       </div>
     </div>

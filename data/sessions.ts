@@ -56,8 +56,8 @@ export type NextSessionOrder = NonNullable<Awaited<ReturnType<typeof getOrderFor
 
 /**
  * the next-session page's order (/sessions/[id]): only what the page checks and shows. the
- * payment is its state only: the cost and method come from orderPaymentForViewer (on a gift
- * order, only for its payer). the meetings in the order getReservationByOid gave them
+ * payment is its state only (the page shows no cost or method: the sessions are prepaid). the
+ * meetings by session number
  * @param oid the order
  */
 export const getOrderForSessionPage = async (oid: number) => {
@@ -73,7 +73,10 @@ export const getOrderForSessionPage = async (oid: number) => {
         consultant: { select: { name: true } },
         program: { select: { title: true } },
         payment: { select: { payment: true } },
-        meeting: { select: { date: true, time: true, duration: true } },
+        meeting: {
+          select: { session: true, date: true, time: true, duration: true },
+          orderBy: { session: "asc" },
+        },
       },
     });
   } catch {

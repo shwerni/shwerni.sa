@@ -13,6 +13,9 @@ import { subDays, subMinutes, format } from "date-fns";
 // data
 import { checkReschedule } from "@/data/reschedule";
 
+// handlers
+import { sendPackageNextSessionNotices } from "@/handlers/clients/next-session-notice";
+
 // lib
 import { isCronRequest } from "@/lib/api/routes/cron-auth";
 
@@ -29,6 +32,10 @@ export async function GET(req: Request) {
   // guard
   if (!isAuthorized(req))
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+
+  // the package next-session notices (done sessions, however they were marked done). never throws,
+  // and runs before the check below, which returns early when no meeting is due
+  const nextSession = await sendPackageNextSessionNotices();
 
   try {
     const { iso: now, date: today } = timeZone();
@@ -66,7 +73,7 @@ export async function GET(req: Request) {
     });
 
     // no meetings to process
-    if (!meetings.length) return NextResponse.json({ notified: [], count: 0 });
+    if (!meetings.length) return NextResponse.json({ notified: [], count: 0, nextSession });
 
     // exact per-meeting threshold filter (Prisma pre-filter over-fetches intentionally)
     const due = meetings.filter((meeting) => {
@@ -83,7 +90,7 @@ export async function GET(req: Request) {
     });
 
     // no meetings past threshold
-    if (!due.length) return NextResponse.json({ notified: [], count: 0 });
+    if (!due.length) return NextResponse.json({ notified: [], count: 0, nextSession });
 
     // fire all notifications concurrently — allSettled never throws
     const results = await Promise.allSettled(
@@ -109,6 +116,7 @@ export async function GET(req: Request) {
       notified,
       count: notified.length,
       ...(failed.length && { failed, failedCount: failed.length }),
+      nextSession,
     });
   } catch {
     return NextResponse.json(

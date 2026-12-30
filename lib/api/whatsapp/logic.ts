@@ -88,7 +88,11 @@ async function handleButtonReply(from: string, action: string, data: string) {
     if (!meeting) return;
     await sendWhatsappText(
       from,
-      `تفضل رابط الجلسة #${meeting.orderId} \nاحرص على الدخول في الوقت المحدد، نحن بانتظارك بكل ود 🌸⏰😊.\n${meeting.url}`,
+      `تفضل رابط الجلسة #${meeting.orderId} \nاحرص على الدخول في الوقت المحدد، نحن بانتظارك بكل ود 🌸⏰😊.\n${meeting.url}` +
+        // a paid package with sessions not booked yet (the client's answer only)
+        ("packageSessionsLeft" in meeting && meeting.packageSessionsLeft
+          ? "\nباقي جلسات باقتك مدفوعة، وسنرسل لك رابط اختيار الموعد بعد كل جلسة."
+          : ""),
     );
     return;
   }

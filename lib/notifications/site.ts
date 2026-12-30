@@ -278,6 +278,23 @@ export const notificationPickNewSession = async (
   );
 };
 
+// package next session: after a completed session, the link to pick the next one (prepaid in the
+// package). the link is the /sessions page's own (the encrypted oid and the session number). the
+// result goes back to the cron, which logs a refusal and may retry
+export const notificationPackageNextSession = (
+  phone: string,
+  name: string,
+  completed: number,
+  consultant: string,
+  oid: number,
+  remaining: number,
+  next: number,
+) =>
+  sendWhatsappTemplate(phone, "package_next_session_v1", {
+    text: [name, completed, consultant, oid, remaining],
+    url: [`${encryptionDigitsToUrl(oid)}?session=${next}`],
+  });
+
 // new program session confirm notification
 export const notificationSessionConfirm = async (
   oid: number,

@@ -10615,3 +10615,31 @@ Four commits, one confirming build at the end.
 **Open questions**
 
 - **An instant order put on HOLD and marked PAID by an admin more than 60 minutes later** gets no event on the meeting page. Its `paidAt` is the moment of the hold.
+
+## 2026-12-30 · Package next session: the automatic message, the /sessions page, the meeting-link reply
+
+**Files changed:** `prisma/models/reservation.prisma`, `utils/next-session.ts` (new), `data/next-session-notice.ts` (new), `handlers/clients/next-session-notice.ts` (new), `lib/notifications/site.ts`, `app/api/cron/reschedule/route.ts`, `data/sessions.ts`, `app/(pages)/(site)/(features)/sessions/[id]/page.tsx`, `components/clients/sub-pages/sessions/sessions.tsx`, `components/clients/sub-pages/sessions/session-notice.tsx` (new), `components/shared/error-404.tsx`, `data/meetings.ts`, `lib/api/whatsapp/logic.ts`, `tests/next-session/notice.test.ts` (new), `tests/next-session/page-state.test.ts` (new), `docs/sql/2026-12-30-next-session-notice.sql` (new), `docs/progress.md`.
+
+- **Why.** Package clients got no next-session message at all. `program_session_select` can't be sent: `meetingDone` calls `checkProgramNextSession` only for non-MULTIPLE orders, which it then refuses, and it sends only for programs. It stays as it is.
+- **The message: `package_next_session_v1` (ar, UTILITY, approved).**
+  - The reschedule cron (every 15 minutes) runs `sendPackageNextSessionNotices` first, so a session counts however it was marked done (whatsapp, site, dashboard, app).
+  - A session is due (`nextSessionNotice`) when the order is a PAID package (MULTIPLE, no program), the session is done and is the latest booked one, no booked session is pending, and sessions remain unbooked.
+  - The fields: the client's name, the completed session, the consultant, the oid, the unbooked sessions left. The button is the /sessions link (`<encrypted oid>?session=<booked + 1>`).
+  - Once: the new nullable `meetings.nextSessionNoticeAt` is claimed with a conditional update, so two overlapping runs send once. It's never cleared once kept, so a session reset and marked done again isn't notified twice.
+  - A refusal is logged (oid, session, code) and given back to the next run while the session's latest DONE log is under 2 hours old (about 8 tries), then kept as given up. At most 25 sends a run.
+- **The /sessions page.**
+  - The pick screen: «هذه الجلسة مدفوعة ضمن باقتك، اختر الموعد فقط ولن تدفع أي مبلغ» (a program order reads «برنامجك»). The order number, the consultant, «الجلسة N من M» and the sessions left. No cost, no payment method, no date row (it showed session 1's date). The typo «الجلسىة» is fixed. A ref keeps a double click to one confirm.
+  - No more 404s: an invalid link or an unpaid order (explanation + whatsapp support), a booked session (its date, and the next one's button while one is left), every session booked, a skipped number (the next session's button). A link with no session number opens the next session.
+  - The booking checks are unchanged on the server (`pickNextSession`: PAID, MULTIPLE, booked + 1 ≤ sessionCount, the lock, the unique orderId + session).
+- **`error-404.tsx`:** its home button is a link to `/`.
+- **The meeting-link reply:** a paid package with sessions not booked gets one more line, «باقي جلسات باقتك مدفوعة، وسنرسل لك رابط اختيار الموعد بعد كل جلسة.». Payloads, the webhook and the review flow are unchanged.
+- **The column isn't in the database.** `docs/sql/2026-12-30-next-session-notice.sql`: A (what `prisma db push` runs) and B (every done session marked handled). Not applied.
+- **Dry run** (read-only, counts only): without B, 86 clients (104 sessions) would be messaged at launch; after B, 0. B marks 4,340 done sessions.
+
+**Verified:** `tests/next-session/*.test.ts` 20/20; the tests that load the changed modules 271/272, the one failure from before (below); eslint on the changed files (one unused import from before in `data/meetings.ts`); `npm run build:local` passed; the manifest check prints the 4 expected files. No whatsapp was sent and nothing was written to the database.
+
+**Open questions**
+
+- **Order of the launch:** `prisma db push`, then B, then the deploy. Before the column exists, every meeting query without a `select` fails.
+- **`tests/mobile/refunded-sessions.test.ts` › "a paid order still opens"** fails since ca9700e: the meeting page returns a fragment (with `PurchaseEvent`), and the test expects `Meetings`.
+- **App package orders** get the whatsapp too (there's no next-session flow in the app; the link is the website's). None in the last 60 days.

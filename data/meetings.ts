@@ -13,6 +13,7 @@ import { PaymentState, Prisma, UserRole } from "@/lib/generated/prisma/client";
 import { meetingTime, timeZone } from "@/utils/date";
 import { mainRoute } from "@/constants/links";
 import { consultantMeetingUrl, samePhone } from "@/utils";
+import { isPackageOrder } from "@/utils/next-session";
 import { createGoogleMeeting } from "@/lib/api/google";
 
 // get reservation
@@ -141,7 +142,18 @@ export const getMeetingUrl = async (mid: string, phone: string) => {
         mid: true,
         orderId: true,
         participants: { select: { participant: true, role: true } },
-        orders: { select: { phone: true, consultant: { select: { userId: true } } } },
+        orders: {
+          select: {
+            phone: true,
+            consultant: { select: { userId: true } },
+            // a paid package with sessions not booked yet: one more line in the client's answer
+            session: true,
+            programId: true,
+            sessionCount: true,
+            payment: { select: { payment: true } },
+            _count: { select: { meeting: true } },
+          },
+        },
       },
     });
 
@@ -167,10 +179,18 @@ export const getMeetingUrl = async (mid: string, phone: string) => {
     // get participant
     const participant = meeting.participants.find((i) => i.role === UserRole.USER);
 
+    // a paid package with sessions not booked yet
+    const order = meeting.orders;
+    const packageSessionsLeft =
+      isPackageOrder(order) &&
+      order.payment?.payment === PaymentState.PAID &&
+      order._count.meeting < order.sessionCount;
+
     // return
     return {
       orderId: meeting.orderId,
       url: `${mainRoute}meetings/${meeting.mid}?participant=${participant?.participant}`,
+      packageSessionsLeft,
     };
   } catch {
     return null;

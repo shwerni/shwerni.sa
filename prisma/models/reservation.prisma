@@ -98,6 +98,11 @@ model Meeting {
   clientReadAt DateTime?
   ownerReadAt  DateTime?
 
+  // the package next-session notice (package_next_session_v1) after this session was done: when the
+  // cron claimed it (sent, given up, or handled before launch). null = not handled yet. it's never
+  // cleared once kept, so a session reset and marked done again isn't notified twice
+  nextSessionNoticeAt DateTime?
+
   // @relations
   orderId       Int
   orders        Order          @relation(fields: [orderId], references: [oid])

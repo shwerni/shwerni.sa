@@ -1,22 +1,18 @@
 // React & Next
 import { Metadata } from "next";
-import { notFound } from "next/navigation";
 
 // componenets
+import SessionPick from "@/components/clients/sub-pages/sessions/sessions";
+import { SessionLinkNotice } from "@/components/clients/sub-pages/sessions/session-notice";
 
 // utils
+import { meetingLabel } from "@/utils/date";
+import { sessionPageState } from "@/utils/next-session";
 import { dencryptionDigitsToUrl } from "@/utils/admin/encryption";
-
-// prisma types
-import { PaymentState, SessionType } from "@/lib/generated/prisma/enums";
 
 // prisma data
 import { getOwnerByCid } from "@/data/consultant";
 import { getOrderForSessionPage } from "@/data/sessions";
-import SessionPick from "@/components/clients/sub-pages/sessions/sessions";
-
-// handlers
-import { orderPaymentForViewer } from "@/handlers/clients/payment-view";
 
 // meta data seo
 export const metadata: Metadata = {
@@ -33,6 +29,16 @@ type Props = {
   }>;
 };
 
+// the order of a link, or null (a link that doesn't decrypt to an order)
+const orderOfLink = async (id: string) => {
+  try {
+    const oid = dencryptionDigitsToUrl(id);
+    return oid ? await getOrderForSessionPage(oid) : null;
+  } catch {
+    return null;
+  }
+};
+
 // default
 export default async function Page({ params, searchParams }: Props) {
   // id
@@ -41,63 +47,64 @@ export default async function Page({ params, searchParams }: Props) {
   // url params
   const { session } = await searchParams;
 
-  // session
-  const nSession = Number(session);
-
-  // oid
-  const oid = dencryptionDigitsToUrl(id);
-
-  // validate
-  if (!oid) return notFound();
-
   // get order
-  const order = await getOrderForSessionPage(oid);
+  const order = await orderOfLink(id);
 
-  // validate
-  if (
-    !order ||
-    order.session !== SessionType.MULTIPLE ||
-    !session ||
-    order.payment?.payment !== PaymentState.PAID
-  )
-    notFound();
+  // the page's state: a message for every link but the next session to pick
+  const state = sessionPageState(order, session);
+
+  // the link of the next session to book
+  const nextLink = (next: number) => `/sessions/${id}?session=${next}`;
+
+  if (!order || state.kind === "invalid") return <SessionLinkNotice kind="invalid" />;
+
+  if (state.kind === "complete")
+    return <SessionLinkNotice kind="complete" sessionCount={state.sessionCount} />;
+
+  if (state.kind === "booked")
+    return (
+      <SessionLinkNotice
+        kind="booked"
+        session={state.session}
+        label={meetingLabel(state.meeting.date, state.meeting.time)}
+        next={state.next}
+        nextLink={state.next ? nextLink(state.next) : null}
+      />
+    );
+
+  if (state.kind === "skipped")
+    return (
+      <SessionLinkNotice
+        kind="skipped"
+        session={state.session}
+        next={state.next}
+        nextLink={nextLink(state.next)}
+      />
+    );
 
   // get consultant
   const consultant = await getOwnerByCid(order.consultantId);
 
   // validate
-  if (!consultant) return notFound();
+  if (!consultant) return <SessionLinkNotice kind="invalid" />;
 
-  // validate
-  const validate =
-    order.meeting[nSession - 2] &&
-    order.meeting[nSession - 1] === undefined &&
-    nSession <= order.sessionCount;
-
-  // validate
-  if (!validate) return notFound();
-
-  // the cost and method: on a gift order only for its payer, logged in (null: no such rows)
-  const payment = await orderPaymentForViewer(order.oid);
-
-  // only what the client component renders: no consultant phone or user id,
-  // payment shares, used coupon, guest, participants or program commission
+  // only what the client component renders: no cost or payment method (the sessions are prepaid),
+  // no consultant phone or user id
   const program = order.program ? { title: order.program.title } : null;
   const picked = {
     oid: order.oid,
-    name: order.name,
     sessionCount: order.sessionCount,
     consultantId: order.consultantId,
     consultant: { name: order.consultant.name },
-    payment,
-    program,
-    meeting: order.meeting.map((m) => ({
-      date: m.date,
-      time: m.time,
-      duration: m.duration,
-    })),
   };
 
   // return
-  return <SessionPick order={picked} program={program} session={nSession} />;
+  return (
+    <SessionPick
+      order={picked}
+      program={program}
+      session={state.session}
+      remaining={state.remaining}
+    />
+  );
 }
