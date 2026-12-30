@@ -6,7 +6,7 @@ import { JsonLd } from "@/components/seo/json-ld";
 
 // constants
 import { mainRoute } from "@/constants/links";
-import { socialMedia } from "@/constants/data";
+import { SUPPORT_EMAIL, SUPPORT_EMAIL_ENABLED, socialMedia } from "@/constants/data";
 
 // shared @ids, so pages can point at the organization and the website
 export const organizationId = `${mainRoute}#organization`;
@@ -47,7 +47,8 @@ const organization: Organization = {
     "@type": "ContactPoint",
     contactType: "customer support",
     telephone: "+966554117879",
-    email: "support@shwerni.com",
+    // the support email only while its mailbox works (constants/data.ts)
+    ...(SUPPORT_EMAIL_ENABLED ? { email: SUPPORT_EMAIL } : {}),
     availableLanguage: ["Arabic"],
     areaServed: "SA",
   },

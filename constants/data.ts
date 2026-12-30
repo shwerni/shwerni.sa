@@ -15,15 +15,18 @@ import {
   Mail,
 } from "lucide-react";
 
+// the support email. hidden while its mailbox doesn't work: true shows it again on /contact-us,
+// in the footer and in the organization json-ld (the account deletion page keeps its own)
+export const SUPPORT_EMAIL = "support@shwerni.com";
+export const SUPPORT_EMAIL_ENABLED = false;
+
 // contact us info
 export const contactUs: Link[] = [
   { label: "السعودية – الرياض", icon: MapPinned, link: "" },
   { label: "0554117879", icon: PhoneCall, link: "https://wa.me/966554117879" },
-  {
-    label: "support@shwerni.com",
-    icon: Mail,
-    link: "mailto:support@shwerni.com",
-  },
+  ...(SUPPORT_EMAIL_ENABLED
+    ? [{ label: SUPPORT_EMAIL, icon: Mail, link: `mailto:${SUPPORT_EMAIL}` }]
+    : []),
 ];
 
 // consultants terms

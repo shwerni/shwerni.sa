@@ -4,12 +4,13 @@ import {
   AccordionItem,
   AccordionTrigger,
 } from "@/components/ui/accordion";
-import { frequentQuestions, socialMedia } from "@/constants/data";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import PhoneInput from "@/components/shared/phone-input";
-import { Textarea } from "@/components/ui/textarea";
-import { Button } from "@/components/ui/button";
+import {
+  SUPPORT_EMAIL,
+  SUPPORT_EMAIL_ENABLED,
+  frequentQuestions,
+  socialMedia,
+} from "@/constants/data";
+import { WhatsappContactForm } from "@/components/clients/contact/whatsapp-form";
 import { Earth, Mail, Phone } from "lucide-react";
 import CopyButton from "@/components/shared/copy-button";
 import Image from "next/image";
@@ -26,8 +27,11 @@ import { pageMetadata } from "@/components/seo/page-metadata";
 // meta data seo: extends defaultMetaApi (root layout); the title template adds "| شاورني"
 const title = "تواصل معنا";
 const fullTitle = `${title} | شاورني`;
-const description =
-  "تواصل مع فريق شاورني عبر واتساب أو الهاتف أو البريد الإلكتروني، واقرأ إجابات الأسئلة الشائعة عن اختيار المختص وطلب الاستشارة وتكلفتها وخيارات الدفع.";
+// the channels the page shows (the email only while SUPPORT_EMAIL_ENABLED)
+const channels = SUPPORT_EMAIL_ENABLED
+  ? "واتساب أو الهاتف أو البريد الإلكتروني"
+  : "واتساب أو الهاتف";
+const description = `تواصل مع فريق شاورني عبر ${channels}، واقرأ إجابات الأسئلة الشائعة عن اختيار المختص وطلب الاستشارة وتكلفتها وخيارات الدفع.`;
 
 export const metadata: Metadata = pageMetadata({ title, description, path: "contact-us" });
 
@@ -84,42 +88,8 @@ const Page = () => {
           <div className="h-1 w-28 bg-gray-200 rounded" />
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 px-5">
-          {/* contact form */}
-          <div
-            className="py-8 px-3 border-[#E5E7EB] border rounded-md space-y-6"
-            style={{
-              background: `
-    linear-gradient(90deg, rgba(126, 197, 255, 0.15) -18.26%, rgba(126, 197, 255, 0.06) 37.32%, rgba(255, 255, 255, 0.055) 89.36%),
-    linear-gradient(0deg, rgba(82, 159, 221, 0.14), rgba(82, 159, 221, 0.14)),
-    linear-gradient(90deg, rgba(255, 255, 255, 0.6) 8.37%, rgba(246, 186, 255, 0.126) 99.99%, rgba(254, 156, 187, 0.126) 100%),
-    #FFFFFF
-  `,
-            }}
-          >
-            <div className="space-y-2">
-              <Label>الاسم</Label>
-              <Input className="bg-white" />
-            </div>
-            <div className="space-y-2">
-              <Label>البريد الالكتروني</Label>
-              <Input className="bg-white" />
-            </div>
-            <div className="space-y-2">
-              <Label>رقم الهاتف</Label>
-              <div dir="ltr">
-                <PhoneInput className="bg-white rounded-lg" />
-              </div>
-            </div>
-            <div className="space-y-2">
-              <Label>الرسالة</Label>
-              <Textarea className="resize-none bg-white" />
-            </div>
-            <div className="flex justify-end w-full">
-              <Button type="button" variant="primary" className="px-10">
-                إرسال
-              </Button>
-            </div>
-          </div>
+          {/* contact form: opens our whatsapp with the visitor's text already written */}
+          <WhatsappContactForm />
           {/* contact info */}
           <div className="space-y-5">
             <div className="flex flex-col gap-3">
@@ -155,18 +125,21 @@ const Page = () => {
                 iconClassName="text-theme bg-transparent"
               />
             </div>
-            <div className="w-full inline-flex items-center justify-between px-5 py-2.5 bg-gray-50 rounded-md">
-              <div className="inline-flex items-center gap-3">
-                <Mail className="w-4 text-theme" />
-                <span className="text-sm font-medium">support@shwerni.com</span>
+            {/* the support email, only while its mailbox works (constants/data.ts) */}
+            {SUPPORT_EMAIL_ENABLED && (
+              <div className="w-full inline-flex items-center justify-between px-5 py-2.5 bg-gray-50 rounded-md">
+                <div className="inline-flex items-center gap-3">
+                  <Mail className="w-4 text-theme" />
+                  <span className="text-sm font-medium">{SUPPORT_EMAIL}</span>
+                </div>
+                <CopyButton
+                  hideLabel
+                  value={SUPPORT_EMAIL}
+                  size="sm"
+                  iconClassName="text-theme bg-transparent"
+                />
               </div>
-              <CopyButton
-                hideLabel
-                value="support@shwerni.com"
-                size="sm"
-                iconClassName="text-theme bg-transparent"
-              />
-            </div>
+            )}
             <div className="w-full inline-flex items-center justify-between px-5 py-2.5 bg-gray-400 rounded-md">
               <span className="text-white text-sm font-semibold">
                 تابعنا على{" "}
