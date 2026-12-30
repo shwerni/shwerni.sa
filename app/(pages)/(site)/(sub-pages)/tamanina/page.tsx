@@ -26,6 +26,8 @@ import {
 } from "@/data/initiative/tamanina";
 
 // constants
+import { defaultMetaApi } from "@/constants";
+import { mainRoute } from "@/constants/links";
 import { categories } from "@/constants/admin";
 import {
   TAMANINA,
@@ -38,9 +40,30 @@ import { Brain, ListChecks, TrendingUp, Users } from "lucide-react";
 
 // the one-day initiative «طمأنينة» (constants/initiative/tamanina.ts): out of search, the sitemap
 // and the menu. temporary
+// meta data seo: extends defaultMetaApi (root layout); the title template adds "| شاورني", and
+// open graph and twitter keep the site's share image
+const title = `${TAMANINA.name} | جلسات مجانية للطلاب والطالبات وأسرهم`;
+const fullTitle = `${title} | شاورني`;
+const description =
+  "مبادرة مجانية من شاورني لدعم الطلاب والطالبات وأسرهم نفسيًا واجتماعيًا قبل الاختبارات. جلسة 30 دقيقة مع مختص، الأربعاء من 4 إلى 10 مساءً.";
+const url = `${mainRoute}tamanina`;
+
 export const metadata: Metadata = {
-  title: TAMANINA.name,
-  description: TAMANINA.line,
+  title,
+  description,
+  alternates: { canonical: url },
+  openGraph: {
+    ...defaultMetaApi.openGraph,
+    title: fullTitle,
+    description,
+    url,
+    locale: "ar_SA",
+  },
+  twitter: {
+    ...defaultMetaApi.twitter,
+    title: fullTitle,
+    description,
+  },
   robots: { index: false, follow: false },
 };
 

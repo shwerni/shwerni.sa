@@ -10541,3 +10541,28 @@ Four commits, one confirming build at the end.
 **Verified:** `tests/initiative/*.test.ts` 25/25, tsc, eslint on the changed files.
 
 **Open:** none. The build isn't rerun for this change (one `build:local` before the push).
+
+## 2026-12-30 · Initiative «طمأنينة»: metadata, two small fixes, the push
+
+**Files changed:** `app/(pages)/(site)/(sub-pages)/tamanina/page.tsx`, `components/clients/initiative/tamanina/parts.tsx`, `docs/progress.md`.
+
+- **Metadata of `/tamanina`.** It extends `defaultMetaApi` the way the packages page does.
+  - The title is «طمأنينة | جلسات مجانية للطلاب والطالبات وأسرهم»; the root template adds «| شاورني».
+  - The description is approved.
+  - The canonical and `og:url` are `https://www.shwerni.sa/tamanina`.
+  - Open Graph and Twitter use the same title and description, with locale ar_SA and the site's share image `meta/shwerni.jpeg`.
+  - The page stays `noindex, nofollow` and stays out of the sitemap.
+- **The names line.** It reads «سلطان المرشدي ونوال الحربي», with no space after و.
+- **cid 383's avatar.** The file has a blue arc, a grey arc and a grey ring drawn into it. The initiative avatar now zooms to the inside of that ring (`scale-140 -translate-y-[9.6%]`, from the ring measured in the file). The face fills the circle like the letter avatar. Shared components are unchanged.
+- **375px check, a consultant and a time selected** (dev, fake clock 16:10, confirm never pressed; the inline errors were drawn with the form's own markup):
+  - no sideways scroll (scrollWidth 375), nothing cut off;
+  - the chips are 106×44 at least;
+  - the field errors and the alert wrap inside the form.
+  - The site's floating chat button (56px, bottom right) covers the right end of the confirm button only while that button sits in the last ~56px of the screen. There is room below to scroll it clear, and its label is never covered, so it was left as is.
+  - The dev-only React warning `excludeCountries` comes from the shared `components/shared/phone-input.tsx` and predates the initiative.
+
+**Verified:**
+- `tests/initiative/*.test.ts` 25/25, tsc, eslint;
+- `npm run build:local` passed;
+- the manifest check prints the 4 expected files;
+- the final tags in the page's HTML on the dev server.

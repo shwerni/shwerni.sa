@@ -51,6 +51,11 @@ export function TamaninaMeta({ className }: { className?: string }) {
   );
 }
 
+// the one photo (cid 383) has a frame drawn into the file (a blue and a grey arc, a grey ring).
+// zoomed to the inside of its ring (radius ~400 of 1080, centered ~74px below the shown middle)
+// so the face fills the circle like the letter avatar
+const FRAMED_PHOTO_CROP = "scale-140 -translate-y-[9.6%]";
+
 // a consultant's photo, or the name's first letter
 export function TamaninaAvatar({
   name,
@@ -63,7 +68,9 @@ export function TamaninaAvatar({
 }) {
   return (
     <Avatar className={cn("size-11 ring-2 ring-white", className)}>
-      {image && <AvatarImage src={image} alt={name} className="object-cover" />}
+      {image && (
+        <AvatarImage src={image} alt={name} className={cn("object-cover", FRAMED_PHOTO_CROP)} />
+      )}
       <AvatarFallback className="bg-theme-50 text-sm font-medium text-theme-700">
         {name.trim().charAt(0)}
       </AvatarFallback>
@@ -81,7 +88,7 @@ export function TamaninaAvatars({ className }: { className?: string }) {
         ))}
       </div>
       <p className="text-sm text-gray-700">
-        {TAMANINA.consultants.map((c) => c.name).join(" و ")}
+        {TAMANINA.consultants.map((c) => c.name).join(" و")}
       </p>
     </div>
   );
