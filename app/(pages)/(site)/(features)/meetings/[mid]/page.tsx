@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 // components
 import Meetings from "@/components/clients/meetings";
 import Error404 from "@/components/shared/error-404";
+import { PurchaseEvent } from "@/components/clients/marketing/purchase-event";
 
 // prisma types
 import { PaymentState } from "@/lib/generated/prisma/client";
@@ -14,6 +15,7 @@ import { timeZone } from "@/utils/date";
 
 // utils
 import { getMeetingForPage } from "@/data/meetings";
+import { hasInstantPurchaseToSend } from "@/data/purchase-event";
 import { mainRoute } from "@/constants/links";
 import { withCallbackUrl } from "@/utils/callback-url";
 
@@ -100,15 +102,31 @@ export default async function Page({ params, searchParams }: Props) {
   // time and date
   const { date, time } = timeZone();
 
+  // marketing: an instant booking's client lands here straight after paying (the success page
+  // redirects), so the gtm purchase event goes out here. the client only, never the consultant,
+  // and only right after the payment while it wasn't handed out (the claim checks it again)
+  const purchase =
+    viewer.side === "client" &&
+    (await hasInstantPurchaseToSend(meeting.orders.oid));
+
   // return
   return (
-    <Meetings
-      mid={mid}
-      order={shown.orders}
-      time={time}
-      date={date}
-      meeting={shown}
-      viewer={viewer}
-    />
+    <>
+      {purchase && (
+        <PurchaseEvent
+          oid={meeting.orders.oid}
+          mid={mid}
+          participant={viewer.participant}
+        />
+      )}
+      <Meetings
+        mid={mid}
+        order={shown.orders}
+        time={time}
+        date={date}
+        meeting={shown}
+        viewer={viewer}
+      />
+    </>
   );
 }

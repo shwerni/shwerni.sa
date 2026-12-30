@@ -4,13 +4,24 @@ import "server-only";
 import prisma from "@/lib/database/db";
 
 // prisma types
-import { Categories, PaymentState } from "@/lib/generated/prisma/enums";
+import { Prisma } from "@/lib/generated/prisma/client";
+import {
+  Categories,
+  OrderType,
+  PaymentState,
+  UserRole,
+} from "@/lib/generated/prisma/enums";
 
 // utils
 import { withTax } from "@/utils/tax";
 
-// the gtm purchase event of the payment success page. read only, apart from one marker in the
-// order's info log: it never touches the payment, the meeting or the booking
+// the gtm purchase event: on the payment success page (by the gateway payment id), and on the
+// meeting page an instant booking's client is sent to straight after paying (by the client's own
+// meeting link). read only, apart from one marker in the order's info log: it never touches the
+// payment, the meeting or the booking
+
+// the meeting page counts only right after an instant payment: a later visit never sends it
+const INSTANT_LANDING_WINDOW_MS = 60 * 60_000;
 
 // the order info entry that marks "the purchase event was handed out" (once per order)
 const PURCHASE_EVENT_SENT = "marketing: purchase event sent";
@@ -47,16 +58,68 @@ export type PurchaseClaim =
   | { status: "none" }
   | { status: "claimed"; event: PurchaseEvent };
 
+// which order: the success page's gateway payment id, or the meeting page's client link
+export type PurchaseBy = { pid: string } | { mid: string; participant: string };
+
+// an instant order paid within the window (paidAt is written before its room exists)
+const freshInstant = (): Prisma.OrderWhereInput => ({
+  type: OrderType.INSTANT,
+  payment: {
+    is: {
+      payment: PaymentState.PAID,
+      paidAt: { gte: new Date(Date.now() - INSTANT_LANDING_WINDOW_MS) },
+    },
+  },
+});
+
+const orderWhere = (by: PurchaseBy): Prisma.OrderWhereInput =>
+  "pid" in by
+    ? { payment: { is: { pid: by.pid } } }
+    : {
+        ...freshInstant(),
+        // the client's own token on this meeting: never the consultant's
+        meeting: {
+          some: {
+            mid: by.mid,
+            participants: {
+              some: { participant: by.participant, role: UserRole.USER },
+            },
+          },
+        },
+      };
+
 /**
- * the purchase event of the order paid with this gateway payment id (Payment.pid, as the success
- * page finds it), handed out once per order: the marker goes into the order's info log in the same
- * statement that checks for it and for PAID, so of every caller (a refresh, another device) only
- * the one that wrote it gets the event
- * @param pid the gateway payment id from the success page's url
+ * the meeting page: is this an instant order whose purchase event may still go out (paid within
+ * the window, not handed out yet)? only then the page mounts the tracking. the claim checks again
+ * @param oid the meeting's order
  */
-export async function claimPurchaseEvent(pid: string): Promise<PurchaseClaim> {
+export async function hasInstantPurchaseToSend(oid: number): Promise<boolean> {
+  try {
+    const count = await prisma.order.count({
+      where: {
+        oid,
+        ...freshInstant(),
+        NOT: { info: { has: PURCHASE_EVENT_SENT } },
+      },
+    });
+    return count > 0;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * the purchase event of one order, handed out once per order wherever it's asked (the success
+ * page, its instant review screen, the instant meeting page): the marker goes into the order's
+ * info log in the same statement that checks for it and for PAID, so of every caller (a refresh,
+ * another device, another page) only the one that wrote it gets the event
+ * @param by the gateway payment id from the success page's url, or the client's meeting link
+ */
+export async function claimPurchaseEvent(
+  by: PurchaseBy,
+): Promise<PurchaseClaim> {
   const order = await prisma.order.findFirst({
-    where: { payment: { pid } },
+    where: orderWhere(by),
     select: {
       oid: true,
       consultantId: true,

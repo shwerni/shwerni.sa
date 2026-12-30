@@ -10593,3 +10593,25 @@ Four commits, one confirming build at the end.
 - **An INSTANT order that is PAID with its room** is redirected by the server to its meeting before anything renders, so it gets no purchase event. Covering it would mean a change on the meeting page or in the redirect.
 - **The container's old conversion** (gtm.linkClick on this page) only sees `order_type` once the purchase event has been pushed. On a refresh it never is.
 - **Mobile app sign-ups** (Better Auth, `app/api/mobile/**`) aren't covered: there is no GTM in the app.
+
+## 2026-12-30 · GTM purchase event: instant bookings on the meeting page
+
+**Files changed:** `app/(pages)/(site)/(features)/meetings/[mid]/page.tsx`, `data/purchase-event.ts`, `actions/marketing.ts`, `components/clients/marketing/purchase-event.tsx`, `docs/progress.md`.
+
+- **The gap in 68ee624.** An instant booking that is PAID with its room is redirected by the server from `/payment/success` to `/meetings/<mid>?participant=<USER token>` before anything renders. That redirect is unchanged.
+- **`/meetings/[mid]` now mounts `PurchaseEvent`** with the order's oid, the mid and the viewer's participant token, but only when all of these hold:
+  - `meetingViewer` says the viewer is the client (a consultant never gets it);
+  - `hasInstantPurchaseToSend(oid)` is true: the order is INSTANT, PAID, `paidAt` is within the last 60 minutes, and the marker isn't there yet.
+  - Every later visit, and every scheduled order, mounts nothing.
+- **The same action and the same claim.**
+  - `claimPurchase` now takes `{ pid }` (the success page) or `{ mid, participant }` (the meeting page).
+  - The meeting form finds the order only through that meeting with a USER participant holding that token, plus the same INSTANT, PAID and 60-minute rule.
+  - `claimPurchaseEvent` then runs the same PAID / total / marker checks and the same one-statement `orders.info` claim. An order still gives at most one purchase event, whether it fires on the success page, the under-review screen or the meeting page.
+- **The component.** The oid now keys the in-tab loop guard, and the localStorage key is still per oid. Nothing on the meeting room changed. The component renders nothing, and every failure is silent.
+- **`constants/marketing.ts`.** Its committed blob is `38021f8` in 68ee624~1, in 68ee624 and in HEAD, so it's byte-identical. The working copy is git's own checkout of that blob, with CRLF line endings (`core.autocrlf=true`). `git status` shows it clean.
+
+**Verified:** `tsc --noEmit` 0 errors, eslint clean on the changed files, `npm run build:local` passed, and the manifest check prints the 4 expected files. No test payment was made.
+
+**Open questions**
+
+- **An instant order put on HOLD and marked PAID by an admin more than 60 minutes later** gets no event on the meeting page. Its `paidAt` is the moment of the hold.
