@@ -58,7 +58,6 @@ const nextConfig: NextConfig = {
   async redirects() {
     return [
       { source: "/available", destination: "/discover", permanent: true },
-      { source: "/privacy", destination: "/terms", permanent: true },
 
       // old/bot-generated url — redirect at the edge so it never renders a page
       { source: "/index", destination: "/", permanent: true },

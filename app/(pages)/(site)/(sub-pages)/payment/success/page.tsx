@@ -173,7 +173,7 @@ export default async function Page({ searchParams }: Props) {
           الرجوع للصفحة الرئيسية
         </LinkButton>
         <LinkButton
-          href="/privacy"
+          href="/terms"
           variant="ghost"
           className="gap-2 text-xs text-muted-foreground transition hover:text-foreground"
         >

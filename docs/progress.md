@@ -10827,3 +10827,21 @@ The page and its actions already had the signed-out phone code flow, but `/accou
 **Verified:** `npm run build:local` (tsc and the build), the manifest check (the 4 expected files), `npm test` 1122/1122, and the new test 2/2. `npm run lint` reports 42 errors in files this change doesn't touch.
 
 **Open:** none.
+
+## 2026-12-31 · Store release 2/4: the privacy policy page
+
+- `/privacy` is a page (`app/(pages)/(site)/(sub-pages)/privacy`, `components/clients/privacy.tsx`, `constants/privacy.ts`): arabic, then english, "Last updated: 31 December 2026". The 308 to `/terms` is removed from `next.config.ts`.
+- The text is the app's (`constants/privacy.ts` there), corrected where the website differs from it:
+  - the app says no advertising or tracking tools are used. The website loads GTM (GA4, Clarity, TikTok) and the Meta, Snap and X pixels, so the page says so, and that the app doesn't;
+  - every provider is named: Moyasar, Tabby, LiveKit, Google Meet, Expo, Firebase, Apple, WhatsApp, UploadThing, OpenAI, Telegram, Daftra, Vercel, Supabase;
+  - the assistant's saved chats: 90 days, 30 for guests (the AI agent's terms).
+- The contact is WhatsApp and `/contact-us`; support@shwerni.com is left out while its mailbox is off (`SUPPORT_EMAIL_ENABLED`).
+- The links labelled "الشروط والأحكام" (booking forms, payment pages) pointed at `/privacy` and reached the terms through the redirect. They point at `/terms` now, so they open the same page as before.
+- `/privacy` added to `publicRoutes`, the static sitemap and `llms.txt`.
+
+**Verified:** `npm run build:local`, the manifest check, `npm test` 1124/1124, lint the same as before. The built site, run locally and signed out: `/privacy` 200 with every provider, the date and the `/account/delete` link; `/account/delete` 200 and its phone step shows; `/account` still 307 to `/login`.
+
+**Open:**
+- Browsers that cached the old permanent redirect may still open `/terms` for a while.
+- The app's handoff wants a footer link to `/privacy`. Not added: it's a visible change nobody asked for here.
+- The english company name (Mushawarah Office for Commercial Services) is a translation; check it against the commercial registration.

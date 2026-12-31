@@ -133,7 +133,7 @@ export default function StepDetails({ form, onBack }: Props) {
               <FieldLabel htmlFor="acceptTerms" className="font-normal">
                 الموافقة على الشروط والأحكام
               </FieldLabel>
-              <Link href="/privacy" target="_blank">
+              <Link href="/terms" target="_blank">
                 <FieldDescription className="text-xs">
                   اضغط لرؤية كافة الشروط والاحكام الخاصة بالعملاء
                 </FieldDescription>

@@ -9,7 +9,7 @@ import { PageJsonLd } from "@/components/seo/page-json-ld";
 import { pageMetadata } from "@/components/seo/page-metadata";
 
 // meta data seo: extends defaultMetaApi (root layout); the title template adds "| شاورني".
-// /privacy redirects here (next.config.ts), so this page is also the privacy policy
+// the privacy policy is its own page (/privacy)
 const title = "الشروط والأحكام";
 const fullTitle = `${title} | شاورني`;
 const description =

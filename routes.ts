@@ -11,6 +11,7 @@ export const publicRoutes = [
   "/coupons",
   "/packages",
   "/terms",
+  "/privacy",
   "/information",
   "/freesessions",
   "/instant",

@@ -20,6 +20,7 @@ const pages = [
   "pleading",
   "contact-us",
   "terms",
+  "privacy",
 ];
 
 // /sitemaps/static.xml
