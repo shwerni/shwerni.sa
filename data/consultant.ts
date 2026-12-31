@@ -264,8 +264,9 @@ export type PublicConsultant = Pick<
   isFavorite: boolean;
 };
 
-// get consultant for consultant page (the site's profile and GET /api/mobile/consultants/consultant)
-export const getConsultant = async (cid: number, userId?: string) => {
+// get consultant for consultant page (the site's profile and GET /api/mobile/consultants/consultant).
+// no user (a guest): isFavorite is false
+export const getConsultant = async (cid: number, userId?: string | null) => {
   try {
     const consultant = await prisma.$queryRaw<PublicConsultant[]>`
 SELECT

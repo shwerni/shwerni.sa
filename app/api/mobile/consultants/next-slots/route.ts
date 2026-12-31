@@ -3,7 +3,6 @@ import type { NextRequest } from "next/server";
 
 // utils
 import { createGetRoute } from "@/lib/api/routes/route-factory";
-import { requireMobileUser } from "@/lib/auth/require-mobile-user";
 import { HttpError } from "@/lib/api/http-error";
 
 // data
@@ -25,12 +24,11 @@ const cache = new Map<string, { at: number; data: NextSlotsResponse }>();
 
 /**
  * the "أقرب موعد" row of the app's consultant cards: earliest free slot per consultant,
- * same free-slot rule as GET /consultants/[cid]/times (freeSlotWhere)
+ * same free-slot rule as GET /consultants/[cid]/times (freeSlotWhere). open to guests (the app
+ * secret only): the answer is the same for everyone
  */
 export const GET = createGetRoute<NextSlotsResponse>(
   async (request: NextRequest) => {
-    await requireMobileUser(request);
-
     const parts = (request.nextUrl.searchParams.get("cids") ?? "")
       .split(",")
       .filter(Boolean);

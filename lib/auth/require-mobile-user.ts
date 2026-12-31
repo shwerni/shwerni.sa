@@ -20,10 +20,26 @@ export async function requireMobileUser(request: NextRequest) {
 }
 
 /**
+ * the signed-in mobile user, or null for a guest: no session token, an invalid one or a deleted
+ * account. never a 401. only for the public reads guests may open (the app's guest browsing);
+ * everything about a user, and every write, uses requireMobileUser
+ */
+export async function getMobileUser(request: NextRequest) {
+  return (await readMobileSession(request))?.user ?? null;
+}
+
+/**
  * requireMobileUser with the session too ({ session, user }): for a route that must know which
  * app session made the request (a password change keeps it and ends the others)
  */
 export async function requireMobileSession(request: NextRequest) {
+  const session = await readMobileSession(request);
+  if (!session) throw new HttpError("unauthorized", 401);
+  return session;
+}
+
+// the request's valid session, or null
+async function readMobileSession(request: NextRequest) {
   const sessionTokenHeader = request.headers.get("x-session-token");
   // console.log("[requireMobileUser] x-session-token present:", !!sessionTokenHeader);
 
@@ -35,14 +51,10 @@ export async function requireMobileSession(request: NextRequest) {
   const session = await mobileAuth.api.getSession({ headers });
   // console.log("[requireMobileUser] session result:", session ? `user=${session.user?.id}` : "null");
 
-  if (!session?.user) {
-    throw new HttpError("unauthorized", 401);
-  }
+  if (!session?.user) return null;
 
   // a deleted (anonymized) account: its sessions are removed at deletion; refused here as well
-  if (await isAccountDeleted(session.user.id)) {
-    throw new HttpError("unauthorized", 401);
-  }
+  if (await isAccountDeleted(session.user.id)) return null;
 
   return session;
 }

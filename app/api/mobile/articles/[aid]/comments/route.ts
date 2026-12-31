@@ -28,10 +28,10 @@ const CommentSchema = z.object({
 // the website's comment form takes a name up to 15 characters
 const NAME_MAX = 15;
 
-// a published article's published comments: public fields only (never author / user / consultant ids)
+// a published article's published comments: public fields only (never author / user / consultant ids).
+// open to guests (the app secret only); writing one needs a session (POST)
 export const GET = createGetRoute<PublicArticleComment[], { aid: string }>(
-  async (request, { params }) => {
-    await requireMobileUser(request);
+  async (_request, { params }) => {
     const aid = parseAid((await params).aid);
     if (!(await getArticleByAid(aid))) throw new HttpError("المقال غير موجود", 404);
 

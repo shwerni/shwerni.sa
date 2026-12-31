@@ -10845,3 +10845,17 @@ The page and its actions already had the signed-out phone code flow, but `/accou
 - Browsers that cached the old permanent redirect may still open `/terms` for a while.
 - The app's handoff wants a footer link to `/privacy`. Not added: it's a visible change nobody asked for here.
 - The english company name (Mushawarah Office for Commercial Services) is a translation; check it against the commercial registration.
+
+## 2027-01-01 · Store release 3/4: guest browsing, five reads without a session
+
+From the app's handoff "Guest browsing: five reads become optional-session".
+
+- `lib/auth/require-mobile-user.ts`: `getMobileUser(request)` → the user, or null (no token, an invalid one, a deleted account), never a 401. `requireMobileUser` / `requireMobileSession` answer exactly as before; the three share one reader.
+- `GET consultants/consultant` and `GET articles/{aid}` use it: a guest gets `isFavorite: false` and `likes.liked: false`.
+- `GET consultants/next-slots`, `GET articles`, `GET articles/{aid}/comments` never used the session, so the check is removed (as in the handoff), not replaced.
+- All five still need `x-app-secret` (the proxy and the route factory). Likes, comments (POST), favorites, booking and the rest keep `requireMobileUser`.
+- `tests/mobile/guest-reads.test.ts` (new): the real routes and helper.
+
+**Verified:** `npm run build:local`, the manifest check, `npm test` 1132/1132, lint the same as before.
+
+**Open:** the handoff's optional IP rate limit on guest reads isn't added.

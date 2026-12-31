@@ -7,7 +7,7 @@ import { HttpError } from "@/lib/api/http-error";
 import { parseAid } from "@/utils/mobile/article-aid";
 import { articleImageUrl, extractArticleSideFast } from "@/utils/article";
 import { createGetRoute } from "@/lib/api/routes/route-factory";
-import { requireMobileUser } from "@/lib/auth/require-mobile-user";
+import { getMobileUser } from "@/lib/auth/require-mobile-user";
 
 // prisma data
 import { getArticleByAid, getArticleLikes, incrementArticleRead } from "@/data/article";
@@ -32,16 +32,17 @@ interface ArticleDetails {
 }
 
 // a published article (not a center's), the website's body and side split; one read counted
-// after the response (like the website's ArticleReadTracker; a failure never fails the request)
+// after the response (like the website's ArticleReadTracker; a failure never fails the request).
+// guests too (likes.liked false)
 export const GET = createGetRoute<ArticleDetails, { aid: string }>(async (request, { params }) => {
-  const user = await requireMobileUser(request);
+  const user = await getMobileUser(request);
   const aid = parseAid((await params).aid);
 
   const article = await getArticleByAid(aid);
   if (!article) throw new HttpError("المقال غير موجود", 404);
 
   const { body, side } = extractArticleSideFast(article.article);
-  const likes = await getArticleLikes(aid, user.id);
+  const likes = await getArticleLikes(aid, user?.id ?? null);
 
   after(() =>
     incrementArticleRead(aid).catch((err) => console.error("[articles] read count", aid, err)),

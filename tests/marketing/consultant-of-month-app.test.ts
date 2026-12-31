@@ -20,7 +20,7 @@ stubModule("@/data/online", {
   getConsultantsOnline: async () => [{ ...card(7), userId: "u7" }, { ...card(8), userId: "u8" }, { ...card(9), userId: "u9" }],
 });
 stubModule("@/lib/api/realtime/internal", { getRealtimeOnlineIds: async () => ["u7", "u8", "u9"] });
-stubModule("@/lib/auth/require-mobile-user", { requireMobileUser: async () => ({ id: "user-1" }) });
+stubModule("@/lib/auth/require-mobile-user", { getMobileUser: async () => ({ id: "user-1" }) });
 
 const home = require("@/app/api/mobile/consultants/route");
 const list = require("@/app/api/mobile/consultants/list/route");

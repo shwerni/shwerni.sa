@@ -4,10 +4,10 @@ import { getConsultantOfMonthCids } from "@/data/consultant-of-month";
 
 // data
 import { createGetRoute } from "@/lib/api/routes/route-factory";
-import { requireMobileUser } from "@/lib/auth/require-mobile-user";
+import { getMobileUser } from "@/lib/auth/require-mobile-user";
 
 // the public profile fields only (never phone, commission, admin note, cv or certificates), and
-// consultantOfMonth (true when he is one of the chosen)
+// consultantOfMonth (true when he is one of the chosen). guests too (isFavorite false)
 export const GET = createGetRoute<PublicConsultant & { consultantOfMonth: boolean }>(async (request) => {
   const cid = Number(request.nextUrl.searchParams.get("cid"));
 
@@ -15,7 +15,7 @@ export const GET = createGetRoute<PublicConsultant & { consultantOfMonth: boolea
     throw new Error("missing or invalid cid");
   }
 
-  const user = await requireMobileUser(request);
+  const user = await getMobileUser(request);
   const consultant = await getConsultant(cid, user?.id ?? null);
 
   if (!consultant) {

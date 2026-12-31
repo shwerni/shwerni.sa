@@ -6,7 +6,6 @@ import { htmlToText, minutesToRead } from "@/utils";
 import { articleImageUrl } from "@/utils/article";
 import { HttpError } from "@/lib/api/http-error";
 import { createGetRoute } from "@/lib/api/routes/route-factory";
-import { requireMobileUser } from "@/lib/auth/require-mobile-user";
 
 // prisma data
 import { getMobileArticles } from "@/data/mobile/articles";
@@ -35,11 +34,10 @@ const QuerySchema = z.object({
   orderby: z.enum(["newest", "viral"]).default("newest"),
 });
 
-// the app's article list (home carousel, المدونة): public fields only, the body never sent
+// the app's article list (home carousel, المدونة): public fields only, the body never sent.
+// open to guests (the app secret only)
 export const GET = createGetRoute<{ items: PublicArticle[]; nextCursor: string | null }>(
   async (request) => {
-    await requireMobileUser(request);
-
     const parsed = QuerySchema.safeParse(Object.fromEntries(request.nextUrl.searchParams));
     if (!parsed.success) throw new HttpError("بيانات خاطئة", 400);
     const q = parsed.data;
