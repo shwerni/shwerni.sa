@@ -10816,3 +10816,14 @@ Four commits, one confirming build at the end.
   - rec-gender-preference 3/3: clientGender guessed FEMALE from «مستشارة».
   - These are all prompt-following problems. clientGender could be set by code from chat-state instead of the model: is that wanted?
 - A re-run of the same three categories to check the post-eval edits.
+
+## 2026-12-31 · Store release 1/4: /account/delete opens signed out
+
+The page and its actions already had the signed-out phone code flow, but `/account` in `protectedPrefixes` sent every signed-out visitor to `/login`.
+
+- `routes.ts`: `/account/delete` in `publicRoutes` (that exact path; the rest of `/account` stays private). Signed-in users are unchanged: the page still asks the session for its own account's check, and the account page keeps its delete button.
+- `tests/site/public-routes.test.ts` (new): the real proxy, signed out and signed in.
+
+**Verified:** `npm run build:local` (tsc and the build), the manifest check (the 4 expected files), `npm test` 1122/1122, and the new test 2/2. `npm run lint` reports 42 errors in files this change doesn't touch.
+
+**Open:** none.

@@ -18,6 +18,9 @@ export const publicRoutes = [
   "/reels",
   "/discover",
   "/event/eid",
+  // the account deletion link google play requires: signed out → the phone code flow. the rest
+  // of "/account" stays private (protectedPrefixes)
+  "/account/delete",
   // public files
   "/llms.txt",
   "/apple-developer-merchantid-domain-association",
