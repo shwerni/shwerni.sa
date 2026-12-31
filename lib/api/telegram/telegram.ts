@@ -110,13 +110,14 @@ export const telegram = async (data: string) => {
   }
 };
 
-// zadmin notification
+// zadmin notification. false when telegram didn't take the message (its status is logged)
 export const telegramAdmin = async (data: string) => {
   try {
     // notify me telegram
-    await sendMessage("1065815464", data);
+    const res = await sendMessage("1065815464", data);
+    if (!res.ok) console.error(`[telegram] admin message refused: ${res.status}`);
     // return
-    return true;
+    return res.ok;
   } catch {
     // return
     return false;

@@ -33,9 +33,10 @@ interface ClientChatSent {
 const CONTACT_INFO_ERROR = "عفواً، لا يُسمح بتبادل وسائل التواصل الخارجي أو الروابط.";
 
 // the signed-in client sends a text message, a file (its upload's signed token) or both in their own paid meeting's chat. the 72-hour window is
-// checked here on the server; a blocked chat still accepts the message, like the website (the
-// consultant doesn't see it). then the website's createMeetingMessage, with the meeting's USER
-// participant from the database (its AI contact check and the receiver's notice)
+// checked here on the server; a chat blocked on the website still accepts the message, like the
+// website (the consultant doesn't see it). then the website's createMeetingMessage, with the
+// meeting's USER participant from the database (its AI contact check and the receiver's notice).
+// 403 with a code while either side blocked the other in the app
 export const POST = createPostRoute<ClientChatSent, Params>(
   async (request: NextRequest, context) => {
     const user = await requireMobileUser(request);
@@ -72,6 +73,9 @@ export const POST = createPostRoute<ClientChatSent, Params>(
         fileType: file.type ?? undefined,
       }),
     });
+    if (result && "code" in result) {
+      throw new HttpError(result.error, 403, { code: result.code });
+    }
     if (result && "error" in result && result.error === CONTACT_INFO_ERROR) {
       throw new HttpError(CONTACT_INFO_ERROR, 400);
     }

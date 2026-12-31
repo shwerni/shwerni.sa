@@ -13,18 +13,27 @@ import {
   toClientThread,
   type ChatConsultant,
 } from "@/data/mobile/client-chats";
+import { getChatSides, getPairBlocks } from "@/data/user-blocks";
 
 interface Params {
   mid: string;
 }
 
 interface ClientChatThread {
-  chat: { mid: string; oid: number; consultant: ChatConsultant; closed: boolean };
+  chat: {
+    mid: string;
+    oid: number;
+    consultant: ChatConsultant;
+    closed: boolean;
+    // the client blocked this consultant; missing when the consultant has no account to block
+    blocked?: boolean;
+  };
   messages: OwnerChatMessage[];
 }
 
 // one chat of the signed-in client: their own paid order's meeting only (anything else is a 404).
-// never a block marker or a blocked flag: the website never shows the client a block
+// blocked is the client's own block; the consultant's is never shown here (nor its marker), as on
+// the website
 export const GET = createGetRoute<ClientChatThread, Params>(
   async (request: NextRequest, context) => {
     const user = await requireMobileUser(request);
@@ -37,12 +46,16 @@ export const GET = createGetRoute<ClientChatThread, Params>(
     const start = chatStart(meeting.date, meeting.time);
     const closed = Number.isFinite(start) && Date.now() >= start + CHAT_WINDOW_MS;
 
+    const consultantUserId = (await getChatSides(mid))?.consultant.userId ?? null;
+    const { byClient } = await getPairBlocks(user.id, consultantUserId);
+
     return {
       chat: {
         mid: meeting.mid,
         oid: meeting.orders.oid,
         consultant: meeting.orders.consultant,
         closed,
+        ...(consultantUserId && { blocked: byClient }),
       },
       messages: toClientThread(meeting.orderMessages),
     };

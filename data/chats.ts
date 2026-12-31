@@ -8,6 +8,7 @@ import { PaymentState, UserRole } from "@/lib/generated/prisma/enums";
 
 // prisma data
 import { type MeetingLogActor, writeMeetingLog } from "./meeting-log";
+import { getMessageBlock } from "./user-blocks";
 
 // lib
 import { scheduleChatMessageNotice } from "@/lib/notifications/mobile/notify/chat";
@@ -82,6 +83,14 @@ export async function createMeetingMessage(payload: NewMessage) {
 
     // current sender role
     const currentSender = sender ?? participant.role;
+
+    // either side blocked the other (UserBlock): nothing is saved or sent, from the app or the website
+    const block = await getMessageBlock(
+      currentSender,
+      meeting.orders.author,
+      meeting.orders.consultant.userId,
+    );
+    if (block) return block;
 
     // check message for phones or urls
     if (content) {
@@ -239,7 +248,12 @@ export async function toggleUserBlock(
   try {
     const meeting = await prisma.meeting.findUnique({
       where: { mid },
-      select: { orderId: true, session: true, blocked: true },
+      select: {
+        orderId: true,
+        session: true,
+        blocked: true,
+        orders: { select: { author: true, consultant: { select: { userId: true } } } },
+      },
     });
 
     if (!meeting) return { error: "Meeting not found" };
@@ -261,6 +275,15 @@ export async function toggleUserBlock(
             sender: "OWNER",
             blocked: true,
           },
+        });
+      }
+
+      // 3. Unblocking also ends the consultant's block made in the app, or the client would stay
+      // refused with nothing on the website to undo it
+      const consultantUserId = meeting.orders.consultant.userId;
+      if (!shouldBlock && consultantUserId) {
+        await tx.userBlock.deleteMany({
+          where: { blockerId: consultantUserId, blockedId: meeting.orders.author },
         });
       }
     });

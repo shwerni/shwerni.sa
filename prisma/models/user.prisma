@@ -163,6 +163,20 @@ model Blocked {
   @@map("blocked")
 }
 
+// a client and a consultant who blocked the other in the app: neither can message the other, in any
+// of their chats (data/user-blocks.ts). not Blocked (the fraud list by phone) and not
+// Meeting.blocked (the website's block of one chat)
+model UserBlock {
+  id        String   @id @default(cuid())
+  blockerId String // User.id of who blocked, from the session
+  blockedId String // User.id of the other side
+  createdAt DateTime @default(now())
+
+  @@unique([blockerId, blockedId])
+  @@index([blockedId])
+  @@map("user_blocks")
+}
+
 model UserPresence {
   userId     String   @id
   lastSeenAt DateTime @default(now())

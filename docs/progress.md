@@ -10859,3 +10859,25 @@ From the app's handoff "Guest browsing: five reads become optional-session".
 **Verified:** `npm run build:local`, the manifest check, `npm test` 1132/1132, lint the same as before.
 
 **Open:** the handoff's optional IP rate limit on guest reads isn't added.
+
+## 2027-01-01 · Store release 4/4: chat moderation, block and report
+
+From the app's handoff "Chat moderation: report and block", plus lists and a block by both sides.
+
+**Schema (Ziad: `prisma db push` BEFORE this code is deployed):** `UserBlock` (`user_blocks`), one new table, nothing else changes. Without it every chat send (app and website), the app's chat threads and the website's unblock fail.
+
+- **Block:** `PATCH chats/{mid}/block` and `PATCH owner/chats/{mid}/block` `{ blocked }`. A row covers every chat between the two. The consultant's also sets the website's per-chat block (`toggleUserBlock`), so the website shows it.
+- **Unblock:** the same routes with `false`, or `DELETE blocks/{id}` / `DELETE owner/blocks/{id}` from the list. The consultant's unblock clears every chat blocked with that client, the website's too.
+- **Lists:** `GET blocks`, `GET owner/blocks` → `{ blocks: [...] }` (public fields; the client's short name).
+- **Sending:** `createMeetingMessage` refuses both directions while a row exists, so the website is covered too. The app gets 403 with `code`: `blocked` (own block), `blocked_by_client`, `blocked_by_consultant` (new, not in the handoff).
+- **Threads:** the client's `chat.blocked`, the consultant's `chat.blockedByClient`; the consultant's `chat.blocked` is this chat's block or the pair's.
+- **Reports:** `POST chats/{mid}/report`, `POST owner/chats/{mid}/report`, a message or the whole chat, to `telegramAdmin`; 10 an hour per user; html escaped (telegram refuses the whole message otherwise). `telegramAdmin` now returns false and logs when telegram refuses a message; it answered true before, and no caller used the answer.
+- **Website block unchanged:** `toggleUserBlock(mid, true)` is still per chat, silent for the client, and writes no row. `toggleUserBlock(mid, false)` also ends the consultant's block made in the app.
+- **Guests:** a guest booking's author is the shared "temp", so it never gets a row (it would block every guest); the consultant's block is that chat's only.
+
+**Verified:** `prisma validate` and `generate`, `npm run build:local` (with the auth fields check), the manifest check, `npm test` 1149/1149 (17 new, on an in-memory database), lint the same as before. Not tested against the real database or telegram.
+
+**Open:**
+- A consultant without an account (center consultants) can't be blocked by a client: `chat.blocked` is left out, so the app hides the row.
+- A client blocked only from the website can still send: the message is saved and hidden from the consultant, as before.
+- The app doesn't use the lists or `blocked_by_consultant` yet (it shows the 403's message).

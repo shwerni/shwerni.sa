@@ -16,13 +16,22 @@ import {
   toOwnerChatMessage,
   type OwnerChatMessage,
 } from "@/data/mobile/owner-chats";
+import { getChatSides, getPairBlocks } from "@/data/user-blocks";
 
 interface Params {
   mid: string;
 }
 
 interface OwnerChatThread {
-  chat: { mid: string; oid: number; client: string; closed: boolean; blocked: boolean };
+  chat: {
+    mid: string;
+    oid: number;
+    client: string;
+    closed: boolean;
+    // the consultant blocked the client: this chat (the website's block) or all of them (the app's)
+    blocked: boolean;
+    blockedByClient: boolean;
+  };
   messages: OwnerChatMessage[];
 }
 
@@ -30,7 +39,7 @@ interface OwnerChatThread {
 // messages as the website shows them to the consultant (client messages after a block hidden)
 export const GET = createGetRoute<OwnerChatThread, Params>(
   async (request: NextRequest, context) => {
-    const { consultant } = await requireApprovedOwner(request);
+    const { user, consultant } = await requireApprovedOwner(request);
     const { mid } = await context.params;
 
     const meeting = await getOwnerChatMeeting(consultant.cid, mid);
@@ -40,13 +49,18 @@ export const GET = createGetRoute<OwnerChatThread, Params>(
     const start = chatStart(meeting.date, meeting.time);
     const closed = Number.isFinite(start) && Date.now() >= start + CHAT_WINDOW_MS;
 
+    // a guest booking has no client account, so no pair block
+    const clientId = (await getChatSides(mid))?.clientId ?? "";
+    const { byClient, byConsultant } = await getPairBlocks(clientId, user.id);
+
     return {
       chat: {
         mid: meeting.mid,
         oid: meeting.orders.oid,
         client: clientLabel(meeting.orders.name),
         closed,
-        blocked: meeting.blocked,
+        blocked: meeting.blocked || byConsultant,
+        blockedByClient: byClient,
       },
       messages: ownerVisibleMessages(meeting.orderMessages, meeting.blocked).map(
         toOwnerChatMessage,

@@ -33,8 +33,8 @@ interface OwnerChatSent {
 const CONTACT_INFO_ERROR = "عفواً، لا يُسمح بتبادل وسائل التواصل الخارجي أو الروابط.";
 
 // the approved owner sends a text message, a file (its upload's signed token) or both in their own paid meeting's chat. the 72-hour window is
-// checked here on the server; a blocked chat still accepts the consultant's messages, like the
-// website (the block stops the client). then the website's createMeetingMessage, with the
+// checked here on the server; a chat blocked on the website still accepts the consultant's messages,
+// like the website; 403 with a code while either side blocked the other in the app. then the website's createMeetingMessage, with the
 // meeting's OWNER participant from the database (its AI contact check and the first-message-of-
 // the-day whatsapp notice to the client)
 export const POST = createPostRoute<OwnerChatSent, Params>(
@@ -73,6 +73,9 @@ export const POST = createPostRoute<OwnerChatSent, Params>(
         fileType: file.type ?? undefined,
       }),
     });
+    if (result && "code" in result) {
+      throw new HttpError(result.error, 403, { code: result.code });
+    }
     if (result && "error" in result && result.error === CONTACT_INFO_ERROR) {
       throw new HttpError(CONTACT_INFO_ERROR, 400);
     }
