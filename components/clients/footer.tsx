@@ -139,6 +139,15 @@ const Footer = () => {
             </a>
           ))}
         </div>
+        {/* legal */}
+        <div className="flex items-center justify-center gap-4 mb-3 text-gray-300 text-xs">
+          <Link href="/terms" className="hover:underline">
+            الشروط والأحكام
+          </Link>
+          <Link href="/privacy" className="hover:underline">
+            سياسة الخصوصية
+          </Link>
+        </div>
         {/* copy rights */}
         <h6 className="text-gray-300 text-center text-xs">
           مكتب مشاورة للخدمات التجارية - جميع الحقوق محفوظة ©
