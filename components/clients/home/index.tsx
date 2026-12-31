@@ -14,7 +14,6 @@ import Consultants from "@/components/clients/home/consultant/consultants";
 import { OrderNotification } from "./notification/notification-lazy";
 import Podcast from "./youtube/youtube";
 // import Coupons from "@/components/clients/home/coupons/coupons";
-import HomeCards from "@/components/clients/home/home-cards";
 import Categories from "./categories";
 import { AiAgentPromo } from "@/components/clients/home/ai-agent/ai-agent-promo";
 import { TamaninaHomeSection } from "@/components/clients/initiative/tamanina/home-section";
@@ -35,8 +34,6 @@ const Home = async () => {
       <Categories />
       {/* instant list */}
       <InstantList />
-      {/* home cards */}
-      <HomeCards />
       {/* the ai assistant (after the launch) */}
       {AI_AGENT_PUBLIC && <AiAgentPromo />}
       {/* consultant */}
