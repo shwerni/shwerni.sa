@@ -18,6 +18,8 @@ const world = {
   upcoming: false,
   // the account's own client wallet balance
   wallet: 0,
+  // a refund request of the account's own booking, not paid out yet
+  pendingRefund: false,
   due: [] as any[],
   calls: [] as { model: string; method: string; args: any }[],
   tags: [] as string[],
@@ -71,6 +73,7 @@ const handlers: Record<string, Record<string, (args: any) => any>> = {
     },
   },
   wallet: { findUnique: ({ where }: any) => (where.userId === "u-owner" ? { credit: world.wallet } : null) },
+  refundRequest: { findFirst: () => (world.pendingRefund ? { id: "r1" } : null) },
   participant: { findMany: () => [] },
 };
 
@@ -193,6 +196,7 @@ beforeEach(() => {
   world.raceRow = null;
   world.upcoming = false;
   world.wallet = 0;
+  world.pendingRefund = false;
   world.due = [];
   world.calls = [];
   world.tags = [];
@@ -532,6 +536,13 @@ describe("the daily closing (cron), after the admin's payout mark", () => {
     assert.deepEqual(writes("wallet", "findUnique")[0].args.where, { userId: "u-owner" });
     assert.equal(writes("consultant", "update").length, 0);
     assert.equal(writes("consultantClosure", "update").length, 0);
+  });
+
+  test("a pending refund of the account's own booking: waits for the next run", async () => {
+    due();
+    world.pendingRefund = true;
+    assert.deepEqual(await run(), { closed: 0, blocked: 1, failed: 0 });
+    assert.equal(writes("consultant", "update").length, 0);
   });
 
   test("nothing due (no payout mark yet): nothing closed", async () => {

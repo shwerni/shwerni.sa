@@ -14,16 +14,18 @@ export const DELETION_BLOCKERS = {
     "لديك جلسات قادمة مدفوعة. تواصل مع الدعم لإلغائها قبل حذف الحساب.",
   wallet_balance:
     "لديك رصيد في المحفظة. استخدمه في حجز أو تواصل مع الدعم لاسترداده قبل حذف الحساب.",
+  pending_refund:
+    "لديك طلب استرداد قيد المعالجة. انتظر اكتماله أو تواصل مع الدعم قبل حذف الحساب.",
 } as const;
 
 export type DeletionBlockerCode = keyof typeof DELETION_BLOCKERS;
 
 // a consultant's account closure (POST /owner/account/closure): the blockers, in the clients' style;
-// the wallet's is the clients' own message
+// the others are the clients' own (the account's own bookings, wallet and refunds)
 export const CLOSURE_BLOCKERS = {
+  ...DELETION_BLOCKERS,
   upcoming_sessions:
     "لديك جلسات قادمة مدفوعة مع عملائك. أكملها أو تواصل مع الدعم لإلغائها قبل إغلاق الحساب.",
-  wallet_balance: DELETION_BLOCKERS.wallet_balance,
 } as const;
 
 export type ClosureBlockerCode = keyof typeof CLOSURE_BLOCKERS;

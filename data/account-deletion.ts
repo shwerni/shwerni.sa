@@ -7,7 +7,7 @@ import { createHash, randomInt, timingSafeEqual } from "node:crypto";
 import prisma from "@/lib/database/db";
 
 // prisma types
-import { PaymentState, UserRole } from "@/lib/generated/prisma/enums";
+import { PaymentState, RefundRequestState, UserRole } from "@/lib/generated/prisma/enums";
 import type { DbTx } from "@/lib/database/tx";
 
 // lib
@@ -47,10 +47,11 @@ export async function canSelfDelete(userId: string): Promise<boolean> {
 
 /**
  * what stops the deletion now: a PAID order with a meeting that hasn't ended, or with sessions not
- * booked yet (a package), and a wallet balance. checked on check, code and delete
+ * booked yet (a package), a wallet balance, and a refund request not paid out yet (waiting for its
+ * review, or approved). checked on check, code and delete
  */
 export async function deletionBlockers(userId: string): Promise<DeletionBlocker[]> {
-  const [[sessions], wallet] = await Promise.all([
+  const [[sessions], wallet, pendingRefund] = await Promise.all([
     prisma.$queryRaw<{ upcoming: boolean }[]>`
       SELECT EXISTS (
         SELECT 1
@@ -76,6 +77,13 @@ export async function deletionBlockers(userId: string): Promise<DeletionBlocker[
       ) AS upcoming
     `,
     prisma.wallet.findUnique({ where: { userId }, select: { credit: true } }),
+    prisma.refundRequest.findFirst({
+      where: {
+        state: { in: [RefundRequestState.PENDING, RefundRequestState.APPROVED] },
+        order: { author: userId },
+      },
+      select: { id: true },
+    }),
   ]);
 
   const blockers: DeletionBlocker[] = [];
@@ -84,6 +92,9 @@ export async function deletionBlockers(userId: string): Promise<DeletionBlocker[
   }
   if ((wallet?.credit ?? 0) > 0) {
     blockers.push({ code: "wallet_balance", message: DELETION_BLOCKERS.wallet_balance });
+  }
+  if (pendingRefund) {
+    blockers.push({ code: "pending_refund", message: DELETION_BLOCKERS.pending_refund });
   }
   return blockers;
 }
@@ -200,8 +211,12 @@ export async function liveUserIdByPhone(phone: string): Promise<string | null> {
  *   tokens and pending codes are removed (credentials, not records)
  * - the ai agent's saved chats (with their messages), its consents, booking drafts and pending
  *   changes are deleted; its change log rows are kept (audit records)
- * - kept as they are: every other record (payments, invoices, chats, wallet, favorites,
- *   notifications), signed pleading documents, daftra clients, the blocked list, whatsapp bot rows
+ * - favorites and article likes are deleted
+ * - a reconciliation order's other party (a third person's name and phone) → DELETED_USER_LABEL
+ * - kept as they are: every other record (payments, refunds, invoices, chat messages, wallet, finance
+ *   logs, notifications, user blocks), signed pleading documents, daftra clients, the blocked list,
+ *   whatsapp bot rows
+ * the row must never be hard-deleted later: removeUnverifiedUsers (data/user.ts) skips deletedAt
  */
 export async function anonymizeAccount(userId: string): Promise<void> {
   await prisma.$transaction((tx) => anonymizeUserInTx(tx, userId),
@@ -233,6 +248,7 @@ export async function anonymizeUserInTx(tx: DbTx, userId: string): Promise<void>
         phoneVerified: null,
         mobilePhoneVerified: false,
         emailVerified: null,
+        mobileEmailVerified: false,
         deletedAt: new Date(),
       },
     });
@@ -253,6 +269,16 @@ export async function anonymizeUserInTx(tx: DbTx, userId: string): Promise<void>
       where: { author: userId },
       data: { clientName: label, clientPhone: label },
     });
+
+    // the other party of the user's reconciliation orders
+    await tx.reconciliation.updateMany({
+      where: { order: { author: userId } },
+      data: { name: label, phone: label },
+    });
+
+    // favorites and likes
+    await tx.favorite.deleteMany({ where: { userId } });
+    await tx.articleLike.deleteMany({ where: { userId } });
 
     // public names
     await tx.review.updateMany({ where: { author: userId }, data: { name: label } });

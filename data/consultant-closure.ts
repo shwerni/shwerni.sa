@@ -7,7 +7,7 @@ import prisma from "@/lib/database/db";
 import { ConsultantState, OnlineStatus, PaymentState } from "@/lib/generated/prisma/enums";
 
 // prisma data
-import { anonymizeUserInTx } from "@/data/account-deletion";
+import { anonymizeUserInTx, deletionBlockers } from "@/data/account-deletion";
 
 // constants
 import {
@@ -63,13 +63,15 @@ export async function isClosingConsultant(cid: number): Promise<boolean> {
 /**
  * what stops the closure: a PAID order with this consultant whose meeting hasn't ended, or with
  * sessions still to be booked (a package or a program), the clients' deletion rule
- * (deletionBlockers) by the consultant's orders; and a balance in the account's own client wallet
- * (the clients' rule and message). checked on the request and again at closing
+ * (deletionBlockers) by the consultant's orders; and the clients' blockers for the account's own
+ * bookings, wallet and refunds (their messages), since closing anonymizes the user too. checked on
+ * the request and again at closing. unsettled dues aren't listed here: the request is taken, and the
+ * account stays open until the admin marks the payout (earningsPaidAt, closuresDue)
  * @param cid the consultant
- * @param userId the consultant's user (the wallet's owner)
+ * @param userId the consultant's user
  */
 export async function closureBlockers(cid: number, userId: string): Promise<ClosureBlocker[]> {
-  const [[sessions], wallet] = await Promise.all([
+  const [[sessions], own] = await Promise.all([
     prisma.$queryRaw<{ upcoming: boolean }[]>`
     SELECT EXISTS (
       SELECT 1
@@ -94,17 +96,15 @@ export async function closureBlockers(cid: number, userId: string): Promise<Clos
         )
     ) AS upcoming
   `,
-    prisma.wallet.findUnique({ where: { userId }, select: { credit: true } }),
+    deletionBlockers(userId),
   ]);
 
   const blockers: ClosureBlocker[] = [];
   if (sessions?.upcoming) {
     blockers.push({ code: "upcoming_sessions", message: CLOSURE_BLOCKERS.upcoming_sessions });
   }
-  if ((wallet?.credit ?? 0) > 0) {
-    blockers.push({ code: "wallet_balance", message: CLOSURE_BLOCKERS.wallet_balance });
-  }
-  return blockers;
+  // one line per code (the app keys them by it): the consultant's own sessions come first
+  return [...blockers, ...own.filter((o) => !blockers.some((b) => b.code === o.code))];
 }
 
 /**

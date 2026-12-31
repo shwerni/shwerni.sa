@@ -10881,3 +10881,24 @@ From the app's handoff "Chat moderation: report and block", plus lists and a blo
 - A consultant without an account (center consultants) can't be blocked by a client: `chat.blocked` is left out, so the app hides the row.
 - A client blocked only from the website can still send: the message is saved and hidden from the consultant, as before.
 - The app doesn't use the lists or `blocked_by_consultant` yet (it shows the 403's message).
+
+## 2027-01-01 · Account deletion audit, before /account/delete goes public
+
+**Critical fix:** the cron `/api/cron/users/unverified` (every 3 days) hard-deleted every user with no `phoneVerified`. An anonymized account has none, so its row matched, and deleting it would cascade to its wallet and transactions, and orphan its orders. An account that changed its phone and hadn't verified the new one matched too. `removeUnverifiedUsers` now takes only role USER accounts that aren't deleted and hold no consultant, wallet, collaboration, notification or order.
+
+- **Refund blocker (new):** `pending_refund`, for a refund request PENDING or APPROVED on the client's orders. The app and the website show its message as is.
+- **Consultant closure:** the clients' blockers now apply to the consultant's own bookings, wallet and refunds. Unsettled dues don't refuse the request (payouts aren't tracked per consultant, so there's nothing to compute them from): the account stays open until the dashboard sets `earningsPaidAt`, as before.
+- **Anonymizing also** deletes favorites and article likes, and clears the other party's name and phone on reconciliation orders.
+- **Privacy page:** the retention and deletion sections, arabic and english.
+- **Footer (own commit):** links to `/terms` and `/privacy`.
+
+**Files:** `data/{user, account-deletion, consultant-closure}.ts`, `constants/{account, privacy}.ts`, `tests/site/account-deletion-rules.test.ts` (new), `tests/mobile/consultant-closure.test.ts`, `components/clients/footer.tsx`. No schema change.
+
+**Verified:** `npm run build:local`, the manifest check, `npm test`, lint the same as before. Not tested against the real database.
+
+**Open:**
+- The dashboard (`shwerni.aws/shwerni.sa`) has no account deletion and nothing sets `earningsPaidAt`, so a consultant's closure request never finishes by itself.
+- The dashboard hard-deletes orders without a meeting, reviews, and consultants without linked records.
+- Chat text and files stay after a deletion; how long to keep them isn't decided.
+- Files already uploaded (a consultant's photo, CV, certificates) are unlinked, not deleted from the storage.
+- The app's contract needs the `pending_refund` code.

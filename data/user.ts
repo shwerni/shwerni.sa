@@ -175,18 +175,46 @@ export async function getUserOrders({
   });
 }
 
+/**
+ * hard-delete the sign-ups that never verified a phone (the cron). only accounts that hold nothing:
+ * an anonymized account (deletedAt) also has no phoneVerified, and so does one that changed its phone
+ * and hasn't verified the new one. deleting a user cascades to the wallet (with its transactions) and
+ * the consultant, and orphans the orders (Order.author isn't a foreign key), so those are never taken
+ * @param deadline only accounts created before it
+ */
 export const removeUnverifiedUsers = async (deadline: Date) => {
   try {
-    const users = await prisma.user.deleteMany({
-      where: {
-        phoneVerified: null,
-        created_at: {
-          lt: deadline,
-        },
-      },
-    });
+    const where = {
+      phoneVerified: null,
+      deletedAt: null,
+      role: UserRole.USER,
+      created_at: { lt: deadline },
+      Consultant: { none: {} },
+      Wallet: { none: {} },
+      collaboration: { is: null },
+      notifications: { none: {} },
+    };
 
-    return users;
+    // a batch at a time (the ids are query parameters); the next run takes the rest
+    const candidates = await prisma.user.findMany({
+      where,
+      select: { id: true },
+      orderBy: { created_at: "asc" },
+      take: 5000,
+    });
+    const ids = candidates.map((user) => user.id);
+
+    const orders = await prisma.order.findMany({
+      where: { author: { in: ids } },
+      select: { author: true },
+      distinct: ["author"],
+    });
+    const authors = new Set(orders.map((order) => order.author));
+
+    // the same conditions again: one of them may have verified meanwhile
+    return await prisma.user.deleteMany({
+      where: { ...where, id: { in: ids.filter((id) => !authors.has(id)) } },
+    });
   } catch {
     return null;
   }

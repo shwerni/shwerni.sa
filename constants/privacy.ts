@@ -22,7 +22,7 @@ export interface PrivacyPolicy {
 }
 
 // when the text last changed
-export const PRIVACY_UPDATED = "2026-12-31";
+export const PRIVACY_UPDATED = "2027-01-01";
 
 const DELETE_PATH = "/account/delete";
 const CONTACT_PATH = "/contact-us";
@@ -30,7 +30,7 @@ const WHATSAPP = "https://wa.me/966554117879";
 
 export const PRIVACY_AR: PrivacyPolicy = {
   title: "سياسة الخصوصية",
-  updated: "آخر تحديث: 31 ديسمبر 2026",
+  updated: "آخر تحديث: 1 يناير 2027",
   intro:
     "توضح هذه السياسة كيف تجمع منصة شاورني، التابعة لمكتب مشاورة للخدمات التجارية، بياناتك وتستخدمها وتشاركها وتحميها عند استخدامك للموقع أو التطبيق.",
   sections: [
@@ -98,8 +98,9 @@ export const PRIVACY_AR: PrivacyPolicy = {
         "تُنقل بياناتك مشفّرة (HTTPS)، ويقتصر الوصول إليها على من يحتاجها لتقديم الخدمة.",
         "بيانات الحساب: ما دام حسابك قائمًا.",
         "محادثات مساعد شاورني المحفوظة في صفحته المستقلة: 90 يومًا من آخر رسالة للمسجّلين و30 يومًا للزوار، ويمكنك حذفها قبل ذلك.",
-        "سجلات الطلبات والمدفوعات والفواتير ومحادثات الجلسات: تبقى بعد حذف الحساب لأغراض محاسبية، دون اسمك أو رقم جوالك.",
-        "محادثات الدعم والسجلات النظامية والضريبية (مثل الاتفاقيات الموقّعة والفواتير الضريبية): المدة التي تتطلبها الأنظمة، حتى بعد حذف الحساب.",
+        "سجلات المعاملات والفواتير لدينا (الطلبات والمدفوعات والمبالغ المستردة والفواتير): نحتفظ بها بعد حذف الحساب وفق ما تتطلبه الأنظمة، دون بيانات تعرّف بك كاسمك ورقم جوالك وبريدك الإلكتروني.",
+        "محادثات الجلسات: يبقى نص الرسائل والملفات بعد حذف الحساب دون اسم حسابك، وقد يتضمن ما كتبته بنفسك فيها.",
+        "الوثائق التي يلزم نظامًا أن تحمل اسم صاحبها، وهي الاتفاقيات الموقّعة والفواتير الضريبية الصادرة عبر نظام الفوترة، ومعها محادثات الدعم: المدة التي تتطلبها الأنظمة، حتى بعد حذف الحساب.",
         "قائمة منع الاحتيال وإساءة الاستخدام: مرتبطة برقم الجوال، ويبقى الرقم المدرج فيها محفوظًا حتى بعد حذف الحساب.",
       ],
     },
@@ -107,8 +108,10 @@ export const PRIVACY_AR: PrivacyPolicy = {
       title: "حذف حسابك وحقوقك",
       points: [
         "يمكنك حذف حسابك من إعدادات الحساب في التطبيق أو من صفحة حذف الحساب في الموقع، دون الحاجة إلى التطبيق، برمز تحقق يصل إلى جوالك.",
-        "عند الحذف يُغلق الحساب فورًا، ويُمسح اسمك ورقم جوالك وبريدك الإلكتروني وكلمة مرورك ويحل محلها \"مستخدم محذوف\"، وتبقى السجلات الموضحة في الفقرة السابقة.",
-        "إذا كانت لديك جلسة مدفوعة قادمة أو رصيد في المحفظة فيلزم إنهاء ذلك أولًا، ويغلق المستشار حسابه من التطبيق أو عبر الدعم.",
+        "عند الحذف يُغلق الحساب فورًا، ويُمسح اسمك ورقم جوالك وبريدك الإلكتروني وكلمة مرورك ويحل محلها \"مستخدم محذوف\"، وتُحذف مفضلتك وإعجاباتك، ولا يمكن الدخول إلى الحساب بعد ذلك.",
+        "نحتفظ بسجلات المعاملات والفواتير وفق ما تتطلبه الأنظمة، دون بيانات تعرّف بك، وتبقى تقييماتك باسم \"مستخدم محذوف\". وما يُستثنى من ذلك موضح في الفقرة السابقة.",
+        "إذا كانت لديك جلسة مدفوعة قادمة أو رصيد في المحفظة أو طلب استرداد قيد المعالجة فيلزم إنهاء ذلك أولًا.",
+        "يطلب المستشار إغلاق حسابه من التطبيق أو عبر الدعم بعد انتهاء جلساته القادمة، فيُخفى ملفه فورًا، ويُغلق الحساب بعد تسوية مستحقاته.",
         "يمكنك طلب الاطلاع على بياناتك أو تصحيحها، أو طلب حذف بيانات حجز أجريته كزائر، بالتواصل معنا.",
         "يمكنك إيقاف الإشعارات من إعدادات جهازك.",
       ],
@@ -138,7 +141,7 @@ export const PRIVACY_AR: PrivacyPolicy = {
 
 export const PRIVACY_EN: PrivacyPolicy = {
   title: "Privacy Policy",
-  updated: "Last updated: 31 December 2026",
+  updated: "Last updated: 1 January 2027",
   intro:
     "This policy explains how Shwerni, operated by Mushawarah Office for Commercial Services (مكتب مشاورة للخدمات التجارية), collects, uses, shares and protects your data when you use the website or the app.",
   sections: [
@@ -206,8 +209,9 @@ export const PRIVACY_EN: PrivacyPolicy = {
         "Your data is encrypted in transit (HTTPS), and access is limited to those who need it to provide the service.",
         "Account data: for as long as your account is open.",
         "Assistant conversations saved on its standalone page: 90 days after the last message for signed-in users and 30 days for guests. You can delete them sooner.",
-        "Orders, payments, invoices and session chats: kept after account deletion for accounting purposes, without your name or mobile number.",
-        "Support conversations and legal and tax records (such as signed agreements and tax invoices): for as long as the law requires, even after account deletion.",
+        "Our transaction and invoice records (orders, payments, refunds and invoices): kept after account deletion as required by law, without personal identifying information such as your name, mobile number and email.",
+        "Session chats: the messages and files remain after account deletion without your account name, and may include what you wrote in them yourself.",
+        "Documents that must by law carry their holder's name, namely signed agreements and tax invoices issued through our invoicing system, along with support conversations: for as long as the law requires, even after account deletion.",
         "The fraud and abuse prevention list: linked to a mobile number, which stays on the list even after account deletion.",
       ],
     },
@@ -215,8 +219,10 @@ export const PRIVACY_EN: PrivacyPolicy = {
       title: "Deleting your account, and your rights",
       points: [
         "You can delete your account from the app's account settings, or from the account deletion page on the website without the app, using a code sent to your mobile.",
-        "On deletion the account closes immediately. Your name, mobile number, email and password are erased and replaced with \"deleted user\". The records described in the previous section remain.",
-        "An upcoming paid session or a wallet balance must be settled first. Consultants close their account in the app or through support.",
+        "On deletion the account closes immediately. Your name, mobile number, email and password are erased and replaced with \"deleted user\", your favorites and likes are removed, and the account can no longer be signed in to.",
+        "We keep transaction and invoice records as required by law, without personal identifying information, and your reviews remain under \"deleted user\". The exceptions are described in the previous section.",
+        "An upcoming paid session, a wallet balance or a refund in progress must be settled first.",
+        "Consultants ask to close their account in the app or through support once their upcoming sessions are over. The profile is hidden immediately, and the account closes after their dues are settled.",
         "You can contact us to ask for a copy of your data, to correct it, or to delete the details of a booking you made as a guest.",
         "You can turn off notifications in your device settings.",
       ],
