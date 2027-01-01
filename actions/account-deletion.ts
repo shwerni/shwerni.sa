@@ -105,7 +105,7 @@ export const verifyAccountDeletionCode = createAction(
   },
 );
 
-// the deletion (anonymization): signed in → the session's account; signed out → the phone's
+// the deletion: signed in → the session's account; signed out → the phone's
 export const confirmAccountDeletion = createAction(
   {
     name: "account-delete.confirm",

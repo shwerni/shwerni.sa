@@ -6,14 +6,10 @@ import { createPostRoute } from "@/lib/api/routes/route-factory";
 import { requireMobileOwner } from "@/lib/auth/require-approved-owner";
 
 // handlers
-import { requestOwnerClosureCode } from "@/handlers/conusltant/owner/closure";
+import { closureRefused } from "@/handlers/conusltant/owner/closure";
 
-// a closure code to the account's own phone (never a phone from the request), the clients'
-// deletion code and limits: 409 with the blockers, 429 after 3 codes in 10 minutes, 400 without
-// a phone
-export const POST = createPostRoute<{ sentTo: string; expiresIn: number }>(
-  async (request: NextRequest) => {
-    const user = await requireMobileOwner(request);
-    return requestOwnerClosureCode(user.id);
-  },
-);
+// a closure code: always a 403 with the support message, no code is sent
+export const POST = createPostRoute<never>(async (request: NextRequest) => {
+  await requireMobileOwner(request);
+  throw closureRefused();
+});

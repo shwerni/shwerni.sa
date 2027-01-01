@@ -10,16 +10,18 @@ import prisma from "@/lib/database/db";
 import { PaymentState, RefundRequestState, UserRole } from "@/lib/generated/prisma/enums";
 import type { DbTx } from "@/lib/database/tx";
 
+// prisma data
+import { deleteLoginReferences, isHeldUser, moveUserReferences } from "@/data/user-references";
+
 // lib
 import { rateLimit } from "@/lib/rate-limit";
 import { notificationSecurityOtp } from "@/lib/notifications/site";
 
 // utils
-import { randomId } from "@/utils/random";
+import { createDeletedId } from "@/utils/actor-id";
 
 // constants
 import {
-  DELETED_USER_LABEL,
   DELETION_BLOCKERS,
   DELETION_CODE_LENGTH,
   DELETION_CODE_MAX_TRIES,
@@ -31,28 +33,48 @@ import {
 
 export type DeletionBlocker = { code: DeletionBlockerCode; message: string };
 
+// why an account can't be deleted here at all: a consultant (support settles the dues first), or a
+// center, collaborator, staff, missing or already deleted account
+export type DeletionRefusal = "consultant" | "support";
+
+export type AccountDeletion =
+  | { state: "deleted"; deletedId: string }
+  | { state: "refused"; refusal: DeletionRefusal }
+  | { state: "blocked"; blockers: DeletionBlocker[] };
+
 // the deletion code's row in better auth's verification table (MobileVerification)
 const codeIdentifier = (userId: string) => `account-delete:${userId}`;
 const hashCode = (userId: string, code: string) =>
   createHash("sha256").update(`${userId}:${code}`).digest("hex");
 
-// only a client (role USER) can delete their own account; consultants and staff go through support
-export async function canSelfDelete(userId: string): Promise<boolean> {
-  const user = await prisma.user.findUnique({
+/**
+ * only a client (role USER with no consultant, center, collaboration or shift row) can be deleted
+ * @returns why not, or null for a client
+ */
+export async function deletionRefusal(
+  userId: string,
+  db: DbTx = prisma,
+): Promise<DeletionRefusal | null> {
+  const user = await db.user.findUnique({
     where: { id: userId },
     select: { role: true, deletedAt: true, _count: { select: { Consultant: true } } },
   });
-  return !!user && !user.deletedAt && user.role === UserRole.USER && user._count.Consultant === 0;
+  if (!user || user.deletedAt) return "support";
+  if (user.role === UserRole.OWNER || user._count.Consultant > 0) return "consultant";
+  if (user.role !== UserRole.USER || (await isHeldUser(db, userId))) return "support";
+  return null;
 }
 
 /**
  * what stops the deletion now: a PAID order with a meeting that hasn't ended, or with sessions not
  * booked yet (a package), a wallet balance, and a refund request not paid out yet (waiting for its
- * review, or approved). checked on check, code and delete
+ * review, or approved). checked on check, code and delete (again inside its transaction)
  */
-export async function deletionBlockers(userId: string): Promise<DeletionBlocker[]> {
-  const [[sessions], wallet, pendingRefund] = await Promise.all([
-    prisma.$queryRaw<{ upcoming: boolean }[]>`
+export async function deletionBlockers(
+  userId: string,
+  db: DbTx = prisma,
+): Promise<DeletionBlocker[]> {
+  const [sessions] = await db.$queryRaw<{ upcoming: boolean }[]>`
       SELECT EXISTS (
         SELECT 1
         FROM orders o
@@ -75,16 +97,15 @@ export async function deletionBlockers(userId: string): Promise<DeletionBlocker[
             OR o."sessionCount" > (SELECT count(*) FROM meetings m WHERE m."orderId" = o.oid)
           )
       ) AS upcoming
-    `,
-    prisma.wallet.findUnique({ where: { userId }, select: { credit: true } }),
-    prisma.refundRequest.findFirst({
-      where: {
-        state: { in: [RefundRequestState.PENDING, RefundRequestState.APPROVED] },
-        order: { author: userId },
-      },
-      select: { id: true },
-    }),
-  ]);
+    `;
+  const wallet = await db.wallet.findUnique({ where: { userId }, select: { credit: true } });
+  const pendingRefund = await db.refundRequest.findFirst({
+    where: {
+      state: { in: [RefundRequestState.PENDING, RefundRequestState.APPROVED] },
+      order: { author: userId },
+    },
+    select: { id: true },
+  });
 
   const blockers: DeletionBlocker[] = [];
   if (sessions?.upcoming) {
@@ -201,128 +222,55 @@ export async function liveUserIdByPhone(phone: string): Promise<string | null> {
 }
 
 /**
- * delete = anonymize, never a hard delete, in one transaction (the user's decisions, 2026-11-11):
- * - the user row stays: name → DELETED_USER_LABEL, phone / email / image / password → null, deletedAt
- * - like the orders (name, phone → DELETED_USER_LABEL): the user's orders and their guest rows,
- *   pleadings, free sessions, pre-consultations, bank transfer requests
- * - public names → DELETED_USER_LABEL: reviews, article comments, questions
- * - the client's meeting links (participant tokens) are replaced, so old links stop working
- * - access ends: website (next-auth) and app (better auth) accounts and sessions, push and voip
- *   tokens and pending codes are removed (credentials, not records)
- * - the ai agent's saved chats (with their messages), its consents, booking drafts and pending
- *   changes are deleted; its change log rows are kept (audit records)
- * - favorites and article likes are deleted
- * - a reconciliation order's other party (a third person's name and phone) → DELETED_USER_LABEL
- * - kept as they are: every other record (payments, refunds, invoices, chat messages, wallet, finance
- *   logs, notifications, user blocks), signed pleading documents, daftra clients, the blocked list,
- *   whatsapp bot rows
- * the row must never be hard-deleted later: removeUnverifiedUsers (data/user.ts) skips deletedAt
+ * the one account deletion (the app, the website, and an admin later), in one transaction, all or
+ * nothing:
+ * - refuses a consultant, a center, a collaborator or staff, and a client with blockers
+ * - every record of the account moves to one new "del_" id, as it is: names, phones, reviews, chats,
+ *   favorites and notifications stay (data/user-references.ts lists them all)
+ * - the login is deleted: accounts, sessions, push and voip tokens, notification settings, pending
+ *   codes, then the users row itself. the phone can sign up again, as a new and unrelated account
+ * @param by who asked for it, for the log
  */
-export async function anonymizeAccount(userId: string): Promise<void> {
-  await prisma.$transaction((tx) => anonymizeUserInTx(tx, userId),
-  // about 20 statements over the network: more room than prisma's 5 second default, all or nothing
-  { maxWait: 10_000, timeout: 30_000 });
-}
+export async function deleteUserAccount(
+  userId: string,
+  by: "user" | "admin",
+): Promise<AccountDeletion> {
+  const result = await prisma.$transaction(
+    async (tx): Promise<AccountDeletion> => {
+      // the row is locked first: a wallet credit or a second deletion at the same moment waits
+      await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId} FOR UPDATE`;
 
-/**
- * anonymizeAccount's statements, in the caller's transaction (a consultant's closure runs them with
- * its own, all or nothing)
- */
-export async function anonymizeUserInTx(tx: DbTx, userId: string): Promise<void> {
-  const label = DELETED_USER_LABEL;
+      const refusal = await deletionRefusal(userId, tx);
+      if (refusal) return { state: "refused", refusal };
 
-  {
-    const user = await tx.user.findUniqueOrThrow({
-      where: { id: userId },
-      select: { phone: true },
-    });
+      const blockers = await deletionBlockers(userId, tx);
+      if (blockers.length > 0) return { state: "blocked", blockers };
 
-    await tx.user.update({
-      where: { id: userId },
-      data: {
-        name: label,
-        phone: null,
-        email: null,
-        image: null,
-        password: null,
-        phoneVerified: null,
-        mobilePhoneVerified: false,
-        emailVerified: null,
-        mobileEmailVerified: false,
-        deletedAt: new Date(),
-      },
-    });
+      const { phone } = await tx.user.findUniqueOrThrow({
+        where: { id: userId },
+        select: { phone: true },
+      });
 
-    // records like the orders
-    await tx.order.updateMany({ where: { author: userId }, data: { name: label, phone: label } });
-    await tx.guest.updateMany({
-      where: { order: { author: userId } },
-      data: { name: label, phone: label },
-    });
-    await tx.pleading.updateMany({ where: { author: userId }, data: { name: label, phone: label } });
-    await tx.freeSession.updateMany({ where: { author: userId }, data: { name: label, phone: label } });
-    await tx.preConsultation.updateMany({
-      where: { author: userId },
-      data: { name: label, phone: label },
-    });
-    await tx.bankTransferRequest.updateMany({
-      where: { author: userId },
-      data: { clientName: label, clientPhone: label },
-    });
+      const deletedId = createDeletedId();
+      await moveUserReferences(tx, userId, deletedId);
+      await deleteLoginReferences(tx, userId);
+      await tx.mobileVerification.deleteMany({
+        where: { identifier: { in: [codeIdentifier(userId), ...(phone ? [phone] : [])] } },
+      });
+      if (phone) await tx.verificationToken.deleteMany({ where: { phone } });
+      await tx.user.delete({ where: { id: userId } });
 
-    // the other party of the user's reconciliation orders
-    await tx.reconciliation.updateMany({
-      where: { order: { author: userId } },
-      data: { name: label, phone: label },
-    });
+      return { state: "deleted", deletedId };
+    },
+    // about 45 statements over the network: more room than prisma's 5 second default
+    { maxWait: 10_000, timeout: 30_000 },
+  );
 
-    // favorites and likes
-    await tx.favorite.deleteMany({ where: { userId } });
-    await tx.articleLike.deleteMany({ where: { userId } });
-
-    // public names
-    await tx.review.updateMany({ where: { author: userId }, data: { name: label } });
-    await tx.articleComment.updateMany({
-      where: { OR: [{ userId }, { author: userId }] },
-      data: { name: label },
-    });
-    await tx.question.updateMany({ where: { userId }, data: { name: label } });
-
-    // the client's meeting links
-    const participants = await tx.participant.findMany({
-      where: { role: UserRole.USER, meeting: { orders: { author: userId } } },
-      select: { id: true },
-    });
-    // one statement for all of them (a loop of updates could outlast the transaction's timeout)
-    if (participants.length > 0) {
-      const ids = participants.map((participant) => participant.id);
-      const tokens = ids.map(() => randomId());
-      await tx.$executeRaw`
-        UPDATE participants p
-        SET participant = t.token
-        FROM unnest(${ids}::text[], ${tokens}::text[]) AS t(id, token)
-        WHERE p.id = t.id
-      `;
-    }
-
-    // access ends
-    await tx.account.deleteMany({ where: { userId } });
-    await tx.mobileAccount.deleteMany({ where: { userId } });
-    await tx.mobileSession.deleteMany({ where: { userId } });
-    await tx.pushToken.deleteMany({ where: { userId } });
-    await tx.voipPushToken.deleteMany({ where: { userId } });
-    await tx.mobileVerification.deleteMany({
-      where: {
-        identifier: { in: [codeIdentifier(userId), ...(user.phone ? [user.phone] : [])] },
-      },
-    });
-    if (user.phone) await tx.verificationToken.deleteMany({ where: { phone: user.phone } });
-
-    // the ai agent's saved chats (their messages go with them, onDelete cascade), its consents,
-    // booking drafts and pending changes. its change log rows stay (audit records)
-    await tx.aiAgentConversation.deleteMany({ where: { userId } });
-    await tx.aiAgentConsent.deleteMany({ where: { userId } });
-    await tx.aiAgentBookingDraft.deleteMany({ where: { userId } });
-    await tx.aiAgentPendingChange.deleteMany({ where: { userId } });
+  // no log table fits (finance_logs and meeting_logs belong to an order): the server log, ids only
+  if (result.state === "deleted") {
+    console.log(
+      `[account-delete] ${JSON.stringify({ at: new Date().toISOString(), userId, deletedId: result.deletedId, by })}`,
+    );
   }
+  return result;
 }

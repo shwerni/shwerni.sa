@@ -15,13 +15,13 @@ const getSessionGate = cache(async (userId: string) =>
 );
 
 /**
- * is this account deleted (anonymized)? read once per request (react cache). the session helpers
- * (userServer, roleServer, requireMobileUser) refuse a deleted account, since a website session is
- * a jwt that can't be revoked
+ * is this account deleted? its row is gone (or, before 2027-01, marked deletedAt). read once per
+ * request (react cache). the session helpers (userServer, roleServer, requireMobileUser) refuse a
+ * deleted account, since a website session is a jwt that can't be revoked
  */
 export const isAccountDeleted = cache(async (userId: string): Promise<boolean> => {
   const user = await getSessionGate(userId);
-  return !!user?.deletedAt;
+  return !user || !!user.deletedAt;
 });
 
 /**
@@ -37,9 +37,9 @@ export const isWebLoginRevoked = async (
   authAt: number | undefined,
 ): Promise<boolean> => {
   const user = await getSessionGate(userId);
-  if (user?.deletedAt) return true;
+  if (!user || user.deletedAt) return true;
 
-  const changedAt = user?.passwordChangedAt?.getTime();
+  const changedAt = user.passwordChangedAt?.getTime();
   if (changedAt === undefined) return false;
 
   return authAt === undefined || authAt < changedAt;

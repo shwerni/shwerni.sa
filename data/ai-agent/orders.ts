@@ -20,6 +20,7 @@ import { ORDER_CANDIDATES } from "@/constants/ai-agent/limits";
 
 // utils
 import { toAccountPhone } from "@/utils/phone";
+import { DELETED_ID_PREFIX, isDeletedId } from "@/utils/actor-id";
 
 // the author of an order booked without an account (the web's guest checkout, discover)
 const GUEST_AUTHORS = ["temp", ""];
@@ -54,7 +55,8 @@ export function ownedOrderWhere(owner: AgentOrderOwner): Prisma.OrderWhereInput 
       ...(phones.length > 0
         ? [
             { author: { in: GUEST_AUTHORS }, phone: { in: phones } },
-            { gift: true, phone: { in: phones } },
+            // never a deleted account's ("del_"): its records belong to nobody
+            { gift: true, phone: { in: phones }, NOT: { author: { startsWith: DELETED_ID_PREFIX } } },
           ]
         : []),
     ],
@@ -70,7 +72,7 @@ export function ownsOrder(owner: AgentOrderOwner, order: { author: string; phone
   if (order.author === owner.userId) return true;
   const phones = owner.phone ? phoneVariants(owner.phone) : [];
   if (!phones.includes(order.phone)) return false;
-  return GUEST_AUTHORS.includes(order.author) || order.gift;
+  return GUEST_AUTHORS.includes(order.author) || (order.gift && !isDeletedId(order.author));
 }
 
 /**

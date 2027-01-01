@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-require-imports, @typescript-eslint/no-explicit-any */
-// the two new crons (the ring sweep, the consultant closures) check CRON_SECRET exactly like the
+// the ring sweep cron checks CRON_SECRET exactly like the
 // existing ones: the real isCronRequest (lib/api/routes/cron-auth.ts), compared with the room call
 // cron. an unauthorized call answers 401 before any database read
 import { beforeEach, describe, test } from "node:test";
@@ -42,7 +42,6 @@ stubModule("@/lib/notifications/site", { notificationSecurityOtp: async () => un
 
 const routes = {
   "mobile/room/rings (new)": require("@/app/api/cron/mobile/room/rings/route"),
-  "consultants/closures (new)": require("@/app/api/cron/consultants/closures/route"),
   "mobile/room/call (existing)": require("@/app/api/cron/mobile/room/call/route"),
 };
 

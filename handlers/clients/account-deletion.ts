@@ -5,10 +5,10 @@ import { HttpError } from "@/lib/api/http-error";
 
 // prisma data
 import {
-  anonymizeAccount,
-  canSelfDelete,
   consumeDeletionCode,
+  deleteUserAccount,
   deletionBlockers,
+  deletionRefusal,
   liveUserIdByPhone,
   sendDeletionCode,
   verifyDeletionCode,
@@ -16,23 +16,25 @@ import {
 } from "@/data/account-deletion";
 
 // constants
-import { DELETION_CODE_TTL_SECONDS } from "@/constants/account";
+import { DELETION_CODE_TTL_SECONDS, DELETION_REFUSALS } from "@/constants/account";
 
-// the account deletion steps, shared by the app's routes and the website's /account/delete page
-// (planned): the user always comes from the caller's session. failures are HttpErrors
+// the account deletion steps, shared by the app's routes and the website's /account/delete page: the
+// user always comes from the caller's session, or from the phone's code. failures are HttpErrors
 
-const NOT_SELF_SERVICE = "تواصل مع الدعم لإغلاق حساب المستشار";
 const BLOCKED = "لا يمكن حذف الحساب الآن";
 
-// a consultant, staff or an already deleted account → 403
+const blocked = (blockers: DeletionBlocker[]) => new HttpError(BLOCKED, 409, { blockers });
+
+// a consultant, a center, staff or an already deleted account → 403 with the support message
 async function assertSelfService(userId: string) {
-  if (!(await canSelfDelete(userId))) throw new HttpError(NOT_SELF_SERVICE, 403);
+  const refusal = await deletionRefusal(userId);
+  if (refusal) throw new HttpError(DELETION_REFUSALS[refusal], 403);
 }
 
 // any blocker → 409 with the list
 async function assertNoBlockers(userId: string) {
   const blockers = await deletionBlockers(userId);
-  if (blockers.length > 0) throw new HttpError(BLOCKED, 409, { blockers });
+  if (blockers.length > 0) throw blocked(blockers);
 }
 
 // GET account/delete/check
@@ -57,6 +59,7 @@ export async function requestAccountDeletionCode(
 }
 
 // POST account/delete: blockers re-checked before the code is used, so a blocked try keeps the code
+// (and once more inside the deletion's transaction)
 export async function deleteAccount(userId: string, code: string): Promise<{ deleted: true }> {
   await assertSelfService(userId);
   await assertNoBlockers(userId);
@@ -65,8 +68,9 @@ export async function deleteAccount(userId: string, code: string): Promise<{ del
     throw new HttpError("رمز التحقق غير صحيح أو منتهي الصلاحية", 400);
   }
 
-  await anonymizeAccount(userId);
-  console.log(`[account-delete] user=${userId} anonymized`);
+  const result = await deleteUserAccount(userId, "user");
+  if (result.state === "refused") throw new HttpError(DELETION_REFUSALS[result.refusal], 403);
+  if (result.state === "blocked") throw blocked(result.blockers);
   return { deleted: true };
 }
 
@@ -98,7 +102,7 @@ export async function checkAccountDeletionByPhone(
   if (!userId || !(await verifyDeletionCode(userId, code))) {
     throw new HttpError("رمز التحقق غير صحيح أو منتهي الصلاحية", 400);
   }
-  if (!(await canSelfDelete(userId))) return { selfService: false, blockers: [] };
+  if (await deletionRefusal(userId)) return { selfService: false, blockers: [] };
   return { selfService: true, blockers: await deletionBlockers(userId) };
 }
 

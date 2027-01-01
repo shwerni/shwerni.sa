@@ -1,4 +1,4 @@
-// account deletion (anonymization): the value that replaces a deleted client's name and phone
+// the name and phone on accounts deleted before 2027-01 (anonymized then). nothing writes it any more
 export const DELETED_USER_LABEL = "مستخدم محذوف";
 
 // the deletion code: 5 digits, valid 5 minutes, at most 3 sends per 10 minutes, 5 wrong tries
@@ -20,21 +20,12 @@ export const DELETION_BLOCKERS = {
 
 export type DeletionBlockerCode = keyof typeof DELETION_BLOCKERS;
 
-// a consultant's account closure (POST /owner/account/closure): the blockers, in the clients' style;
-// the others are the clients' own (the account's own bookings, wallet and refunds)
-export const CLOSURE_BLOCKERS = {
-  ...DELETION_BLOCKERS,
-  upcoming_sessions:
-    "لديك جلسات قادمة مدفوعة مع عملائك. أكملها أو تواصل مع الدعم لإلغائها قبل إغلاق الحساب.",
+// an account that can't be deleted here: a consultant's, and a center's, collaborator's or staff's
+export const DELETION_REFUSALS = {
+  consultant: "لإغلاق حساب المستشار يرجى التواصل مع الدعم لتسوية المستحقات",
+  support: "لحذف هذا الحساب يرجى التواصل مع الدعم",
 } as const;
 
-export type ClosureBlockerCode = keyof typeof CLOSURE_BLOCKERS;
-
-// the closure's phone code: the clients' deletion code and texts (handlers/clients/account-deletion.ts)
-export const DELETION_CODE_INVALID = "رمز التحقق غير صحيح أو منتهي الصلاحية";
-export const DELETION_CODE_RATE_LIMITED = "عدد كبير من المحاولات، حاول لاحقاً";
-export const DELETION_NO_PHONE = "لا يوجد رقم جوال لهذا الحساب، تواصل مع الدعم";
-
-// the closure's 409 (with the blockers), and the answer to a profile edit once it's asked
-export const CLOSURE_BLOCKED = "لا يمكن إغلاق الحساب الآن";
+// the answer to a profile edit of a consultant who asked to close the account (requests from before
+// 2027-01; consultants now close through support)
 export const CLOSURE_REQUESTED = "تم طلب إغلاق هذا الحساب، لا يمكن تعديل الملف";

@@ -13,6 +13,7 @@ import { userServer } from "@/lib/auth/server";
 
 // utils
 import { samePhone } from "@/utils";
+import { isDeletedId } from "@/utils/actor-id";
 
 // the logged-in payer of a gift order: its author (a real account, never a guest's "temp"), or
 // the account whose phone is the payer's (the Guest row)
@@ -20,7 +21,8 @@ async function isGiftPayer(order: { author: string; guest: { phone: string } | n
   const user = await userServer();
   if (!user?.id) return false;
   if (order.author !== "temp" && user.id === order.author) return true;
-  if (!order.guest) return false;
+  // a deleted account's order: a new account with the same phone never gets it
+  if (!order.guest || isDeletedId(order.author)) return false;
   return samePhone(await getAccountPhone(user.id), order.guest.phone);
 }
 
