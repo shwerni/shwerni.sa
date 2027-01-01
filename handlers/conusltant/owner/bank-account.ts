@@ -26,7 +26,7 @@ export const saveBankAccount = async (data: BankInput) => {
 
     // validate + normalize + derive bank server-side; client never sends bankCode
     const stored = await getStoredBank(consultant.cid);
-    const bank = readBankRequest(data, { stored, required: !stored });
+    const bank = readBankRequest(data, { stored, required: true });
     if (!bank.ok) return { state: false, message: bank.message };
 
     if (bank.kind !== "unchanged")

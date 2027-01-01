@@ -142,7 +142,62 @@ const save = (stored: StoredBank | null, edit: Partial<BankFormValues> = {}) =>
   checkBankSave({ ...bankFormDefaults(stored), ...edit }, { stored, required: false });
 const unchanged = { ok: true, data: null };
 
-describe("only a change is checked", () => {
+// the same on the website, where every save needs the whole section
+const siteSave = (stored: StoredBank | null, edit: Partial<BankFormValues> = {}) =>
+  checkBankSave({ ...bankFormDefaults(stored), ...edit }, { stored, required: true });
+
+describe("website: every save needs the whole bank section", () => {
+  test("nothing changed: refused while the english name or the account isn't valid", () => {
+    for (const stored of [row(), row({ holderName: "اسم تجربة" }), row(abroad), row({ holderNameEn: "Test" })]) {
+      const checked = siteSave(stored);
+      assert.ok(!checked.ok);
+      assert.deepEqual(Object.keys(checked.errors), ["holderNameEn"]);
+    }
+    const badIban = siteSave(row({ iban: "SA0000", holderNameEn: "Test Person" }));
+    assert.ok(!badIban.ok && badIban.errors.iban);
+    const incomplete = siteSave(row({ ...abroad, swiftCode: null, holderNameEn: "Test Person" }));
+    assert.ok(!incomplete.ok && incomplete.errors.swiftCode);
+  });
+
+  test("valid details are saved, changed or not", () => {
+    for (const stored of [row({ holderNameEn: "Test Person" }), row({ ...abroad, holderNameEn: "Test Person" })]) {
+      const checked = siteSave(stored);
+      assert.ok(checked.ok && checked.data);
+      assert.equal(checked.data.iban, stored.iban);
+    }
+  });
+
+  test("a stored arabic name never blocks and is kept; a changed one is checked", () => {
+    for (const holderName of ["تجربة", "د.", "د. اسم تجربة", "Test", null]) {
+      const checked = siteSave(row({ holderName, holderNameEn: "Test Person" }));
+      assert.ok(checked.ok && checked.data);
+      assert.equal(checked.data.holderName, holderName);
+    }
+    const stored = row({ holderName: "تجربة", holderNameEn: "Test Person" });
+    const edited = siteSave(stored, { holderName: "اسم" });
+    assert.ok(!edited.ok && edited.errors.holderName);
+    const cleared = siteSave(stored, { holderName: "" });
+    assert.ok(cleared.ok && cleared.data?.holderName === null);
+  });
+
+  test("no account yet: the iban and the english name are required", () => {
+    const checked = siteSave(null);
+    assert.ok(!checked.ok && checked.errors.iban && checked.errors.holderNameEn);
+    assert.ok(siteSave(null, { iban: IBAN, holderNameEn: "Test Person" }).ok);
+  });
+
+  test("the server refuses an unchanged account without the name, an old page and a missing bank", () => {
+    const site = { stored: row(), required: true };
+    for (const input of [{ ...bankFormDefaults(row()) }, { holderName: "اسم تجربة", iban: IBAN }]) {
+      const read = readBankRequest(input, site);
+      assert.ok(!read.ok);
+      assert.equal(read.field, "holderNameEn");
+    }
+    assert.equal(readBankRequest(null, site).ok, false);
+  });
+});
+
+describe("app: only a change is checked", () => {
   test("nothing changed: saved without an english name, whatever is stored", () => {
     for (const stored of [
       null,
@@ -202,11 +257,6 @@ describe("only a change is checked", () => {
     assert.ok(saved.ok && saved.data);
     assert.equal(saved.data.holderNameEn, "Test Person");
     assert.deepEqual(save(stored, { holderNameEn: "" }), unchanged);
-  });
-
-  test("creating the profile needs every detail", () => {
-    const checked = checkBankSave(bankFormDefaults(null), { stored: null, required: true });
-    assert.ok(!checked.ok && checked.errors.iban && checked.errors.holderNameEn);
   });
 });
 

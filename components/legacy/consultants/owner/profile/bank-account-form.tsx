@@ -43,9 +43,9 @@ export function BankAccountForm({ bankAccount }: Props) {
   // loading submit
   const [isSending, startSending] = React.useTransition();
 
-  // the stored account (updates after a save): only a change to it is checked
+  // the stored account (updates after a save): its arabic name is checked only once changed
   const [stored, setStored] = React.useState<StoredBank | null>(bankAccount);
-  const context = { stored, required: !stored };
+  const context = { stored, required: true };
 
   // form
   const form = useForm<BankFormValues>({

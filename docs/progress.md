@@ -10951,3 +10951,18 @@ Asked by Ziad, a UI change: finance needs the english name for the bank-transfer
 **Open:**
 - The dashboard must mirror the four columns and check `isInternational` before it shows a bank by `bankCode`.
 - The app can't show or edit an international account: editing its bank part there makes it a Saudi one.
+
+## 2027-01-01 · The website's profile save always needs valid bank details
+
+Ziad's decision, replaces "checked only when changed" above for the website. No schema change.
+
+- **Gated (form and server):** the website's profile form (`saveConsultant`), creating or editing, and the bank form no page renders (`saveBankAccount`). A request without the english name is refused, one from a page opened before the new fields too (it asks for a refresh).
+- **Not gated:** the app (`createConsultantFromApp`, `saveConsultantKeepVisibility`: only a bank change is checked), and every other save: visibility, timings, prices page, packages, specialties, discounts, free sessions, sessions, the dashboard.
+- **Arabic name:** optional, checked only when it was changed.
+- **Form:** the save button looks disabled until the bank details are valid, with the hint beside it. A click sends nothing: it shows an error, the fields' messages, and scrolls to the section.
+
+**Files:** `utils/bank-account.ts`, `handlers/conusltant/owner/{bank-account, profile}.ts`, `app/api/mobile/owner/profile/route.ts`, `form.tsx`, `form-section.tsx`, `bank-section.tsx` and `bank-account-form.tsx` of the owner's profile, `tests/site/bank-account.test.ts`, `tests/mobile/owner-profile-status.test.ts`, `tests/pricing/price-saving.test.ts`.
+
+**Verified:** `npm run build:local`, the manifest check, `npm test`, lint the same as before. Not opened in a browser.
+
+**Open:** none.

@@ -43,9 +43,10 @@ import { aiAcceptOwners } from "@/lib/api/ai/ai";
 import { sendReviewerNotification } from "@/lib/api/telegram/templates/owner";
 
 // save or create owner profile + bank account. keepStatus: an edit leaves the consultant's own
-// visibility switch (status) as it is, instead of turning it back on (the mobile PATCH only)
+// visibility switch (status) as it is, instead of turning it back on (the mobile PATCH only).
+// bankRequired: no save without valid bank details, the english name included (the website only)
 const saveConsultantProfile = async (
-  { keepStatus }: { keepStatus: boolean },
+  { keepStatus, bankRequired }: { keepStatus: boolean; bankRequired: boolean },
   author: string,
   phone: string,
   data: z.infer<typeof ConsultantSchema>,
@@ -82,12 +83,13 @@ const saveConsultantProfile = async (
     if (consultant && (await isClosingConsultant(consultant.cid)))
       return { state: false, message: CLOSURE_REQUESTED };
 
-    // validate bank; bankCode is derived here, never sent by the client. an edit checks it only
-    // when it differs from the stored account. null: nothing was sent, or nothing changed
+    // validate bank; bankCode is derived here, never sent by the client. the website needs the
+    // whole section valid on every save; the app's is checked only when it changes the stored
+    // account. bankData null (the app only): nothing was sent, or nothing changed
     let bankData: CheckedBank | null = null;
-    if (bank !== null) {
+    if (bankRequired || bank !== null) {
       const stored = consultant ? await getStoredBank(consultant.cid) : null;
-      const checked = readBankRequest(bank, { stored, required: !consultant });
+      const checked = readBankRequest(bank, { stored, required: bankRequired });
       if (!checked.ok) return { state: false, message: checked.message };
       if (checked.kind !== "unchanged") bankData = checked;
     }
@@ -236,11 +238,15 @@ type SaveConsultantArgs =
 
 // the website's save (actions/consultant.ts): an edit turns the profile visible again (status: true)
 export const saveConsultant = (...args: SaveConsultantArgs) =>
-  saveConsultantProfile({ keepStatus: false }, ...args);
+  saveConsultantProfile({ keepStatus: false, bankRequired: true }, ...args);
+
+// the mobile POST /owner/profile: creates the profile. the app can't send the english name yet
+export const createConsultantFromApp = (...args: SaveConsultantArgs) =>
+  saveConsultantProfile({ keepStatus: false, bankRequired: false }, ...args);
 
 // the mobile PATCH /owner/profile: an edit keeps the visibility switch as the consultant left it
 export const saveConsultantKeepVisibility = (...args: SaveConsultantArgs) =>
-  saveConsultantProfile({ keepStatus: true }, ...args);
+  saveConsultantProfile({ keepStatus: true, bankRequired: false }, ...args);
 
 // toggle profile visibility user
 export const ownerVisibility = async (author: string, state: boolean) => {

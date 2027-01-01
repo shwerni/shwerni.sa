@@ -13,7 +13,7 @@ import {
 
 // handlers
 import {
-  saveConsultant,
+  createConsultantFromApp,
   saveConsultantKeepVisibility,
 } from "@/handlers/conusltant/owner/profile";
 
@@ -114,8 +114,9 @@ async function save(
     throw new HttpError("يرجى إدخال بيانات الحساب البنكي", 400);
 
   // an edit keeps the consultant's own visibility switch; unlike the website, saving doesn't
-  // make a hidden profile visible again. creating is the website's save as is
-  const handler = row ? saveConsultantKeepVisibility : saveConsultant;
+  // make a hidden profile visible again. creating is the website's save, without its need for the
+  // bank's english name
+  const handler = row ? saveConsultantKeepVisibility : createConsultantFromApp;
 
   return handler(
     userId,

@@ -39,6 +39,9 @@ import { BANK_COUNTRIES } from "@/constants/bank-countries";
 // icons
 import { Landmark, TriangleAlert } from "lucide-react";
 
+// where the form scrolls to when the bank details block a save
+export const BANK_SECTION_ID = "bank-details";
+
 // props
 interface Props {
   disabled: boolean;
@@ -71,6 +74,7 @@ export function BankSection({ disabled }: Props) {
 
   return (
     <FormSection
+      id={BANK_SECTION_ID}
       icon={Landmark}
       title="الحساب البنكي"
       description="لتحويل مستحقاتك، ولا يظهر للعملاء"
@@ -126,7 +130,7 @@ export function BankSection({ disabled }: Props) {
                   {holderNameEn.length}/{ENGLISH_NAME_MAX}
                 </span>
               </div>
-              {/* a reminder only: it never blocks a save */}
+              {/* why it's needed, shown until it's filled */}
               {!holderNameEn.trim() && (
                 <p className="flex items-start gap-1.5 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
                   <TriangleAlert className="w-4 h-4 shrink-0" />

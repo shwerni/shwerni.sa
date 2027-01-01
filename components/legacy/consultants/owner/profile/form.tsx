@@ -37,11 +37,23 @@ import {
 } from "@/schemas/consultant/profile";
 
 // utils
+import { cn } from "@/utils/utils";
 import { checkBankSave, type StoredBank } from "@/utils/bank-account";
 
 // icons
 import { AlertCircle, CirclePlus, Save } from "lucide-react";
-import { BankSection } from "./bank-section";
+import { BANK_SECTION_ID, BankSection } from "./bank-section";
+
+// the bank section's fields, in the order they are shown
+const BANK_FIELDS = [
+  "holderName",
+  "holderNameEn",
+  "iban",
+  "isInternational",
+  "country",
+  "bankName",
+  "swiftCode",
+] as const;
 
 // props
 interface Props {
@@ -80,14 +92,14 @@ export default function CoProfileForm({
     [],
   );
 
-  // the stored bank account (updates after a save): only a change to it is checked. creating the
-  // profile always needs it
+  // every save needs valid bank details. the stored account (updates after a save) is for its
+  // arabic name only: unchanged, it is never checked
   const [storedBank, setStoredBank] = React.useState<StoredBank | null>(
     bankAccount,
   );
   const bankContext = React.useMemo(
-    () => ({ stored: storedBank, required: !consultant }),
-    [storedBank, consultant],
+    () => ({ stored: storedBank, required: true }),
+    [storedBank],
   );
 
   // schema depends on whether the license is required for this owner
@@ -107,22 +119,38 @@ export default function CoProfileForm({
   const { errors, submitCount } = form.formState;
   const hasErrors = submitCount > 0 && Object.keys(errors).length > 0;
 
-  // submit waits for changed bank details to be valid; the other sections are checked on submit
+  // submit waits for valid bank details; the other sections are checked on submit
   const [holderName, holderNameEn, iban, isInternational, country, bankName, swiftCode] =
     useWatch({
       control: form.control,
-      name: [
-        "holderName",
-        "holderNameEn",
-        "iban",
-        "isInternational",
-        "country",
-        "bankName",
-        "swiftCode",
-      ],
+      name: BANK_FIELDS,
     });
   const bank = { holderName, holderNameEn, iban, isInternational, country, bankName, swiftCode };
-  const bankReady = checkBankSave(bank, bankContext).ok;
+  const bankCheck = checkBankSave(bank, bankContext);
+  const bankReady = bankCheck.ok;
+
+  // a save with invalid bank details: nothing is sent, the section is shown with its errors
+  async function showBankErrors() {
+    if (bankCheck.ok) return;
+    ZToast({
+      state: false,
+      message:
+        "لم يتم الحفظ، يرجى إكمال بيانات الحساب البنكي ومنها الاسم بالإنجليزية",
+    });
+    await form.trigger(BANK_FIELDS);
+    const first = BANK_FIELDS.find((field) => bankCheck.errors[field]);
+    if (first) form.setFocus(first);
+    document
+      .getElementById(BANK_SECTION_ID)
+      ?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  // the bank details come first: the save button stays clickable to lead to them
+  function onFormSubmit(event: React.FormEvent<HTMLFormElement>) {
+    if (bankReady) return form.handleSubmit(onSubmit, onInvalid)(event);
+    event.preventDefault();
+    return showBankErrors();
+  }
 
   // on submit (runs only when every field, including uploads, is valid)
   function onSubmit(values: ProfileFormValues) {
@@ -193,7 +221,7 @@ export default function CoProfileForm({
         <form
           dir="rtl"
           noValidate
-          onSubmit={form.handleSubmit(onSubmit, onInvalid)}
+          onSubmit={onFormSubmit}
           className="max-w-180 sm:w-11/12 my-5 space-y-8"
           id="imp-data"
         >
@@ -237,8 +265,13 @@ export default function CoProfileForm({
             </div>
             <Button
               type="submit"
-              disabled={isSending || isUploading || !bankReady}
-              className="w-full sm:w-44 shrink-0 bg-zblue-200 rounded-2xl gap-1"
+              disabled={isSending || isUploading}
+              // looks disabled until the bank details are valid, but a click leads to them
+              aria-disabled={!bankReady}
+              className={cn(
+                "w-full sm:w-44 shrink-0 bg-zblue-200 rounded-2xl gap-1",
+                !bankReady && "opacity-50",
+              )}
             >
               <LoadingBtn loading={isSending}>
                 {consultant ? (

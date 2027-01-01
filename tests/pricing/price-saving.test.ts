@@ -121,7 +121,7 @@ const websiteSave = (costs: Record<string, unknown>, extra: Record<string, unkno
   saveConsultant(
     "user-1", "966500000000", profile(costs, extra), "", "https://x/cv.pdf", "https://x/edu.pdf", "",
     "نبذة قصيرة عن المستشار", ["خبرة عشر سنوات"], ["بكالوريوس علم النفس"], "BOTH", new Date("2015-01-01").toISOString(),
-    { holderName: "صاحب الحساب", iban: IBAN },
+    { holderName: "صاحب الحساب", holderNameEn: "Test Person", iban: IBAN },
   );
 
 process.env.APP_SECRET = "test-app-secret";

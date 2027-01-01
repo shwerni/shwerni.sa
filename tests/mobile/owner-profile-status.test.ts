@@ -137,7 +137,7 @@ describe("PATCH /owner/profile keeps the consultant's state", () => {
         nabout: "نبذة قصيرة عن المستشار", neducation: ["بكالوريوس علم النفس"], nexperiences: ["خبرة عشر سنوات"], preference: "BOTH" },
       "", "https://x/cv.pdf", "https://x/edu.pdf", "",
       "نبذة قصيرة عن المستشار", ["خبرة عشر سنوات"], ["بكالوريوس علم النفس"], "BOTH", new Date("2015-01-01").toISOString(),
-      { holderName: "صاحب الحساب", iban: IBAN },
+      { holderName: "صاحب الحساب", holderNameEn: "Test Person", iban: IBAN },
     );
     assert.equal(result.state, true);
     assert.equal(lastUpdate().status, true);

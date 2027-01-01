@@ -35,6 +35,7 @@ const MESSAGES = {
   bankName: "اكتب اسم البنك",
   bankNameLong: `اسم البنك لا يزيد عن ${BANK_NAME_MAX} حرف`,
   swiftCode: "رمز السويفت 8 أو 11 خانة، حروف إنجليزية وأرقام فقط",
+  oldPage: "حدّث الصفحة ثم أضف اسمك بالإنجليزية كما في حسابك البنكي",
   invalid: "بيانات الحساب البنكي غير صحيحة",
 } as const;
 
@@ -204,7 +205,8 @@ export type StoredBank = Omit<BankData, "bankCode"> & { holderNameEn: string | n
 export interface BankContext {
   // the stored account, null before there is one
   stored: StoredBank | null;
-  // creating the profile: the bank details can't be left out
+  // true: the website's forms, every save needs the whole section valid. false: the app, which
+  // can't send the new fields yet, so only a change is checked
   required: boolean;
 }
 
@@ -222,8 +224,9 @@ const accountKey = (values: BankFormValues) =>
   );
 
 /**
- * a save of the bank form. its rules apply only when something differs from the stored account;
- * data null: nothing changed, nothing to write
+ * a save of the bank details. required: every rule applies, changed or not. otherwise only when
+ * something differs from the stored account (data null: nothing changed, nothing to write). the
+ * arabic name is checked only when it was changed, in both
  * @param values the form's fields
  * @param context the stored account, and whether the details are required
  */
@@ -231,8 +234,6 @@ export function checkBankSave(
   values: BankFormValues,
   { stored, required }: BankContext,
 ): { ok: true; data: BankFormData | null } | { ok: false; errors: BankErrors } {
-  if (required) return checkBankForm(values);
-
   const first = bankFormDefaults(stored);
   const same = (a: string, b: string | null | undefined) => collapse(a) === collapse(b ?? "");
 
@@ -245,7 +246,7 @@ export function checkBankSave(
   const checked = sameHolder
     ? checkBankForm(values, asStored ? (stored?.holderName ?? null) : null)
     : checkBankForm(values);
-  if (!sameHolder || !sameAccount) return checked;
+  if (required || !sameHolder || !sameAccount) return checked;
 
   if (same(values.holderNameEn, stored?.holderNameEn)) return { ok: true, data: null };
   // the suggested name, left as it was: saved with the form, but it never blocks a save
@@ -304,6 +305,10 @@ export function readBankRequest(input: unknown, context: BankContext): BankReque
     const [field, message] = Object.entries(checked.errors)[0];
     return { ok: false, field: field as keyof BankFormValues, message };
   }
+
+  // a website page opened before the new fields: its save can't bring the english name
+  if (context.required)
+    return { ok: false, field: "holderNameEn", message: MESSAGES.oldPage };
 
   const holderName = text("holderName").trim();
   if (holderName.length < HOLDER_NAME_MIN)
