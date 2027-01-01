@@ -236,6 +236,9 @@ model BankAccount {
   iban         String
   bankCode     String
   holderName   String?
+  // the account holder's name in english as the bank has it, for the bank-transfer file
+  // (/finance/dues-transfers); set by finance staff, never derived from holderName
+  holderNameEn String?
   created_at   DateTime @default(now())
   updated_at   DateTime @default(now()) @updatedAt
 

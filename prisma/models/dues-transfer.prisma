@@ -1,0 +1,91 @@
+enum DuesTransferExportStatus {
+  ACTIVE
+  VOID
+}
+
+// one bank-transfer file (bank aljazira bulk transfer csv) of a month's consultant dues, made on
+// the dashboard's /finance/dues-transfers. the exact csv is kept, so a re-download is the same
+// file. plain values, no relations to users or consultants, so the history survives them
+model DuesTransferExport {
+  id            String                   @id @default(cuid())
+  fileNo        Int                      @unique @default(autoincrement())
+  month         String // "YYYY-MM", a riyadh month
+  seq           Int // 1, 2, 3… within the month: the file name's -2, -3
+  fileName      String
+  status        DuesTransferExportStatus @default(ACTIVE)
+  rowCount      Int
+  totalHalalas  Int
+  csv           String                   @db.Text
+  // [{ cid, name, reasons }]: who had dues but wasn't in the file, at that moment
+  skipped       Json
+  createdAt     DateTime                 @default(now())
+  createdById   String
+  createdByName String
+  createdByRole UserRole
+  // a void frees its consultants for the month's next file; nothing is deleted
+  voidedAt      DateTime?
+  voidedById    String?
+  voidedByName  String?
+  voidReason    String?                  @db.Text
+
+  rows       DuesTransferRow[]
+  orderLines DuesTransferOrderLine[]
+
+  @@unique([month, seq])
+  @@index([month, status])
+  @@map("dues_transfer_exports")
+}
+
+// one consultant's line in a bank-transfer file. the iban itself is only in the export's csv.
+// a row can be voided alone (it frees only that consultant); it counts only while both the row
+// and its export are ACTIVE
+model DuesTransferRow {
+  id            String @id @default(cuid())
+  exportId      String
+  month         String // the export's month, for the "already exported" lookup
+  consultantId  String // Consultant.id
+  cid           Int
+  nameAr        String // Consultant.name at that moment
+  nameEn        String // the Beneficiary Name sent
+  nickName      String
+  bankCode      String // the 4-letter code sent
+  ibanLast4     String
+  ibanHash      String // sha256 hex of the iban sent, for the "iban changed" warning
+  amountHalalas Int
+  status        DuesTransferExportStatus @default(ACTIVE)
+  voidedAt      DateTime?
+  voidedById    String?
+  voidedByName  String?
+  voidReason    String?                  @db.Text
+
+  export DuesTransferExport      @relation(fields: [exportId], references: [id], onDelete: Restrict)
+  orders DuesTransferOrderLine[]
+
+  @@index([exportId])
+  @@index([cid, month])
+  @@map("dues_transfer_rows")
+}
+
+// one order inside a row's amount, as the /finance/dues pipeline computed it when the file was
+// made (refunds then deducted, rounded per order). a row's lines add up to its amount. on a
+// "difference" row, one line per order whose dues changed since the earlier files (negative when
+// they went down). an order is "exported" while it has a line in an ACTIVE row of an ACTIVE export
+model DuesTransferOrderLine {
+  id           String @id @default(cuid())
+  exportId     String
+  rowId        String
+  consultantId String // Consultant.id
+  cid          Int
+  oid          Int
+  totalHalalas Int // Payment.total (before vat) at that moment
+  paidHalalas  Int // what the client paid, vat included: total × (1 + tax / 100)
+  duesHalalas  Int // the consultant's dues on this order in this row
+
+  export DuesTransferExport @relation(fields: [exportId], references: [id], onDelete: Restrict)
+  row    DuesTransferRow    @relation(fields: [rowId], references: [id], onDelete: Restrict)
+
+  @@index([oid])
+  @@index([rowId])
+  @@index([exportId])
+  @@map("dues_transfer_order_lines")
+}
