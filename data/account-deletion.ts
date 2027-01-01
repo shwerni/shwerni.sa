@@ -37,7 +37,7 @@ export type DeletionBlocker = { code: DeletionBlockerCode; message: string };
 // center, collaborator, staff, missing or already deleted account
 export type DeletionRefusal = "consultant" | "support";
 
-export type AccountDeletion =
+export type AccountDeletionResult =
   | { state: "deleted"; deletedId: string }
   | { state: "refused"; refusal: DeletionRefusal }
   | { state: "blocked"; blockers: DeletionBlocker[] };
@@ -229,14 +229,15 @@ export async function liveUserIdByPhone(phone: string): Promise<string | null> {
  *   favorites and notifications stay (data/user-references.ts lists them all)
  * - the login is deleted: accounts, sessions, push and voip tokens, notification settings, pending
  *   codes, then the users row itself. the phone can sign up again, as a new and unrelated account
+ * - one account_deletions row logs it
  * @param by who asked for it, for the log
  */
 export async function deleteUserAccount(
   userId: string,
   by: "user" | "admin",
-): Promise<AccountDeletion> {
-  const result = await prisma.$transaction(
-    async (tx): Promise<AccountDeletion> => {
+): Promise<AccountDeletionResult> {
+  return prisma.$transaction(
+    async (tx): Promise<AccountDeletionResult> => {
       // the row is locked first: a wallet credit or a second deletion at the same moment waits
       await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId} FOR UPDATE`;
 
@@ -259,18 +260,14 @@ export async function deleteUserAccount(
       });
       if (phone) await tx.verificationToken.deleteMany({ where: { phone } });
       await tx.user.delete({ where: { id: userId } });
+      // the log: ids only, never a name or a phone
+      await tx.accountDeletion.create({
+        data: { oldUserId: userId, deletedId, triggeredBy: by },
+      });
 
       return { state: "deleted", deletedId };
     },
     // about 45 statements over the network: more room than prisma's 5 second default
     { maxWait: 10_000, timeout: 30_000 },
   );
-
-  // no log table fits (finance_logs and meeting_logs belong to an order): the server log, ids only
-  if (result.state === "deleted") {
-    console.log(
-      `[account-delete] ${JSON.stringify({ at: new Date().toISOString(), userId, deletedId: result.deletedId, by })}`,
-    );
-  }
-  return result;
 }

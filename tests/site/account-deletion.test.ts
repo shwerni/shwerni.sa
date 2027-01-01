@@ -97,6 +97,7 @@ const db: any = {
     deleteMany: async () => ({ count: 1 }),
   },
   verificationToken: { deleteMany: async () => ({ count: 0 }) },
+  accountDeletion: { create: async ({ data }: any) => void rowsOf("account_deletions").push(data) },
 };
 
 stubModule("@/lib/database/db", { __esModule: true, default: db, prismaAll: db });
@@ -161,6 +162,10 @@ describe("deleting an account", () => {
     }
     assert.equal(moved.size, 1);
     assert.match([...moved][0], /^del_c[0-9a-z]{24}$/);
+    // the log holds the ids only
+    assert.deepEqual(rowsOf("account_deletions"), [
+      { oldUserId: "u1", deletedId: [...moved][0], triggeredBy: "user" },
+    ]);
   });
 
   test("the login is gone: no users row, no session or token, and a live web session is refused", async () => {
