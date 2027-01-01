@@ -10902,3 +10902,30 @@ From the app's handoff "Chat moderation: report and block", plus lists and a blo
 - Chat text and files stay after a deletion; how long to keep them isn't decided.
 - Files already uploaded (a consultant's photo, CV, certificates) are unlinked, not deleted from the storage.
 - The app's contract needs the `pending_refund` code.
+
+## 2027-01-01 · Account deletion removes the login and keeps the records
+
+Replaces the anonymizing deletion (Ziad's decision): the `users` row is deleted, and every record of the account moves, unchanged, to one `del_` + cuid id.
+
+**Schema (Ziad: `prisma db push` right AFTER this code is deployed):** the foreign keys to `users` of `wallets`, `favorites`, `notifications`, `questions`, `article_comments` and `article_likes` are dropped (plain indexed columns); `consultants`, `consultant_timings`, `center_members` and `collaborations` go from Cascade to Restrict; 9 indexes on owner columns. No column or table is dropped. Until the push, a deletion fails on a foreign key and rolls back. The dashboard's copy of the schema has the same changes and no database url in `prisma.config.ts` any more.
+
+- **One function:** `deleteUserAccount(userId, by)` in `data/account-deletion.ts`, for the app and the website, and an admin later (no admin screen exists). One transaction: lock the row, check the refusals and blockers again, move the records, delete the login records, delete the row.
+- **The columns** that hold a user id are listed once, in `data/user-references.ts`. A new one must be added there: a test compares the list with the schema.
+- **Id formats:** `utils/actor-id.ts` (`del_`, and `guest_` reserved for later). The "temp" guest booking isn't changed.
+- **Consultants** can't delete or close from the app or the website: 403 with the support message, and nothing is hidden or held open. The daily closing cron is removed. Requests already sent stay as they are and still show their state.
+- **Sessions:** a missing `users` row now counts as deleted (`data/account-state.ts`); it counted as valid before.
+- **Unverified purge:** only accounts without a row in any listed table, at most 200 a run, ids logged.
+- **Without the foreign keys:** a wallet credit and a notification now check that the account exists, as the keys did.
+- **Phone links:** a deleted account's gift orders are never shown to a new account with the same phone (payment details, the assistant).
+- **Texts:** `/account/delete` and `/privacy`, arabic and english.
+- Accounts anonymized before today stay as they are.
+
+**Files:** `data/{account-deletion, user-references, account-state, user, wallet, consultant-closure}.ts`, `data/ai-agent/orders.ts`, `utils/actor-id.ts`, `constants/{account, privacy}.ts`, `handlers/clients/{account-deletion, payment-view}.ts`, `handlers/conusltant/owner/closure.ts`, the closure and deletion routes, the notification dispatch cron, `lib/notifications/mobile/send-notification.ts`, `components/clients/user/account-delete.tsx`, `vercel.json`, 11 schema files, tests.
+
+**Verified:** `npm run build:local`, the manifest check, `npm test`, lint the same as before. The real functions and their sql also ran on a throwaway local Postgres with the new schema: rollback, a deletion (34 columns moved, the old id left nowhere), the refusals, the wallet check and the purge. Not run against the shared database.
+
+**Open:**
+- Admin deletion, consultants included, is a later task.
+- Names and phones stay on the kept records, and a deleted client's meeting links keep working.
+- Other links by phone (Daftra clients, the blocked list, guest reviews, whatsapp) still match a new account with the same number.
+- The dashboard's `holderNameEn` and `dues-transfer.prisma` aren't in this schema: a push from here would drop them if they are already in the database.
