@@ -29,7 +29,7 @@ const consultantDb = {
   },
   create: async ({ data }: any) => ({ cid: 8, centerId: null, ...data }),
 };
-const tx = { consultant: consultantDb, bankAccount: { create: async () => ({}), upsert: async () => ({}) } };
+const tx = { consultant: consultantDb, bankAccount: { findUnique: async () => null, upsert: async () => ({}) } };
 const db: any = { consultant: consultantDb, $transaction: async (fn: any) => fn(tx), bankAccount: tx.bankAccount };
 
 const settings = {

@@ -1,21 +1,41 @@
+// packages
 import z from "zod";
-import { checkSaudiIban } from "@/lib/api/gatewaies/iban";
 
-const IBAN_ERRORS = {
-  format: "رقم الآيبان يجب أن يبدأ بـ SA ويتكون من 24 خانة",
-  checksum: "رقم الآيبان غير صحيح، يرجى التحقق منه",
-  unknown_bank: "البنك غير مدعوم، يرجى التواصل مع الدعم",
-} as const;
+// utils
+import {
+  checkBankSave,
+  type BankContext,
+  type BankFormValues,
+} from "@/utils/bank-account";
 
-export const BankAccountSchema = z.object({
-  holderName: z
-    .string()
-    .trim()
-    .min(3, "يرجى إدخال اسم صاحب الحساب كما هو مسجل في البنك")
-    .max(100, "الاسم طويل جداً"),
-  // superRefine (not transform) keeps input/output types identical for react-hook-form
-  iban: z.string().superRefine((value, ctx) => {
-    const result = checkSaudiIban(value);
-    if (!result.ok) ctx.addIssue({ code: "custom", message: IBAN_ERRORS[result.reason] });
-  }),
-});
+// the bank form's fields; the rules are checkBankSave's (they depend on the stored account)
+export const bankFormShape = {
+  holderName: z.string(),
+  holderNameEn: z.string(),
+  iban: z.string(),
+  isInternational: z.boolean(),
+  country: z.string(),
+  bankName: z.string(),
+  swiftCode: z.string(),
+};
+
+// the bank form's errors, one per field
+export const refineBankForm = (
+  values: BankFormValues,
+  ctx: z.RefinementCtx,
+  bank: BankContext,
+) => {
+  const checked = checkBankSave(values, bank);
+  if (checked.ok) return;
+  for (const [field, message] of Object.entries(checked.errors)) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: [field], message });
+  }
+};
+
+// the bank form on its own
+export const createBankFormSchema = (bank: BankContext) =>
+  z.object(bankFormShape).superRefine((values, ctx) => refineBankForm(values, ctx, bank));
+
+// the app's bank part: holderName + iban today, and the form's other fields once it sends them.
+// the types only: the save handler checks the rules against the stored account (readBankRequest)
+export const BankRequestSchema = z.object(bankFormShape).partial().required({ iban: true });

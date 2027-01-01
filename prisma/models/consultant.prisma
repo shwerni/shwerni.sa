@@ -233,12 +233,19 @@ model ConsultantOath {
 
 model BankAccount {
   consultantId Int      @id
+  // international: the iban or the account number, without the saudi rules
   iban         String
+  // the sama code inside the saudi iban; "" for an international account
   bankCode     String
   holderName   String?
   // the account holder's name in english as the bank has it, for the bank-transfer file
-  // (/finance/dues-transfers); set by finance staff, never derived from holderName
+  // (/finance/dues-transfers); set by the consultant or finance staff, never derived from
+  // holderName. cleared when the account changes without a new name
   holderNameEn String?
+  isInternational Boolean @default(false)   // bank is outside Saudi Arabia
+  country String?           // international only
+  bankName String?          // international only
+  swiftCode String?         // international only
   created_at   DateTime @default(now())
   updated_at   DateTime @default(now()) @updatedAt
 

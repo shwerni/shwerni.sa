@@ -3,7 +3,7 @@
 import React from "react";
 
 // packages
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 
 // components
@@ -35,6 +35,9 @@ import {
   type ProfilePricing,
   type ProfileFormValues,
 } from "@/schemas/consultant/profile";
+
+// utils
+import { checkBankSave, type StoredBank } from "@/utils/bank-account";
 
 // icons
 import { AlertCircle, CirclePlus, Save } from "lucide-react";
@@ -77,11 +80,21 @@ export default function CoProfileForm({
     [],
   );
 
+  // the stored bank account (updates after a save): only a change to it is checked. creating the
+  // profile always needs it
+  const [storedBank, setStoredBank] = React.useState<StoredBank | null>(
+    bankAccount,
+  );
+  const bankContext = React.useMemo(
+    () => ({ stored: storedBank, required: !consultant }),
+    [storedBank, consultant],
+  );
+
   // schema depends on whether the license is required for this owner
   const certAlwaysRequired = isCertAlwaysRequired(owner);
   const schema = React.useMemo(
-    () => createProfileFormSchema(certAlwaysRequired, pricing),
-    [certAlwaysRequired, pricing],
+    () => createProfileFormSchema(certAlwaysRequired, pricing, bankContext),
+    [certAlwaysRequired, pricing, bankContext],
   );
 
   // form
@@ -94,10 +107,40 @@ export default function CoProfileForm({
   const { errors, submitCount } = form.formState;
   const hasErrors = submitCount > 0 && Object.keys(errors).length > 0;
 
+  // submit waits for changed bank details to be valid; the other sections are checked on submit
+  const [holderName, holderNameEn, iban, isInternational, country, bankName, swiftCode] =
+    useWatch({
+      control: form.control,
+      name: [
+        "holderName",
+        "holderNameEn",
+        "iban",
+        "isInternational",
+        "country",
+        "bankName",
+        "swiftCode",
+      ],
+    });
+  const bank = { holderName, holderNameEn, iban, isInternational, country, bankName, swiftCode };
+  const bankReady = checkBankSave(bank, bankContext).ok;
+
   // on submit (runs only when every field, including uploads, is valid)
   function onSubmit(values: ProfileFormValues) {
-    const { image, cv, edu, cert, years, holderName, iban, ...profile } =
-      values;
+    const {
+      image,
+      cv,
+      edu,
+      cert,
+      years,
+      holderName,
+      holderNameEn,
+      iban,
+      isInternational,
+      country,
+      bankName,
+      swiftCode,
+      ...profile
+    } = values;
 
     startSending(() => {
       saveConsultant(
@@ -113,7 +156,7 @@ export default function CoProfileForm({
         profile.neducation,
         profile.preference ?? GenderPreference.BOTH,
         yearsToDate(years).toISOString(),
-        { holderName, iban },
+        { holderName, holderNameEn, iban, isInternational, country, bankName, swiftCode },
       ).then((response) => {
         if (!response) return;
         // toast result
@@ -121,6 +164,8 @@ export default function CoProfileForm({
         // update consultant + mark current values as saved
         if (response.state && response.consultant) {
           setConsultant(response.consultant);
+          const saved = checkBankSave(values, bankContext);
+          if (saved.ok && saved.data) setStoredBank(saved.data);
           form.reset(values);
         }
       });
@@ -177,7 +222,13 @@ export default function CoProfileForm({
                   جارٍ رفع الملفات، انتظر حتى يكتمل الرفع
                 </p>
               )}
-              {consultant && !hasErrors && !isUploading && (
+              {!bankReady && (
+                <p className="text-xs text-muted-foreground">
+                  أكمل بيانات الحساب البنكي، ومنها الاسم بالإنجليزية، لتتمكن من
+                  الحفظ
+                </p>
+              )}
+              {consultant && bankReady && !hasErrors && !isUploading && (
                 <p className="text-xs text-muted-foreground">
                   تغيير الاسم أو الصورة أو النبذة قد يعيد الإعلان للمراجعة قبل
                   النشر
@@ -186,7 +237,7 @@ export default function CoProfileForm({
             </div>
             <Button
               type="submit"
-              disabled={isSending || isUploading}
+              disabled={isSending || isUploading || !bankReady}
               className="w-full sm:w-44 shrink-0 bg-zblue-200 rounded-2xl gap-1"
             >
               <LoadingBtn loading={isSending}>

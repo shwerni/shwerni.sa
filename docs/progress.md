@@ -10929,3 +10929,25 @@ Replaces the anonymizing deletion (Ziad's decision): the `users` row is deleted,
 - Names and phones stay on the kept records, and a deleted client's meeting links keep working.
 - Other links by phone (Daftra clients, the blocked list, guest reviews, whatsapp) still match a new account with the same number.
 - The dashboard's `holderNameEn` and `dues-transfer.prisma` aren't in this schema: a push from here would drop them if they are already in the database.
+
+## 2027-01-01 · Consultant bank details: english name and banks outside Saudi Arabia
+
+Asked by Ziad, a UI change: finance needs the english name for the bank-transfer file.
+
+**Schema (Ziad: `prisma db push` BEFORE this code is deployed):** four new columns on `bank_accounts`: `isInternational` (false by default), `country` (iso code), `bankName`, `swiftCode`. Without them every read of the bank account fails: the form opens empty and the app's profile route errors.
+
+- **One set of rules:** `utils/bank-account.ts` (pure), for the form and the server. Saudi ibans and `bankCode` are computed as before.
+- **International account:** the number goes in `iban` and `bankCode` is `""`; nothing Saudi is checked or shown for it.
+- **Form (`/dashboard`):** arabic name (optional), english name (required), iban with the detected bank, the "outside Saudi Arabia" tick with country, bank name and swift. An empty english name shows an amber reminder.
+- **Checked only when changed** (form and server, `checkBankSave`): a profile save that leaves the bank details as stored goes through, even without an english name. Any bank change needs all the rules, the english name included. The arabic name is checked only when it was changed. Creating a profile always needs the bank details.
+- **One write:** `saveConsultantBank` in `data/consultant-bank.ts`. An old request (`holderName` + `iban`: the app, a page opened before the deploy) is still accepted; a changed account clears the english name. Changing the kind of account clears the other kind's fields.
+- **App:** a `PATCH /api/mobile/owner/profile` without `bank` no longer rewrites the stored account. The route accepts the new fields in `bank` once the app sends them. `GET` returns the english name when there is no arabic one, and the stored bank name of an international account.
+- `BankAccountForm` uses the same section; no page renders it.
+
+**Files:** `prisma/models/consultant.prisma`, `utils/bank-account.ts`, `constants/bank-countries.ts`, `data/{consultant-bank, mobile/owner-profile}.ts`, `schemas/{consultant/iban, consultant/profile, mobile/owner-profile}.ts`, `handlers/conusltant/owner/{bank-account, profile}.ts`, `app/api/mobile/owner/profile/route.ts`, `bank-section.tsx`, `bank-account-form.tsx` and `form.tsx` of the owner's profile, `tests/site/bank-account.test.ts` (new), two test stand-ins.
+
+**Verified:** `npm run build:local`, the manifest check, `npm test`, lint the same as before. Not opened in a browser and not run against the real database.
+
+**Open:**
+- The dashboard must mirror the four columns and check `isInternational` before it shows a bank by `bankCode`.
+- The app can't show or edit an international account: editing its bank part there makes it a Saudi one.

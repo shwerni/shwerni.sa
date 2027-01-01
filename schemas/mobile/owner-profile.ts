@@ -3,7 +3,7 @@ import { z } from "zod";
 
 // schemas
 import { ConsultantSchema } from "@/schemas";
-import { BankAccountSchema } from "@/schemas/consultant/iban";
+import { BankRequestSchema } from "@/schemas/consultant/iban";
 import { isCertRequired } from "@/schemas/consultant/profile";
 
 // prisma types
@@ -50,7 +50,7 @@ export const createMobileProfileSchema = (certAlwaysRequired: boolean) =>
     edu: fileUrl("يرجى رفع شهادة المؤهل الدراسي"),
     cert: z.string().trim(),
     // optional on PATCH: the stored bank account is kept when omitted
-    bank: BankAccountSchema.optional(),
+    bank: BankRequestSchema.optional(),
   }).superRefine((values, ctx) => {
     if (isCertRequired(values.category, certAlwaysRequired) && !values.cert) {
       ctx.addIssue({

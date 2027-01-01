@@ -52,7 +52,7 @@ const consultantDb = {
     return { cid: 8, centerId: null, ...data };
   },
 };
-const tx = { consultant: consultantDb, bankAccount: { create: async () => ({}), upsert: async () => ({}) } };
+const tx = { consultant: consultantDb, bankAccount: { findUnique: async () => null, upsert: async () => ({}) } };
 const db: any = { consultant: consultantDb, $transaction: async (fn: any) => fn(tx), bankAccount: tx.bankAccount };
 stubModule("@/lib/database/db", { __esModule: true, default: db, prismaAll: db });
 stubModule("@/data/admin/settings/pricing", { getPricingSettings: async () => structuredClone(settings) });

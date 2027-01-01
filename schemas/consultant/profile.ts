@@ -12,13 +12,13 @@ import {
 } from "@/lib/generated/prisma/enums";
 import { BankAccount, Consultant } from "@/lib/generated/prisma/client";
 
-// lib
-import { formatIban } from "@/lib/api/gatewaies/iban";
+// utils
+import { bankFormDefaults, type BankContext } from "@/utils/bank-account";
 
 // pricing
 import { checkPrices } from "@/utils/pricing";
 import type { PricingSettings } from "@/constants/pricing";
-import { BankAccountSchema } from "./iban";
+import { bankFormShape, refineBankForm } from "./iban";
 
 // consultants created after this date must upload a license regardless of category
 const CERT_POLICY_DATE = new Date("2025-08-01");
@@ -57,10 +57,11 @@ export interface ProfilePricing {
 export const createProfileFormSchema = (
   certAlwaysRequired: boolean,
   pricing: ProfilePricing,
+  bank: BankContext,
 ) =>
   ConsultantSchema.extend({
-    // bank: holderName + iban (checksum and known-bank checks live in BankAccountSchema)
-    ...BankAccountSchema.shape,
+    // bank: the rules are refineBankForm's, below
+    ...bankFormShape,
     years: z.coerce
       .number()
       .int("عدد السنوات يجب أن يكون رقماً صحيحاً")
@@ -71,6 +72,7 @@ export const createProfileFormSchema = (
     edu: z.string().min(1, "يرجى رفع شهادة المؤهل الدراسي"),
     cert: z.string(),
   }).superRefine((values, ctx) => {
+    refineBankForm(values, ctx, bank);
     if (isCertRequired(values.category, certAlwaysRequired) && !values.cert) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
@@ -126,8 +128,7 @@ export const getProfileFormDefaults = (
   pricing: ProfilePricing,
 ): ProfileFormValues => ({
   // bank
-  holderName: bankAccount?.holderName ?? "",
-  iban: bankAccount ? formatIban(bankAccount.iban) : "SA",
+  ...bankFormDefaults(bankAccount),
   // listing
   name: owner?.name ?? "",
   title: owner?.title ?? "",

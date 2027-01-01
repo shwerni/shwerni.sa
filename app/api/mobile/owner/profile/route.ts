@@ -107,14 +107,11 @@ async function save(
   const phone = await getOwnerPhone(userId);
   if (!phone) throw new HttpError("يرجى إضافة رقم الجوال إلى حسابك أولاً", 400);
 
-  // PATCH without bank keeps the stored account (it must be complete to be reused)
+  // PATCH without bank leaves the stored account untouched (it must be complete, with a name)
   const stored = row?.bankAccount;
-  const bank =
-    input.bank ??
-    (stored?.holderName
-      ? { holderName: stored.holderName, iban: stored.iban }
-      : null);
-  if (!bank) throw new HttpError("يرجى إدخال بيانات الحساب البنكي", 400);
+  const bank = input.bank ?? null;
+  if (!bank && !stored?.holderName && !stored?.holderNameEn)
+    throw new HttpError("يرجى إدخال بيانات الحساب البنكي", 400);
 
   // an edit keeps the consultant's own visibility switch; unlike the website, saving doesn't
   // make a hidden profile visible again. creating is the website's save as is

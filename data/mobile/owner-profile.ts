@@ -49,7 +49,16 @@ const profileSelect = {
   costs: true,
   durations: true,
   created_at: true,
-  bankAccount: { select: { holderName: true, iban: true, bankCode: true } },
+  bankAccount: {
+    select: {
+      holderName: true,
+      holderNameEn: true,
+      iban: true,
+      bankCode: true,
+      isInternational: true,
+      bankName: true,
+    },
+  },
 } as const;
 
 // bank account as the owner sees it: the iban never leaves the server in full
@@ -99,6 +108,26 @@ const maskIban = (iban: string) => {
 };
 
 /**
+ * the bank account as the app shows it. an international one has no "SA" and no sama code: its
+ * number is masked as it is and its bank name is the stored one
+ * @param bank stored bank row
+ */
+const toProfileBank = (
+  bank: NonNullable<OwnerProfileRow["bankAccount"]>,
+): OwnerProfileBank => ({
+  // the arabic name is optional on the website; the app reads an account without a name as
+  // incomplete and asks for its iban again
+  holderName: bank.holderName ?? bank.holderNameEn,
+  ibanMasked: bank.isInternational
+    ? bank.iban.slice(-4).padStart(bank.iban.length, "•").replace(/(.{4})/g, "$1 ").trim()
+    : maskIban(bank.iban),
+  bankName:
+    bank.isInternational && bank.bankName
+      ? bank.bankName
+      : getSaudiBank(bank.bankCode).ar,
+});
+
+/**
  * the signed-in owner's consultant row (safe client: center consultants read as none),
  * with created_at for the license rule and the full bank row for server-side use only
  * @param userId session user id
@@ -140,13 +169,7 @@ export const toOwnerProfile = (row: OwnerProfileRow): OwnerProfile => ({
   cost30: row.cost30,
   cost45: row.cost45,
   cost60: row.cost60,
-  bank: row.bankAccount
-    ? {
-        holderName: row.bankAccount.holderName,
-        ibanMasked: maskIban(row.bankAccount.iban),
-        bankName: getSaudiBank(row.bankAccount.bankCode).ar,
-      }
-    : null,
+  bank: row.bankAccount ? toProfileBank(row.bankAccount) : null,
 });
 
 /**

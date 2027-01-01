@@ -13,13 +13,13 @@ import {
 
 // schemas
 import { ConsultantSchema } from "@/schemas";
-import { BankAccountSchema } from "@/schemas/consultant/iban";
 
 // prisma data
 import { CheckIsBlocked } from "@/data/blocked";
 import { getOwnerbyAuthor } from "@/data/consultant";
 import { getTaxCommission } from "@/data/admin/settings/finance";
 import { getPricingSettings } from "@/data/admin/settings/pricing";
+import { getStoredBank, saveConsultantBank, type CheckedBank } from "@/data/consultant-bank";
 import { consultantPriceData } from "@/data/consultant-prices";
 import { isClosingConsultant } from "@/data/consultant-closure";
 
@@ -34,11 +34,11 @@ import {
   minimumFor,
   readCosts,
 } from "@/utils/pricing";
+import { readBankRequest, type BankInput } from "@/utils/bank-account";
 import { purgeConsultantPricing } from "@/lib/cache/consultant-pricing";
 
 // lib
 import prisma from "@/lib/database/db";
-import { checkSaudiIban } from "@/lib/api/gatewaies/iban";
 import { aiAcceptOwners } from "@/lib/api/ai/ai";
 import { sendReviewerNotification } from "@/lib/api/telegram/templates/owner";
 
@@ -58,25 +58,13 @@ const saveConsultantProfile = async (
   neducation: string[],
   preference: GenderPreference,
   ndate: string,
-  bank: z.infer<typeof BankAccountSchema>,
+  bank: BankInput | null,
 ) => {
   // validate profile
   const validatedFields = ConsultantSchema.safeParse(data);
   if (!validatedFields.success)
     return { state: false, message: "بيانات خاطئة" };
   const profile = validatedFields.data;
-
-  // validate bank; bankCode is derived here, never sent by the client
-  const validatedBank = BankAccountSchema.safeParse(bank);
-  if (!validatedBank.success)
-    return { state: false, message: "بيانات الحساب البنكي غير صحيحة" };
-  const ibanCheck = checkSaudiIban(validatedBank.data.iban);
-  if (!ibanCheck.ok) return { state: false, message: "رقم الآيبان غير صحيح" };
-  const bankData = {
-    iban: ibanCheck.iban,
-    bankCode: ibanCheck.bankCode,
-    holderName: validatedBank.data.holderName,
-  };
 
   // check if blocked
   const isBLocked = await CheckIsBlocked(phone);
@@ -94,6 +82,16 @@ const saveConsultantProfile = async (
     if (consultant && (await isClosingConsultant(consultant.cid)))
       return { state: false, message: CLOSURE_REQUESTED };
 
+    // validate bank; bankCode is derived here, never sent by the client. an edit checks it only
+    // when it differs from the stored account. null: nothing was sent, or nothing changed
+    let bankData: CheckedBank | null = null;
+    if (bank !== null) {
+      const stored = consultant ? await getStoredBank(consultant.cid) : null;
+      const checked = readBankRequest(bank, { stored, required: !consultant });
+      if (!checked.ok) return { state: false, message: checked.message };
+      if (checked.kind !== "unchanged") bankData = checked;
+    }
+
     // prices: the consultant's own lengths (their override from the database, never the client's)
     // against the cached settings. a new or changed price must meet its minimum; a stored price
     // below it that wasn't changed is kept. lengths outside the set are ignored
@@ -109,6 +107,9 @@ const saveConsultantProfile = async (
 
     // if not exist: create consultant + bank account together
     if (!consultant) {
+      const newBank = bankData;
+      if (!newBank) return { state: false, message: "يرجى إدخال بيانات الحساب البنكي" };
+
       const newOwner = await prisma.$transaction(async (tx) => {
         const created = await tx.consultant.create({
           data: {
@@ -139,9 +140,7 @@ const saveConsultantProfile = async (
           },
         });
 
-        await tx.bankAccount.create({
-          data: { consultantId: created.cid, ...bankData },
-        });
+        await saveConsultantBank(tx, created.cid, newBank);
 
         return created;
       });
@@ -207,11 +206,7 @@ const saveConsultantProfile = async (
         },
       });
 
-      await tx.bankAccount.upsert({
-        where: { consultantId: updated.cid },
-        create: { consultantId: updated.cid, ...bankData },
-        update: bankData,
-      });
+      if (bankData) await saveConsultantBank(tx, updated.cid, bankData);
 
       return updated;
     });
