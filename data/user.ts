@@ -5,6 +5,9 @@ import prisma from "@/lib/database/db";
 // prisma prisma
 import { PaymentState, UserRole } from "@/lib/generated/prisma/enums";
 
+// prisma data
+import { referencedUsers } from "@/data/user-references";
+
 // get unique user by phone
 export const getUserLogin = async (phone: string, administrator: boolean) => {
   try {
@@ -175,11 +178,15 @@ export async function getUserOrders({
   });
 }
 
+// the purge's limits: at most this many accounts deleted in one run, read a page at a time
+const PURGE_LIMIT = 200;
+const PURGE_PAGE = 1000;
+
 /**
- * hard-delete the sign-ups that never verified a phone (the cron). only accounts that hold nothing:
- * an anonymized account (deletedAt) also has no phoneVerified, and so does one that changed its phone
- * and hasn't verified the new one. deleting a user cascades to the wallet (with its transactions) and
- * the consultant, and orphans the orders (Order.author isn't a foreign key), so those are never taken
+ * hard-delete the sign-ups that never verified a phone (the cron). only accounts without a single
+ * row in any table that holds a user id (data/user-references.ts): one that changed its phone and
+ * hasn't verified the new one also has no phoneVerified, and its records must never lose it. at most
+ * PURGE_LIMIT in one run, the next run takes the rest
  * @param deadline only accounts created before it
  */
 export const removeUnverifiedUsers = async (deadline: Date) => {
@@ -189,33 +196,49 @@ export const removeUnverifiedUsers = async (deadline: Date) => {
       deletedAt: null,
       role: UserRole.USER,
       created_at: { lt: deadline },
-      Consultant: { none: {} },
-      Wallet: { none: {} },
-      collaboration: { is: null },
-      notifications: { none: {} },
     };
 
-    // a batch at a time (the ids are query parameters); the next run takes the rest
-    const candidates = await prisma.user.findMany({
-      where,
-      select: { id: true },
-      orderBy: { created_at: "asc" },
-      take: 5000,
-    });
-    const ids = candidates.map((user) => user.id);
+    // the accounts that hold nothing, oldest first. those that hold something stay, so the pages
+    // move past them
+    const empty: string[] = [];
+    let after: string | undefined;
+    while (empty.length < PURGE_LIMIT) {
+      const page = await prisma.user.findMany({
+        where,
+        select: { id: true },
+        orderBy: [{ created_at: "asc" }, { id: "asc" }],
+        take: PURGE_PAGE,
+        ...(after && { cursor: { id: after }, skip: 1 }),
+      });
+      const ids = page.map((user) => user.id);
+      const held = await referencedUsers(prisma, ids);
+      empty.push(...ids.filter((id) => !held.has(id)));
+      if (page.length < PURGE_PAGE) break;
+      after = ids.at(-1);
+    }
+    const chosen = empty.slice(0, PURGE_LIMIT);
+    if (chosen.length === 0) return { count: 0 };
 
-    const orders = await prisma.order.findMany({
-      where: { author: { in: ids } },
-      select: { author: true },
-      distinct: ["author"],
-    });
-    const authors = new Set(orders.map((order) => order.author));
+    // the rows locked and every condition checked again: one may have verified or booked meanwhile
+    const deleted = await prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM users WHERE id = ANY(${chosen}::text[]) ORDER BY id FOR UPDATE`;
+        const held = await referencedUsers(tx, chosen);
+        const rows = await tx.user.findMany({
+          where: { ...where, id: { in: chosen.filter((id) => !held.has(id)) } },
+          select: { id: true },
+        });
+        const ids = rows.map((row) => row.id);
+        await tx.user.deleteMany({ where: { id: { in: ids } } });
+        return ids;
+      },
+      { maxWait: 10_000, timeout: 30_000 },
+    );
 
-    // the same conditions again: one of them may have verified meanwhile
-    return await prisma.user.deleteMany({
-      where: { ...where, id: { in: ids.filter((id) => !authors.has(id)) } },
-    });
-  } catch {
+    console.log(`[cron-unverified] deleted ${deleted.length}: ${deleted.join(", ")}`);
+    return { count: deleted.length };
+  } catch (error) {
+    console.error("[cron-unverified] failed", error instanceof Error ? error.message : "unknown error");
     return null;
   }
 };
