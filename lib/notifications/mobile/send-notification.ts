@@ -41,6 +41,14 @@ export async function sendNotification(input: SendNotificationInput) {
     throw new Error("timeToSend is required for scheduled notifications");
   }
 
+  // notifications.userId has no foreign key (a deleted account's rows are kept): refuse a guest's
+  // "temp" or a deleted account here, as the key did
+  const receiver = await prisma.user.findUnique({
+    where: { id: input.userId },
+    select: { id: true },
+  });
+  if (!receiver) throw new Error("no account to notify");
+
   const type = input.category ?? (input.redirection ? "LINK" : null);
   const targetId = input.category
     ? input.targetId ?? null

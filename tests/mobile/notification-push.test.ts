@@ -56,11 +56,8 @@ const db: any = {
       world.bulk.push(...data);
       return { count: data.length };
     },
-    // the cron: the due ids first, then the claimed rows with their users' tokens
-    findMany: async ({ include }: any) =>
-      include
-        ? world.due.map((n) => ({ ...n, user: { pushTokens: [{ token: `token-${n.userId}` }] } }))
-        : world.due.map((n) => ({ id: n.id })),
+    // the cron: the due ids first, then the claimed rows
+    findMany: async () => world.due.map((n) => ({ ...n })),
     updateMany: async () => ({ count: world.due.length }),
     deleteMany: async ({ where }: any) => {
       world.deleted.push(...where.id.in);
@@ -90,7 +87,11 @@ const db: any = {
         .map((userId) => ({ userId, token: `token-${userId}` }));
     },
   },
-  user: { findMany: async () => ["u1", "u2", "u3"].map((id) => ({ id })) },
+  user: {
+    findMany: async () => ["u1", "u2", "u3"].map((id) => ({ id })),
+    // the receiver's account
+    findUnique: async ({ where }: any) => ({ id: where.id }),
+  },
   orderMessage: { count: async () => 0 },
   // the room ring: nobody is in the call yet
   participantSession: { findFirst: async () => null },

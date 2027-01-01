@@ -30,10 +30,9 @@ enum GenderPreference {
 model Favorite {
   id String @id @default(cuid())
 
-  userId       String
+  userId       String // a User.id, or a "del_" id once the account is deleted (utils/actor-id.ts). no relation
   consultantId Int
 
-  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
   consultant Consultant @relation(fields: [consultantId], references: [cid], onDelete: Cascade)
 
   created_at DateTime @default(now())
@@ -62,13 +61,14 @@ model Question {
   anonymous Boolean
   status    QuestionState
 
-  // @ relation
+  // a User.id, or a "del_" id once the account is deleted (utils/actor-id.ts). no relation
   userId String?
-  user   User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
 
+  // @ relation
   consultantId Int?
   consultant   Consultant? @relation(fields: [consultantId], references: [cid], onDelete: SetNull)
 
+  @@index([userId])
   @@map("questions")
 }
 
@@ -94,6 +94,7 @@ model FreeSession {
   consultant   Consultant @relation(fields: [consultantId], references: [cid])
   room         Room?
 
+  @@index([author])
   @@map("free_sessions")
 }
 
@@ -183,5 +184,6 @@ model PreConsultation {
   responded_at DateTime?
   created_at   DateTime  @default(now())
 
+  @@index([author])
   @@map("pre_consultations")
 }

@@ -29,20 +29,18 @@ model User {
   role              UserRole  @default(USER)
   phoneChangedAt    DateTime? @map("phone_changed_at")
   passwordChangedAt DateTime? @map("password_changed_at")
-  // account deletion (anonymization): set when the client deletes their account; the row and its
-  // records stay linked, the personal fields are cleared and the session checks refuse it
+  // accounts deleted before 2027-01 only: they were anonymized and the row kept. a deletion now
+  // removes the row and moves its records to a "del_" id (data/account-deletion.ts)
   deletedAt         DateTime? @map("deleted_at")
 
   // @relations
-  Wallet              Wallet[]
-  Favorite            Favorite[]
+  // only the login records cascade. a consultant, center, collaboration or shift row refuses the
+  // delete (Restrict); every other record holds the id in a plain column, listed in
+  // data/user-references.ts: add a new one there
   Consultant          Consultant[]
   ConsultantTiming    ConsultantTiming[]
   collaboration       Collaboration?
   centerMember        CenterMember?
-  articleLikes        ArticleLike[]
-  articleComments     ArticleComment[]
-  questions           Question[]
   // auth
   accounts            Account[]
   mobileSessions      MobileSession[]
@@ -51,7 +49,6 @@ model User {
   // better-auth's phoneNumberVerified (the app's phone-number plugin). kept equal to
   // phoneVerified != null: the website's writes set both, the app's hook stamps phoneVerified
   mobilePhoneVerified Boolean            @default(false) @map("mobile_phone_verified")
-  notifications       Notification[]
   pushTokens          PushToken[]
   notificationSetting NotificationSetting?
   // customer service shifts

@@ -36,6 +36,8 @@ const matches = (row: any, where: any): boolean =>
   });
 
 const db: any = {
+  // the receiver's account
+  user: { findUnique: async ({ where }: any) => ({ id: where.id }) },
   notification: {
     create: async ({ data }: any) => {
       const row = { id: `n${world.rows.length + 1}`, ...data };

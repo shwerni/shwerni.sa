@@ -25,5 +25,6 @@ model Review {
   consultantId Int
   consultant   Consultant @relation(fields: [consultantId], references: [cid])
 
+  @@index([author])
   @@map("reviews")
 }

@@ -8,6 +8,7 @@ import {
   PaymentMethod,
   WalletTransactionType,
 } from "@/lib/generated/prisma/client";
+import type { DbTx } from "@/lib/database/tx";
 
 // hooks
 import { onPaymentSuccess } from "@/handlers/admin/order/payment";
@@ -37,6 +38,19 @@ export const getWalletByAuthor = async (author: string) => {
 };
 
 /**
+ * a wallet is only for a real account: never for a guest's "temp" or a deleted account's "del_" id
+ * (wallets.userId has no foreign key). the lock a foreign key would take: the account can't be
+ * deleted until the credit is saved, so its deletion sees the balance
+ */
+const isWalletOwner = async (tx: DbTx, userId: string): Promise<boolean> => {
+  const rows = await tx.$queryRaw<{ id: string }[]>`
+    SELECT id FROM users WHERE id = ${userId} FOR KEY SHARE
+  `;
+  if (rows.length === 0) console.error(`[wallet] no account ${userId}, nothing credited`);
+  return rows.length > 0;
+};
+
+/**
  * refund an order's amount into the user's wallet
  * creates the wallet on first use, idempotent per order — retrying
  * the same refund never double-credits
@@ -60,6 +74,8 @@ export const addWalletCredit = async (
         },
       });
       if (already) return null;
+
+      if (!(await isWalletOwner(tx, author))) return null;
 
       const wallet = await tx.wallet.upsert({
         where: { userId: author },
@@ -317,6 +333,8 @@ export const adjustWalletCredit = async (
 
   try {
     return await prisma.$transaction(async (tx) => {
+      if (!(await isWalletOwner(tx, userId))) return null;
+
       const wallet = await tx.wallet.upsert({
         where: { userId },
         create: { userId, credit: Math.max(signed, 0) },

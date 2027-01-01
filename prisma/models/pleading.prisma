@@ -34,6 +34,7 @@ model Pleading {
   @@index([consultantId, state])
   @@index([state, requestedAt])
   @@index([state, expiresAt])
+  @@index([author])
   @@map("pleadings")
 }
 

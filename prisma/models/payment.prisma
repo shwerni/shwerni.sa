@@ -105,9 +105,11 @@ model Wallet {
   created_at DateTime @default(now())
   updated_at DateTime @updatedAt
 
-  // @relations
+  // the owner: a User.id, or a "del_" id once the account is deleted (utils/actor-id.ts). no relation,
+  // so a wallet and its transactions outlive the account
   userId       String              @unique
-  user         User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // @relations
   transactions WalletTransaction[]
 
   @@map("wallets")

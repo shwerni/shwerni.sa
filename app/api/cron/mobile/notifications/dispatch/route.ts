@@ -97,11 +97,17 @@ async function dispatchDueNotifications(req: Request) {
 
   const notifications = await prisma.notification.findMany({
     where: { id: { in: dueIds } },
-    include: { user: { include: { pushTokens: true } } },
   });
 
+  // the receivers' devices (a deleted account has none)
+  const tokens = await prisma.pushToken.findMany({
+    where: { userId: { in: [...new Set(notifications.map((n) => n.userId))] } },
+    select: { userId: true, token: true },
+  });
+  const tokensOf = (userId: string) => tokens.filter((t) => t.userId === userId);
+
   notifications
-    .filter((n) => n.user.pushTokens.length === 0)
+    .filter((n) => tokensOf(n.userId).length === 0)
     .forEach((n) =>
       console.warn(
         `[dispatch] notification ${n.id} has no registered push tokens for user ${n.userId}`,
@@ -132,7 +138,7 @@ async function dispatchDueNotifications(req: Request) {
     // android: the type's channel (reminders, bookings, promotions), else the app's default
     const channelId = channelForType(n.type);
 
-    return (allowed[index] && !dropped.has(n.id) ? n.user.pushTokens : []).map((t) => ({
+    return (allowed[index] && !dropped.has(n.id) ? tokensOf(n.userId) : []).map((t) => ({
       to: t.token,
       title: n.title,
       body: n.message,

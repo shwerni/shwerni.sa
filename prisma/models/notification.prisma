@@ -21,8 +21,8 @@ model VoipPushToken {
 
 model Notification {
   id     String @id @default(cuid())
+  // a User.id, or a "del_" id once the account is deleted (utils/actor-id.ts). no relation
   userId String
-  user   User   @relation(fields: [userId], references: [id])
 
   title      String
   message    String

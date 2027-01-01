@@ -29,7 +29,7 @@ enum RescheduleReason {
 model Order {
   id               String      @id @default(cuid())
   oid              Int         @unique @default(autoincrement())
-  author           String
+  author           String // a User.id, "temp" for a guest, or a "del_" id once the account is deleted (utils/actor-id.ts)
   type             OrderType   @default(SCHEDULED)
   name             String
   phone            String
@@ -78,6 +78,7 @@ model Order {
   daftraInvoices      DaftraInvoice[]
 
   @@index([centerId, created_at])
+  @@index([author])
   @@map("orders")
 }
 

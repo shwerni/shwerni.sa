@@ -82,7 +82,7 @@ model Consultant {
   packagesDisabled Boolean         @default(false) // the consultant's "disable all packages" switch: his packages are kept but hidden and not bookable
 
   // @relations
-  user                     User?                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user                     User?                   @relation(fields: [userId], references: [id], onDelete: Restrict)
   centerId                 Int?
   center                   Center?                 @relation(fields: [centerId], references: [ceid], onDelete: Restrict)
   orders                   Order[]
@@ -120,7 +120,7 @@ model ConsultantTiming {
 
   // @relations
   userId       String? // nullable: center consultants have no user
-  user         User?      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user         User?      @relation(fields: [userId], references: [id], onDelete: Restrict)
   consultantId Int
   consultant   Consultant @relation(fields: [consultantId], references: [cid])
 

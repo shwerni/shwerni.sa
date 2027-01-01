@@ -83,7 +83,7 @@ model CenterMember {
 
   // @relations
   userId   String @unique // one center per account for now
-  user     User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user     User   @relation(fields: [userId], references: [id], onDelete: Restrict)
   centerId Int
   center   Center @relation(fields: [centerId], references: [ceid], onDelete: Cascade)
 
@@ -154,7 +154,7 @@ model Collaboration {
 
   // @ relations
   userId String  @unique
-  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user   User    @relation(fields: [userId], references: [id], onDelete: Restrict)
   orders Order[]
 
   @@map("collaborations")
